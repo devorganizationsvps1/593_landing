@@ -2,9 +2,11 @@ import { after, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/panel/audit";
 import { requirePermissionApi, requirePortalViewApi } from "@/lib/panel/staff-auth";
+import { Prisma } from "@prisma/client";
 import {
   isFormatFor,
   isSocialPlatform,
+  parseTiktokOptions,
   PRIVACY_OPTIONS,
   type SocialPlatformKey,
 } from "@/lib/social/formats";
@@ -38,6 +40,8 @@ type TargetInput = {
   privacy?: string | null;
   /** YouTube kapak görseli (POST thumbnail'den dönen anahtar). */
   thumbnailKey?: string | null;
+  /** Platforma özel ayarlar (TikTok etkileşim izinleri / ticari içerik). */
+  options?: unknown;
 };
 
 /**
@@ -62,7 +66,10 @@ export async function PUT(request: Request, ctx: Ctx) {
     return NextResponse.json({ error: "JSON gerekli" }, { status: 400 });
   }
 
-  const wanted = new Map<SocialPlatformKey, Required<TargetInput>>();
+  const wanted = new Map<
+    SocialPlatformKey,
+    Required<Omit<TargetInput, "options">> & { options: Prisma.InputJsonValue | typeof Prisma.DbNull }
+  >();
   for (const t of body.targets ?? []) {
     if (!isSocialPlatform(t.platform)) {
       return NextResponse.json({ error: "Geçersiz platform" }, { status: 400 });
@@ -88,6 +95,12 @@ export async function PUT(request: Request, ctx: Ctx) {
             ? (post.targets.find((x) => x.platform === "youtube")?.thumbnailKey ?? null)
             : t.thumbnailKey;
         return typeof key === "string" && key.endsWith(".jpg") && isValidMediaKey(key, id) ? key : null;
+      })(),
+      // Alan gönderilmezse mevcut TikTok ayarı korunur.
+      options: (() => {
+        if (t.platform !== "tiktok") return Prisma.DbNull;
+        const raw = t.options === undefined ? post.targets.find((x) => x.platform === "tiktok")?.options : t.options;
+        return parseTiktokOptions(raw);
       })(),
     });
   }
@@ -123,6 +136,7 @@ export async function PUT(request: Request, ctx: Ctx) {
         title: t.title,
         privacy: t.privacy,
         thumbnailKey: t.thumbnailKey,
+        options: t.options,
         socialAccountId: accountOf.get(platform)!,
       };
       await tx.contentPostTarget.upsert({

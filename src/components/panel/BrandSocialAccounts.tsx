@@ -120,7 +120,7 @@ export default function BrandSocialAccounts({
         <p className="mt-1 text-sm text-zinc-500">
           İçerik takviminden otomatik paylaşım yapılacak hesaplar. Meta sayfası BM&apos;de system user&apos;a
           atanmış olmalı; bağlı Instagram profesyonel hesabı birlikte eklenir. YouTube kanalı, kanalın sahibi ya da
-          yöneticisi olan Google hesabıyla giriş yapılarak bağlanır.
+          yöneticisi olan Google hesabıyla; TikTok hesabı, markanın TikTok hesabıyla giriş yapılarak bağlanır.
         </p>
       </div>
       {error ? <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
@@ -167,7 +167,9 @@ export default function BrandSocialAccounts({
                     ? "OAuth bağlantısı sonraki aşamada."
                     : o
                       ? o.ready
-                        ? "Google hesabıyla giriş yapıp kanalı seçin."
+                        ? p === "tiktok"
+                          ? "Markanın TikTok hesabıyla giriş yapıp izin verin."
+                          : "Google hesabıyla giriş yapıp kanalı seçin."
                         : o.hint
                       : p === "instagram"
                         ? "Facebook sayfasıyla birlikte bağlanır."
@@ -181,11 +183,11 @@ export default function BrandSocialAccounts({
                   aria-disabled={busy !== null}
                 >
                   {a ? (
-                    a.status === "error" ? "Yeniden bağla" : "Kanalı değiştir"
+                    a.status === "error" ? "Yeniden bağla" : p === "tiktok" ? "Hesabı değiştir" : "Kanalı değiştir"
                   ) : (
                     <>
                       <Link2 className="size-4" aria-hidden />
-                      Kanalı bağla
+                      {p === "tiktok" ? "Hesabı bağla" : "Kanalı bağla"}
                     </>
                   )}
                 </a>

@@ -1392,7 +1392,7 @@ function AccountsTable({
           <tbody>
             {rows.map((m) => {
               const brandHref = `/brands/${m.tenantSlug}#sosyal-hesaplar`;
-              // "Bağla" düğmesi Meta bağlama penceresini açar; YouTube hücreden bağlanır.
+              // "Bağla" düğmesi Meta bağlama penceresini açar; YouTube / TikTok hücreden bağlanır.
               const linked = Boolean(m.accounts.instagram || m.accounts.facebook);
               const hasError = ACCOUNT_PLATFORMS.some((p) => m.accounts[p]?.lastError);
               return (
@@ -1417,15 +1417,15 @@ function AccountsTable({
 
                   {ACCOUNT_PLATFORMS.map((p) => {
                     const a = m.accounts[p];
-                    if (!a && p === "youtube") {
+                    if (!a && (p === "youtube" || p === "tiktok")) {
                       return (
                         <td key={p} className="px-3 py-2.5">
                           {canEdit ? (
                             <a
-                              href={`/api/social/oauth/youtube/start?tenant=${encodeURIComponent(m.tenantSlug)}`}
+                              href={`/api/social/oauth/${p}/start?tenant=${encodeURIComponent(m.tenantSlug)}`}
                               className="text-xs font-medium text-zinc-600 hover:text-zinc-900 hover:underline"
                             >
-                              Kanal bağla
+                              {p === "youtube" ? "Kanal bağla" : "Hesap bağla"}
                             </a>
                           ) : (
                             <span className="text-xs text-zinc-300">—</span>
@@ -1502,7 +1502,7 @@ function AccountsTable({
 
       <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 border-t border-zinc-100 bg-zinc-50/70 px-4 py-2.5 text-xs text-zinc-500">
         <Info className="size-3.5 shrink-0" aria-hidden />
-        Instagram, bağlı olduğu Facebook sayfasıyla birlikte gelir. YouTube kanalı Google girişiyle bağlanır.
+        Instagram, bağlı olduğu Facebook sayfasıyla birlikte gelir. YouTube kanalı Google girişiyle, TikTok hesabı TikTok girişiyle bağlanır.
         {SOON_PLATFORMS.length ? (
           <span className="inline-flex items-center gap-1">
             {SOON_PLATFORMS.map((p) => (

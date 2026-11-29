@@ -21,6 +21,7 @@ import {
   ACCEPTED_IMAGE_TYPES,
   ACCEPTED_VIDEO_TYPES,
   defaultFormat,
+  defaultPrivacy,
   FORMAT_LABEL,
   PLATFORM_FORMATS,
   PRIVACY_OPTIONS,
@@ -34,6 +35,7 @@ import {
   type SocialPlatformKey,
 } from "@/lib/social/formats";
 import type { PublishState, SerializedMedia, SerializedTarget } from "@/lib/social/state";
+import TiktokPostSettings from "@/components/panel/TiktokPostSettings";
 
 type TargetDraft = {
   enabled: boolean;
@@ -44,6 +46,8 @@ type TargetDraft = {
   /** YouTube kapak görseli (yüklenmiş, kayıt bekleyebilir). */
   thumbKey: string | null;
   thumbUrl: string | null;
+  /** Platforma özel ayarlar (TikTok etkileşim izinleri / ticari içerik). */
+  options: unknown;
 };
 
 type Upload = { id: string; name: string; progress: number; error: string | null };
@@ -65,9 +69,10 @@ function draftsFrom(state: PublishState): Record<SocialPlatformKey, TargetDraft>
       captionOverride: t?.captionOverride ?? "",
       // YouTube başlığı boşsa takvimdeki içerik başlığıyla önerilir.
       title: t?.title ?? (p === "youtube" ? (youtubeTitleFrom(state.post.title, state.post.caption) ?? "") : ""),
-      privacy: t?.privacy ?? PRIVACY_OPTIONS[p]?.[0]?.value ?? "",
+      privacy: t?.privacy ?? defaultPrivacy(p),
       thumbKey: t?.thumbnailKey ?? null,
       thumbUrl: t?.thumbnailUrl ?? null,
+      options: t?.options ?? null,
     };
   }
   return out;
@@ -335,6 +340,7 @@ export default function PublishPanel({
         title: drafts[p].title || null,
         privacy: drafts[p].privacy || null,
         ...(p === "youtube" ? { thumbnailKey: drafts[p].thumbKey } : {}),
+        ...(p === "tiktok" ? { options: drafts[p].options } : {}),
       }));
       const res = await fetch(`/api/panel/content-posts/${postId}/publish`, {
         method: "PUT",
@@ -405,7 +411,13 @@ export default function PublishPanel({
   const approved = status === "approved" || status === "published";
   const issues = enabled.flatMap((p) =>
     validateTarget(
-      { platform: p, format: drafts[p].format, title: drafts[p].title },
+      {
+        platform: p,
+        format: drafts[p].format,
+        title: drafts[p].title,
+        privacy: drafts[p].privacy,
+        options: drafts[p].options,
+      },
       state.media,
       drafts[p].captionOverride.trim() || caption.trim(),
     ),
@@ -644,7 +656,19 @@ export default function PublishPanel({
                       </div>
                     </div>
                   ) : null}
-                  {PRIVACY_OPTIONS[p] ? (
+                  {p === "tiktok" ? (
+                    <div className="sm:col-span-2">
+                      <TiktokPostSettings
+                        tenantId={state.post.tenantId}
+                        format={d.format}
+                        privacy={d.privacy}
+                        options={d.options}
+                        videoDurationSec={state.media.find((m) => m.kind === "video")?.durationSec}
+                        disabled={!canEdit}
+                        onChange={(patch) => patchDraft(p, patch)}
+                      />
+                    </div>
+                  ) : PRIVACY_OPTIONS[p] ? (
                     <select
                       className={`${fieldClass} w-full text-sm`}
                       value={d.privacy}

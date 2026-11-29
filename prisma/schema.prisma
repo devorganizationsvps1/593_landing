@@ -1135,6 +1135,8 @@ model ContentPostTarget {
   privacy         String?
   /// YouTube özel kapak görseli (depolama anahtarı, JPEG). Yalnızca "video" formatında.
   thumbnailKey    String?
+  /// Platforma özel ayarlar (TikTok: yorum / düet / stitch izinleri, ticari içerik açıklaması).
+  options         Json?
   status          PublishStatus  @default(pending)
   attempts        Int            @default(0)
   nextAttemptAt   DateTime?

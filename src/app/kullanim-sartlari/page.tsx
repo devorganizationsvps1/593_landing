@@ -27,7 +27,7 @@ const sections: LegalSection[] = [
     body: (
       <p>
         Panel; markaların içerik takvimini planlamak, içerikleri onaylamak, onaylanan içerikleri bağlı sosyal medya
-        hesaplarında (YouTube, Instagram, Facebook) paylaşmak ve reklam / analiz performansını raporlamak için
+        hesaplarında (YouTube, TikTok, Instagram, Facebook) paylaşmak ve reklam / analiz performansını raporlamak için
         kullanılan bir ajans yönetim aracıdır. Panel&apos;e erişim yalnızca 593 tarafından hesap açılan kişilere
         verilir.
       </p>
@@ -69,6 +69,17 @@ const sections: LegalSection[] = [
             &apos;nda yer alır.
           </li>
           <li>
+            TikTok paylaşımları{" "}
+            <a href="https://www.tiktok.com/legal/page/global/terms-of-service/en" target="_blank" rel="noopener noreferrer">
+              TikTok Hizmet Şartları
+            </a>
+            , Topluluk Kuralları ve{" "}
+            <a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noopener noreferrer">
+              Müzik Kullanım Onayı
+            </a>
+            &apos;na; ticari içerik açıklaması yapılan paylaşımlar ayrıca TikTok Markalı İçerik Politikası&apos;na tabidir.
+          </li>
+          <li>
             Instagram ve Facebook paylaşımları{" "}
             <a href="https://www.facebook.com/terms" target="_blank" rel="noopener noreferrer">
               Meta Hizmet Şartları
@@ -108,7 +119,7 @@ const sections: LegalSection[] = [
     title: "Hizmetin sürekliliği ve sorumluluğun sınırı",
     body: (
       <p>
-        Panel&apos;in kesintisiz çalışması için makul özeni gösteririz; ancak üçüncü taraf platformların (YouTube, Meta
+        Panel&apos;in kesintisiz çalışması için makul özeni gösteririz; ancak üçüncü taraf platformların (YouTube, TikTok, Meta
         vb.) erişim kısıtlamaları, kota sınırları, kural değişiklikleri veya teknik arızaları nedeniyle bir paylaşımın
         gecikmesi ya da yapılamamasından doğan dolaylı zararlardan sorumlu değiliz. Başarısız paylaşımlar Panel&apos;de
         bildirilir ve yeniden denenebilir.

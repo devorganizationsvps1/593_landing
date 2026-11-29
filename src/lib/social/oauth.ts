@@ -1,5 +1,5 @@
 /**
- * Marka başına OAuth ile bağlanan hesaplar (YouTube; ileride TikTok, Pinterest).
+ * Marka başına OAuth ile bağlanan hesaplar (YouTube, TikTok).
  *
  * Akış: panel → /api/social/oauth/<platform>/start → platform izin ekranı →
  * /api/social/oauth/<platform>/callback → SocialAccount (token'lar şifreli).

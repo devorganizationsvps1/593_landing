@@ -4,6 +4,7 @@
  */
 import { prisma } from "@/lib/db";
 import { IntegrationNotConfiguredError } from "@/lib/integrations/tokens";
+import { tiktokOAuth } from "@/lib/social/tiktok";
 import { youtubeOAuth } from "@/lib/social/youtube";
 import { PUBLISHER_READY, SOCIAL_PLATFORM_LABEL, type PublishFormat, type SocialPlatformKey } from "@/lib/social/formats";
 import { createUploadTarget, previewUrl, publicBaseUrl } from "@/lib/social/media";
@@ -172,47 +173,61 @@ async function schedulerHealth(): Promise<HealthItem> {
   return { key: "scheduler", label, level: "ok", summary: `Çalışıyor · son kontrol ${ago}` };
 }
 
-async function youtubeHealth(): Promise<HealthItem> {
-  const label = "YouTube";
-  if (!youtubeOAuth.configured()) {
-    return { key: "youtube", label, level: "warn", summary: "OAuth istemcisi yok", detail: youtubeOAuth.configHint };
+async function oauthHealth(
+  key: "youtube" | "tiktok",
+  provider: { configured(): boolean; configHint: string },
+  noun: string,
+): Promise<HealthItem> {
+  const label = SOCIAL_PLATFORM_LABEL[key];
+  if (!provider.configured()) {
+    return { key, label, level: "warn", summary: "OAuth istemcisi yok", detail: provider.configHint };
   }
   const [total, broken] = await Promise.all([
-    prisma.socialAccount.count({ where: { platform: "youtube" } }),
-    prisma.socialAccount.count({ where: { platform: "youtube", status: "error" } }),
+    prisma.socialAccount.count({ where: { platform: key } }),
+    prisma.socialAccount.count({ where: { platform: key, status: "error" } }),
   ]);
   if (broken) {
     return {
-      key: "youtube",
+      key,
       label,
       level: "warn",
-      summary: `${broken} kanal yeniden bağlanmalı`,
+      summary: `${broken} ${noun} yeniden bağlanmalı`,
       detail: "Marka sayfasındaki Sosyal hesaplar bölümünden “Yeniden bağla”.",
     };
   }
-  return { key: "youtube", label, level: "ok", summary: total ? `${total} kanal bağlı` : "Hazır · henüz kanal bağlı değil" };
+  return { key, label, level: "ok", summary: total ? `${total} ${noun} bağlı` : `Hazır · henüz ${noun} bağlı değil` };
 }
 
-function platformHealth(): HealthItem {
+function platformHealth(): HealthItem | null {
   const off = (Object.keys(PUBLISHER_READY) as SocialPlatformKey[]).filter((p) => !PUBLISHER_READY[p]);
+  if (!off.length) return null;
   return {
     key: "platforms",
-    label: off.length ? off.map((p) => SOCIAL_PLATFORM_LABEL[p]).join(" + ") : "Diğer platformlar",
-    level: off.length ? "info" : "ok",
-    summary: off.length ? "Sonraki aşamada (OAuth + uygulama onayı)" : "Etkin",
+    label: off.map((p) => SOCIAL_PLATFORM_LABEL[p]).join(" + "),
+    level: "info",
+    summary: "Sonraki aşamada (OAuth + uygulama onayı)",
   };
 }
 
 export async function loadSocialHealth(): Promise<HealthItem[]> {
-  const [meta, youtube, storage, scheduler] = await Promise.all([
+  const failed =
+    (key: "youtube" | "tiktok") =>
+    (err: unknown): HealthItem => ({
+      key,
+      label: SOCIAL_PLATFORM_LABEL[key],
+      level: "warn",
+      summary: "Durum okunamadı",
+      detail: String(err),
+    });
+  const [meta, youtube, tiktok, storage, scheduler] = await Promise.all([
     metaHealth(),
-    youtubeHealth().catch(
-      (err): HealthItem => ({ key: "youtube", label: "YouTube", level: "warn", summary: "Durum okunamadı", detail: String(err) }),
-    ),
+    oauthHealth("youtube", youtubeOAuth, "kanal").catch(failed("youtube")),
+    oauthHealth("tiktok", tiktokOAuth, "hesap").catch(failed("tiktok")),
     storageHealth(),
     schedulerHealth(),
   ]);
-  return [meta, youtube, storage, scheduler, platformHealth()];
+  const extra = platformHealth();
+  return [meta, youtube, tiktok, storage, scheduler, ...(extra ? [extra] : [])];
 }
 
 /* ───────────────────────── sayaçlar ───────────────────────── */
@@ -372,6 +387,7 @@ function profileHref(platform: string, externalId: string, username: string | nu
   if (platform === "instagram") return username ? `https://www.instagram.com/${username}/` : null;
   if (platform === "facebook") return `https://www.facebook.com/${externalId}`;
   if (platform === "youtube") return `https://www.youtube.com/channel/${externalId}`;
+  if (platform === "tiktok") return username ? `https://www.tiktok.com/@${username}` : null;
   return null;
 }
 

@@ -18,7 +18,7 @@ export const SOCIAL_PLATFORM_LABEL: Record<SocialPlatformKey, string> = {
 export const PUBLISHER_READY: Record<SocialPlatformKey, boolean> = {
   instagram: true,
   facebook: true,
-  tiktok: false,
+  tiktok: true,
   youtube: true,
 };
 
@@ -48,10 +48,60 @@ export const PRIVACY_OPTIONS: Partial<Record<SocialPlatformKey, { value: string;
   ],
   tiktok: [
     { value: "PUBLIC_TO_EVERYONE", label: "Herkese açık" },
-    { value: "MUTUAL_FOLLOW_FRIENDS", label: "Arkadaşlar" },
+    { value: "FOLLOWER_OF_CREATOR", label: "Takipçiler" },
+    { value: "MUTUAL_FOLLOW_FRIENDS", label: "Arkadaşlar (karşılıklı takip)" },
     { value: "SELF_ONLY", label: "Yalnızca ben" },
   ],
 };
+
+/**
+ * Varsayılan görünürlük. TikTok'ta varsayılan yoktur: içerik paylaşım
+ * kuralları gereği görünürlüğü kullanıcı her paylaşımda kendisi seçer.
+ */
+export function defaultPrivacy(platform: SocialPlatformKey): string {
+  if (platform === "tiktok") return "";
+  return PRIVACY_OPTIONS[platform]?.[0]?.value ?? "";
+}
+
+/**
+ * TikTok paylaşım ayarları (hedefin `options` alanı). TikTok kuralları gereği
+ * etkileşim izinleri varsayılan olarak kapalıdır; kullanıcı açar.
+ */
+export type TiktokOptions = {
+  allowComment: boolean;
+  allowDuet: boolean;
+  allowStitch: boolean;
+  /** Ticari içerik açıklaması açık mı. */
+  commercial: boolean;
+  /** "Kendi markanız" — markanın kendi ürün / hizmetini tanıtıyor. */
+  brandOrganic: boolean;
+  /** "Markalı içerik" — üçüncü bir markayla ücretli iş birliği. */
+  brandContent: boolean;
+};
+
+export const DEFAULT_TIKTOK_OPTIONS: TiktokOptions = {
+  allowComment: false,
+  allowDuet: false,
+  allowStitch: false,
+  commercial: false,
+  brandOrganic: false,
+  brandContent: false,
+};
+
+/** Veritabanındaki / istekteki serbest JSON'dan güvenli TikTok ayarı. */
+export function parseTiktokOptions(v: unknown): TiktokOptions {
+  const o = v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+  const b = (k: keyof TiktokOptions) => o[k] === true;
+  const commercial = b("commercial");
+  return {
+    allowComment: b("allowComment"),
+    allowDuet: b("allowDuet"),
+    allowStitch: b("allowStitch"),
+    commercial,
+    brandOrganic: commercial && b("brandOrganic"),
+    brandContent: commercial && b("brandContent"),
+  };
+}
 
 export const CAPTION_LIMIT: Record<SocialPlatformKey, number> = {
   instagram: 2200,
@@ -94,6 +144,9 @@ export type TargetShape = {
   platform: SocialPlatformKey;
   format: PublishFormat;
   title?: string | null;
+  privacy?: string | null;
+  /** Platforma özel ayarlar (TikTok: `TiktokOptions`). */
+  options?: unknown;
 };
 
 /**
@@ -137,12 +190,27 @@ export function validateTarget(target: TargetShape, media: MediaShape[], caption
       if (images > 10) errs.push("Facebook gönderisi en fazla 10 fotoğraf alır.");
       break;
     case "tiktok:video":
-      if (videos !== 1 || images > 0) errs.push("TikTok videosu için yalnızca 1 video gerekli.");
+    case "tiktok:photo": {
+      if (target.format === "video") {
+        if (videos !== 1 || images > 0) errs.push("TikTok videosu için yalnızca 1 video gerekli.");
+        if (v?.durationSec && v.durationSec < 3) errs.push("TikTok videosu en az 3 saniye olmalı.");
+        if (v?.durationSec && v.durationSec > 10 * 60) errs.push("TikTok videosu en fazla 10 dakika olabilir.");
+      } else {
+        if (images === 0 || videos > 0) errs.push("TikTok fotoğraf gönderisi yalnızca görsel alır.");
+        if (images > 35) errs.push("TikTok fotoğraf gönderisi en fazla 35 görsel alır.");
+      }
+      if (!target.privacy || !PRIVACY_OPTIONS.tiktok!.some((o) => o.value === target.privacy)) {
+        errs.push("TikTok görünürlüğünü seçin.");
+      }
+      const o = parseTiktokOptions(target.options);
+      if (o.commercial && !o.brandOrganic && !o.brandContent) {
+        errs.push("TikTok ticari içerik: “Kendi markanız” veya “Markalı içerik”ten en az birini seçin.");
+      }
+      if (o.brandContent && target.privacy === "SELF_ONLY") {
+        errs.push("TikTok markalı içerik “Yalnızca ben” görünürlüğüyle paylaşılamaz.");
+      }
       break;
-    case "tiktok:photo":
-      if (images === 0 || videos > 0) errs.push("TikTok fotoğraf gönderisi yalnızca görsel alır.");
-      if (images > 35) errs.push("TikTok fotoğraf gönderisi en fazla 35 görsel alır.");
-      break;
+    }
     case "youtube:video":
     case "youtube:short":
       if (videos !== 1 || images > 0) errs.push("YouTube için yalnızca 1 video gerekli.");

@@ -26,6 +26,7 @@ import {
   ACCEPTED_VIDEO_TYPES,
   CAPTION_LIMIT,
   defaultFormat,
+  defaultPrivacy,
   FORMAT_LABEL,
   isSocialPlatform,
   MAX_IMAGE_BYTES,
@@ -43,6 +44,7 @@ import {
   type SocialPlatformKey,
 } from "@/lib/social/formats";
 import type { AccountMatrixRow } from "@/lib/social/overview";
+import TiktokPostSettings from "@/components/panel/TiktokPostSettings";
 import type { PublishState, SerializedMedia, SerializedTarget } from "@/lib/social/state";
 
 /** Paylaşımlar'dan paylaşılabilen platformlar (yayın motoru hazır olanlar). */
@@ -70,12 +72,12 @@ type PlatformDraft = {
   thumbKey: string | null;
   thumbUrl: string | null;
   thumbFile: File | null;
+  /** Platforma özel ayarlar (TikTok etkileşim izinleri / ticari içerik). */
+  options: unknown;
 };
 
 /** Sunucu ham kapak dosyasını en çok bu boyutta kabul eder. */
 const THUMB_UPLOAD_MAX = 10 * 1024 * 1024;
-
-const defaultPrivacy = (p: SocialPlatformKey) => PRIVACY_OPTIONS[p]?.[0]?.value ?? "";
 
 type Phase =
   | { kind: "loading" }
@@ -99,8 +101,8 @@ function defaultWhen(): string {
   return toLocalInput(d);
 }
 /**
- * Varsayılan seçili platformlar: bağlı Meta hesapları. YouTube yalnızca video
- * aldığından elle seçilir (markada yalnızca YouTube varsa o seçilir).
+ * Varsayılan seçili platformlar: bağlı Meta hesapları. YouTube / TikTok
+ * kendine özel ayar istediğinden elle seçilir (markada Meta yoksa bağlı olanlar).
  */
 function connectedOf(b: AccountMatrixRow): SocialPlatformKey[] {
   const all = PLATFORMS.filter((p) => Boolean(b.accounts[p]));
@@ -254,6 +256,7 @@ export default function SocialComposer({
                 thumbKey: t.thumbnailKey,
                 thumbUrl: t.thumbnailUrl,
                 thumbFile: null,
+                options: t.options,
               },
             ]),
           ),
@@ -303,7 +306,17 @@ export default function SocialComposer({
   const publishIssues = [
     ...new Set(
       platforms.flatMap((p) =>
-        validateTarget({ platform: p, format: formatOf(p), title: drafts[p]?.title }, shapes, captionOf(p)),
+        validateTarget(
+          {
+            platform: p,
+            format: formatOf(p),
+            title: drafts[p]?.title,
+            privacy: drafts[p]?.privacy ?? defaultPrivacy(p),
+            options: drafts[p]?.options,
+          },
+          shapes,
+          captionOf(p),
+        ),
       ),
     ),
   ];
@@ -359,6 +372,7 @@ export default function SocialComposer({
         thumbKey: d[p]?.thumbKey ?? null,
         thumbUrl: d[p]?.thumbUrl ?? null,
         thumbFile: d[p]?.thumbFile ?? null,
+        options: d[p]?.options ?? null,
         ...patch,
       },
     }));
@@ -516,6 +530,7 @@ export default function SocialComposer({
               title: drafts[p]?.title.trim() || null,
               privacy: drafts[p]?.privacy || defaultPrivacy(p) || null,
               thumbnailKey: thumbKeys[p] ?? null,
+              ...(p === "tiktok" ? { options: drafts[p]?.options ?? null } : {}),
             })),
           }),
         }),
@@ -940,6 +955,17 @@ export default function SocialComposer({
                             </div>
                           ) : null}
                         </div>
+                      ) : null}
+                      {p === "tiktok" ? (
+                        <TiktokPostSettings
+                          tenantId={tenantId}
+                          format={formatOf(p)}
+                          privacy={drafts[p]?.privacy ?? defaultPrivacy(p)}
+                          options={drafts[p]?.options}
+                          videoDurationSec={items.find((m) => m.kind === "video")?.durationSec}
+                          disabled={working}
+                          onChange={(patch) => patchDraft(p, patch)}
+                        />
                       ) : null}
                       {formatOf(p) === "story" ? (
                         <p className="mt-1.5 text-xs text-zinc-500">Hikâyede açıklama paylaşılmaz; yalnızca tek görsel veya video gider.</p>

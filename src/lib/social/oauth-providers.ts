@@ -1,10 +1,12 @@
 import type { SocialPlatformKey } from "@/lib/social/formats";
 import type { OAuthProvider } from "@/lib/social/oauth";
+import { tiktokOAuth } from "@/lib/social/tiktok";
 import { youtubeOAuth } from "@/lib/social/youtube";
 
 /** OAuth ile marka başına bağlanan platformlar. */
 export const OAUTH_PROVIDERS: Partial<Record<SocialPlatformKey, OAuthProvider>> = {
   youtube: youtubeOAuth,
+  tiktok: tiktokOAuth,
 };
 
 export function oauthProvider(platform: string | null | undefined): OAuthProvider | null {

@@ -35,6 +35,8 @@ export type SerializedTarget = {
   /** YouTube kapak görseli. */
   thumbnailKey: string | null;
   thumbnailUrl: string | null;
+  /** Platforma özel ayarlar (TikTok: `TiktokOptions`). */
+  options: unknown;
   status: "pending" | "publishing" | "published" | "failed";
   attempts: number;
   nextAttemptAt: string | null;
@@ -136,6 +138,7 @@ export async function loadPublishState(postId: string): Promise<PublishState | n
       privacy: t.privacy,
       thumbnailKey: t.thumbnailKey,
       thumbnailUrl: t.thumbnailKey ? thumbnailPreviewUrl(post.id, t.thumbnailKey) : null,
+      options: t.options ?? null,
       status: t.status,
       attempts: t.attempts,
       nextAttemptAt: t.nextAttemptAt?.toISOString() ?? null,

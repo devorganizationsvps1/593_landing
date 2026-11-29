@@ -18,6 +18,7 @@ import {
   type SocialPlatformKey,
 } from "@/lib/social/formats";
 import { publishFacebook, publishInstagram } from "@/lib/social/meta";
+import { publishTiktok } from "@/lib/social/tiktok";
 import { publishYoutube } from "@/lib/social/youtube";
 import { PublishError, type Publisher } from "@/lib/social/types";
 
@@ -25,6 +26,7 @@ const PUBLISHERS: Partial<Record<SocialPlatformKey, Publisher>> = {
   instagram: publishInstagram,
   facebook: publishFacebook,
   youtube: publishYoutube,
+  tiktok: publishTiktok,
 };
 
 const MAX_ATTEMPTS = 4;
@@ -81,7 +83,13 @@ async function processTarget(targetId: string): Promise<void> {
       throw new PublishError(`${label} otomatik paylaşımı henüz etkin değil.`);
     }
     const problems = validateTarget(
-      { platform, format: target.format as PublishFormat, title: target.title },
+      {
+        platform,
+        format: target.format as PublishFormat,
+        title: target.title,
+        privacy: target.privacy,
+        options: target.options,
+      },
       target.post.media,
       caption,
     );

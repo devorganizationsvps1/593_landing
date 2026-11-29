@@ -4,7 +4,7 @@ import LegalPage, { type LegalSection } from "@/components/LegalPage";
 export const metadata: Metadata = {
   title: "Gizlilik Politikası | 593 E-Marketing",
   description:
-    "593 E-Marketing web sitesi ve müşteri paneli için kişisel verilerin işlenmesi, Google / YouTube ve Meta bağlantıları hakkında gizlilik politikası.",
+    "593 E-Marketing web sitesi ve müşteri paneli için kişisel verilerin işlenmesi, Google / YouTube, TikTok ve Meta bağlantıları hakkında gizlilik politikası.",
   alternates: { canonical: "/gizlilik-politikasi" },
 };
 
@@ -116,6 +116,49 @@ const sections: LegalSection[] = [
     ),
   },
   {
+    id: "tiktok",
+    title: "TikTok verileri",
+    body: (
+      <>
+        <p>
+          Panel, markaların TikTok hesaplarında içerik paylaşmak için TikTok&apos;un{" "}
+          <strong>Login Kit</strong> ve <strong>Content Posting API</strong> hizmetlerini kullanır. Bir TikTok
+          hesabını Panel&apos;e bağlayarak{" "}
+          <a href="https://www.tiktok.com/legal/page/global/terms-of-service/en" target="_blank" rel="noopener noreferrer">
+            TikTok Hizmet Şartları
+          </a>
+          &apos;nı kabul etmiş olursunuz; TikTok&apos;un verileri nasıl işlediği{" "}
+          <a href="https://www.tiktok.com/legal/page/global/privacy-policy/en" target="_blank" rel="noopener noreferrer">
+            TikTok Gizlilik Politikası
+          </a>
+          &apos;nda açıklanmıştır.
+        </p>
+        <p>Hesap bağlandığında izninizle şu verilere erişiriz:</p>
+        <ul>
+          <li>
+            Hesap kimliği (open_id), görünen ad, kullanıcı adı ve profil görseli (<em>user.info.basic</em>,{" "}
+            <em>user.info.profile</em>) — hangi hesabın bağlı olduğunu ve paylaşım bağlantısını göstermek için;
+          </li>
+          <li>
+            Paylaşım yetkisi (<em>video.publish</em>) — yalnızca Panel&apos;de hazırlanan ve marka adına paylaşılması
+            onaylanan video ve fotoğrafları, Panel&apos;de seçilen görünürlük ve etkileşim ayarlarıyla paylaşmak için;
+          </li>
+          <li>Paylaşımın durumu ve gönderi kimliği (paylaşımın tamamlandığını göstermek için).</li>
+        </ul>
+        <p>
+          Hesabınızdaki diğer videoları, mesajlarınızı, takipçilerinizi veya izleme geçmişinizi okumayız. TikTok&apos;tan
+          aldığımız erişim ve yenileme anahtarları veritabanımızda şifrelenmiş olarak saklanır, yalnızca yukarıdaki
+          amaçla kullanılır ve üçüncü kişilerle paylaşılmaz, satılmaz.
+        </p>
+        <p>
+          <strong>Erişimi geri alma:</strong>{" "}Bağlantıyı Panel&apos;deki marka sayfasından &ldquo;Bağlantıyı
+          kaldır&rdquo; ile sonlandırabilirsiniz; bu işlem TikTok&apos;taki izni de geri alır ve saklanan anahtarlar
+          silinir. İzni TikTok uygulamasında Ayarlar ve gizlilik → Güvenlik → İzinler bölümünden de kaldırabilirsiniz.
+        </p>
+      </>
+    ),
+  },
+  {
     id: "meta",
     title: "Meta (Facebook ve Instagram) verileri",
     body: (
@@ -148,7 +191,7 @@ const sections: LegalSection[] = [
         <p>Kişisel verilerinizi satmayız. Veriler yalnızca hizmetin gerektirdiği ölçüde şu taraflarla paylaşılır:</p>
         <ul>
           <li>
-            İçeriğin paylaşıldığı platformlar (YouTube, Instagram, Facebook) — yalnızca paylaşımı yapmak için
+            İçeriğin paylaşıldığı platformlar (YouTube, TikTok, Instagram, Facebook) — yalnızca paylaşımı yapmak için
             gönderilen içerik;
           </li>
           <li>

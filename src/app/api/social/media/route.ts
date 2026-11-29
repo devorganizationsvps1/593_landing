@@ -5,8 +5,9 @@ import { isLocalMediaKey, readMedia, verifyPublicGet } from "@/lib/social/media"
 export const runtime = "nodejs";
 
 /**
- * Herkese açık, süreli + HMAC imzalı medya — yalnızca S3 yokken; Meta / TikTok
- * dosyayı buradan indirir. S3 varken platformlara doğrudan imzalı S3 URL verilir.
+ * Herkese açık, süreli + HMAC imzalı medya. S3 yokken Meta buradan indirir
+ * (S3 varken doğrudan imzalı S3 URL verilir). TikTok fotoğrafları her zaman
+ * buradan çekilir: TikTok yalnızca doğrulanmış alan adından medya alır.
  */
 export async function GET(request: Request) {
   const url = new URL(request.url);

@@ -227,9 +227,16 @@ export function thumbnailPreviewUrl(postId: string, key: string): string {
   return `/api/panel/content-posts/${postId}/thumbnail?${new URLSearchParams({ key })}`;
 }
 
-/** Meta / TikTok gibi platformların dosyayı indireceği herkese açık (süreli) URL. */
-export async function publicMediaUrl(m: Pick<ContentMedia, "storageKey">): Promise<string> {
-  if (s3Enabled()) return s3SignedGetUrl(m.storageKey, PUBLIC_URL_TTL);
+/**
+ * Meta / TikTok gibi platformların dosyayı indireceği herkese açık (süreli) URL.
+ * `viaPanel`: S3 olsa da panel alan adından sunulur (TikTok yalnızca
+ * doğrulanmış alan adından çeker).
+ */
+export async function publicMediaUrl(
+  m: Pick<ContentMedia, "storageKey">,
+  opts: { viaPanel?: boolean } = {},
+): Promise<string> {
+  if (s3Enabled() && !opts.viaPanel) return s3SignedGetUrl(m.storageKey, PUBLIC_URL_TTL);
   const exp = Math.floor(Date.now() / 1000) + PUBLIC_URL_TTL;
   const sig = sign(`get:${m.storageKey}:${exp}`);
   const q = new URLSearchParams({ key: m.storageKey, exp: String(exp), sig });
