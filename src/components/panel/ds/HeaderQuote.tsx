@@ -7,7 +7,7 @@ import quotes from "@/data/quotes.json";
 type Quote = {
   quote: string;
   author: string | null;
-  translation: string;
+  translation?: string;
 };
 
 const QUOTES = quotes as Quote[];
@@ -51,7 +51,9 @@ export default function HeaderQuote({ className = "" }: { className?: string }) 
                 — {q.author}
               </cite>
             ) : null}
-            <span className="hidden truncate italic 2xl:inline">({q.translation})</span>
+            {q.translation ? (
+              <span className="hidden truncate italic 2xl:inline">({q.translation})</span>
+            ) : null}
           </figcaption>
         </>
       ) : (
