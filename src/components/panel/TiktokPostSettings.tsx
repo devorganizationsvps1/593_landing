@@ -14,11 +14,13 @@ import type { TiktokCreatorInfo } from "@/lib/social/tiktok";
 const MUSIC_URL = "https://www.tiktok.com/legal/page/global/music-usage-confirmation/en";
 const BC_URL = "https://www.tiktok.com/legal/page/global/bc-policy/en";
 
-/** Aynı marka için pencere açıkken tekrar sorulmaz. */
-const cache = new Map<string, Promise<TiktokCreatorInfo>>();
+/** Aynı marka için kısa süre tekrar sorulmaz (hesap ayarı değişebilir). */
+const CACHE_MS = 5 * 60_000;
+const cache = new Map<string, { at: number; p: Promise<TiktokCreatorInfo> }>();
 
 function loadCreator(tenantId: string): Promise<TiktokCreatorInfo> {
-  let p = cache.get(tenantId);
+  const hit = cache.get(tenantId);
+  let p = hit && Date.now() - hit.at < CACHE_MS ? hit.p : null;
   if (!p) {
     p = fetch(`/api/panel/social/tiktok/creator-info?${new URLSearchParams({ tenantId })}`, { cache: "no-store" })
       .then(async (res) => {
@@ -30,7 +32,7 @@ function loadCreator(tenantId: string): Promise<TiktokCreatorInfo> {
         cache.delete(tenantId);
         throw err;
       });
-    cache.set(tenantId, p);
+    cache.set(tenantId, { at: Date.now(), p });
   }
   return p;
 }

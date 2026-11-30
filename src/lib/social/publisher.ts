@@ -261,6 +261,14 @@ export async function runDuePublishes(): Promise<{ claimed: number }> {
               status: { in: AUTO_PUBLISH_STATUSES },
             },
           },
+          // "Şimdi paylaş" ile başlayıp geçici hatayla yeniden denemeye düşen
+          // hedefler (ör. TikTok hâlâ işliyor, rate limit). Otomatik paylaşım
+          // kapalı olduğundan yukarıdaki koşula girmezler; aksi halde sırada kalırlar.
+          {
+            status: "pending",
+            nextAttemptAt: { lte: now },
+            post: { autoPublish: false, socialDraftAt: null },
+          },
           { status: "publishing", lockedAt: { lt: staleBefore() } },
         ],
       },
