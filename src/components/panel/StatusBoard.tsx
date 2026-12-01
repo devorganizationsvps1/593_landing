@@ -1,6 +1,8 @@
 "use client";
 
 import DatePicker from "@/components/panel/ds/DatePicker";
+import FilterListbox from "@/components/panel/ds/FilterListbox";
+import { brandInitials, resolveBrandCover } from "@/lib/panel/brand-logos";
 
 import { confirmDialog } from "@/components/panel/ds/confirm";
 import {
@@ -31,7 +33,6 @@ import {
   AlertTriangle,
   Calendar,
   Clock,
-  ChevronDown,
   GripVertical,
   ClipboardPaste,
   ImagePlus,
@@ -42,7 +43,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { toolChip, toolField, toolSelect } from "@/components/panel/ds/buttons";
+import { toolChip, toolField } from "@/components/panel/ds/buttons";
 import {
   useCallback,
   useEffect,
@@ -85,6 +86,7 @@ type TenantRef = {
   id: string;
   name: string;
   slug: string;
+  coverUrl?: string | null;
 };
 
 type Activity = {
@@ -142,6 +144,14 @@ const PRIORITY_LABEL: Record<Card["priority"], string> = {
   normal: "Normal",
   high: "Yüksek",
   urgent: "Acil",
+};
+
+/** Filtre listesindeki öncelik noktası — kart rozetleriyle aynı tonlar. */
+const PRIORITY_DOT: Record<Card["priority"], string> = {
+  low: "bg-zinc-300",
+  normal: "bg-amber-400",
+  high: "bg-orange-500",
+  urgent: "bg-rose-600",
 };
 
 const PRIORITY_STYLE: Record<Card["priority"], string> = {
@@ -1044,25 +1054,38 @@ export default function StatusBoard({
               </button>
             ) : null}
           </label>
-          <FilterSelect
+          <FilterListbox
             label="Marka"
             value={filters.tenant}
             onChange={(v) => setFilters({ tenant: v })}
-            options={tenants.map((t) => ({ value: t.id, label: t.name }))}
+            options={tenants.map((t) => ({
+              value: t.id,
+              label: t.name,
+              leading: <BrandLogo tenant={t} />,
+            }))}
           />
-          <FilterSelect
+          <FilterListbox
             label="Atanan"
             value={filters.assignee}
             onChange={(v) => setFilters({ assignee: v })}
-            options={staff.map((u) => ({ value: u.id, label: displayName(u) ?? u.email }))}
+            options={staff.map((u) => ({
+              value: u.id,
+              label: displayName(u) ?? u.email,
+              leading: <StaffAvatar user={u} className="size-6 text-[9px]" />,
+            }))}
           />
-          <FilterSelect
+          <FilterListbox
             label="Öncelik"
             value={filters.priority}
             onChange={(v) => setFilters({ priority: v })}
             options={(Object.keys(PRIORITY_LABEL) as Card["priority"][]).map((p) => ({
               value: p,
               label: PRIORITY_LABEL[p],
+              leading: (
+                <span className="flex size-6 shrink-0 items-center justify-center" aria-hidden>
+                  <span className={`size-2.5 rounded-full ${PRIORITY_DOT[p]}`} />
+                </span>
+              ),
             }))}
           />
           <button
@@ -1421,51 +1444,59 @@ export default function StatusBoard({
                   <div className="grid content-start gap-3 border-t border-zinc-100 bg-zinc-50/70 px-5 py-4 sm:grid-cols-2 lg:grid-cols-1 lg:overflow-y-auto lg:border-l lg:border-t-0">
                     <label className={modalLabel}>
                       Takım
-                      <select
+                      <FilterListbox
+                        variant="field"
+                        label="Takım"
+                        emptyLabel="Takım yok"
                         value={draftTeamId}
-                        onChange={(e) => selectTeam(e.target.value)}
+                        onChange={selectTeam}
                         className={modalField}
-                      >
-                        <option value="">Takım yok</option>
-                        {teams.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name}
-                          </option>
-                        ))}
-                      </select>
+                        options={teams.map((t) => ({
+                          value: t.id,
+                          label: t.name,
+                          leading: (
+                            <span className="flex size-6 shrink-0 items-center justify-center" aria-hidden>
+                              <TeamPlatformIcon name={t.name} slug={t.slug} className="size-4" />
+                            </span>
+                          ),
+                        }))}
+                      />
                     </label>
                     <label className={modalLabel}>
                       Marka
-                      <select
+                      <FilterListbox
+                        variant="field"
+                        label="Marka"
+                        emptyLabel="Marka yok"
                         value={draftTenantId}
-                        onChange={(e) => setDraftTenantId(e.target.value)}
+                        onChange={setDraftTenantId}
                         className={modalField}
-                      >
-                        <option value="">Marka yok</option>
-                        {tenants.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name}
-                          </option>
-                        ))}
-                      </select>
+                        options={tenants.map((t) => ({
+                          value: t.id,
+                          label: t.name,
+                          leading: <BrandLogo tenant={t} />,
+                        }))}
+                      />
                     </label>
                     <label className={modalLabel}>
                       Öncelik
-                      <select
+                      <FilterListbox
+                        variant="field"
+                        label="Öncelik"
+                        emptyLabel={null}
                         value={draftPriority}
-                        onChange={(e) =>
-                          setDraftPriority(e.target.value as Card["priority"])
-                        }
+                        onChange={(v) => setDraftPriority(v as Card["priority"])}
                         className={modalField}
-                      >
-                        {(Object.keys(PRIORITY_LABEL) as Card["priority"][]).map(
-                          (p) => (
-                            <option key={p} value={p}>
-                              {PRIORITY_LABEL[p]}
-                            </option>
+                        options={(Object.keys(PRIORITY_LABEL) as Card["priority"][]).map((p) => ({
+                          value: p,
+                          label: PRIORITY_LABEL[p],
+                          leading: (
+                            <span className="flex size-6 shrink-0 items-center justify-center" aria-hidden>
+                              <span className={`size-2.5 rounded-full ${PRIORITY_DOT[p]}`} />
+                            </span>
                           ),
-                        )}
-                      </select>
+                        }))}
+                      />
                     </label>
                     <label className={modalLabel}>
                       Son tarih
@@ -1925,41 +1956,26 @@ function DescriptionField({
   );
 }
 
-/** Filtre çubuğu seçimi — boşken etiket, seçiliyken değer koyu görünür. */
-function FilterSelect({
-  label,
-  value,
-  onChange,
-  options,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  options: Array<{ value: string; label: string }>;
-}) {
-  const active = value !== "";
+/** Marka logosu (kapak ya da statik logo); yoksa baş harfler. */
+function BrandLogo({ tenant }: { tenant: TenantRef }) {
+  const cover = resolveBrandCover(tenant);
   return (
-    <label className="relative inline-flex">
-      <span className="sr-only">{label}</span>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className={toolSelect(active)}
-      >
-        <option value="">{label}: tümü</option>
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-      <ChevronDown
-        className={`pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 ${
-          active ? "text-white/70" : "text-zinc-400"
-        }`}
-        aria-hidden
-      />
-    </label>
+    <span className="flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-md bg-zinc-100 ring-1 ring-zinc-200/70">
+      {cover ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={cover.src}
+          alt=""
+          loading="lazy"
+          draggable={false}
+          className={
+            cover.fit === "cover" ? "h-full w-full object-cover" : "h-full w-full bg-white object-contain p-0.5"
+          }
+        />
+      ) : (
+        <span className="text-[9px] font-bold text-zinc-500">{brandInitials(tenant.name)}</span>
+      )}
+    </span>
   );
 }
 
