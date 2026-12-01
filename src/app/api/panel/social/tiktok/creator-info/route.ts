@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { auth } from "@/auth";
 import { prisma } from "@/lib/db";
-import { requirePermissionApi } from "@/lib/panel/staff-auth";
+import { isStaffRole } from "@/lib/panel/host";
+import { can } from "@/lib/panel/permissions";
 import { tiktokCreatorInfo } from "@/lib/social/tiktok";
 import { PublishError } from "@/lib/social/types";
 
@@ -12,9 +14,14 @@ export const runtime = "nodejs";
  * penceresi TikTok seçilince çağırır.
  */
 export async function GET(request: NextRequest) {
-  const { error } = await requirePermissionApi("brands.edit");
-  if (error) return error;
+  const session = await auth();
+  if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const tenantId = request.nextUrl.searchParams.get("tenantId") ?? "";
+  // Ajans (düzenleme yetkili) her marka; marka üyesi yalnızca kendi markası (takvimdeki salt okunur detay).
+  const staff = isStaffRole(session.user.role) && can(session.user.role, "brands.edit");
+  if (!staff && !session.user.tenantIds.includes(tenantId)) {
+    return NextResponse.json({ error: "Bu işlem için yetkiniz yok" }, { status: 403 });
+  }
   const account = tenantId
     ? await prisma.socialAccount.findUnique({ where: { tenantId_platform: { tenantId, platform: "tiktok" } } })
     : null;

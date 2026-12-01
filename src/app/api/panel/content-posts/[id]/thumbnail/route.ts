@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
+import { auth } from "@/auth";
 import { prisma } from "@/lib/db";
+import { memberCanViewPost } from "@/lib/panel/client-calendar";
+import { isStaffRole } from "@/lib/panel/host";
+import { can } from "@/lib/panel/permissions";
 import { requirePermissionApi } from "@/lib/panel/staff-auth";
 import {
   isValidMediaKey,
@@ -47,11 +51,15 @@ export async function POST(request: Request, ctx: Ctx) {
   }
 }
 
-/** GET ?key= — panel önizlemesi. */
+/** GET ?key= — panel önizlemesi (ajans; marka üyesi yalnızca kendi markasının kapağını görür). */
 export async function GET(request: Request, ctx: Ctx) {
-  const { error } = await requirePermissionApi("brands.edit");
-  if (error) return error;
+  const session = await auth();
+  if (!session?.user) return new NextResponse("Unauthorized", { status: 401 });
   const { id } = await ctx.params;
+  const staff = isStaffRole(session.user.role) && can(session.user.role, "brands.edit");
+  if (!staff && !(await memberCanViewPost(session.user.tenantIds, id))) {
+    return new NextResponse("Not found", { status: 404 });
+  }
   const key = new URL(request.url).searchParams.get("key") ?? "";
   if (!isValidMediaKey(key, id)) return new NextResponse("Not found", { status: 404 });
   if (s3Enabled()) {

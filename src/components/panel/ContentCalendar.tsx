@@ -4,8 +4,10 @@ import DatePicker from "@/components/panel/ds/DatePicker";
 
 import { confirmDialog } from "@/components/panel/ds/confirm";
 import {
+  createContext,
   memo,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -79,6 +81,9 @@ const STATUS_GLYPH: Record<ContentPostStatus, string> = {
   approved: "◕",
   published: "●",
 };
+
+/** Marka paneli (tek marka, salt okunur) — çip ve rozet metinleri buna göre sadeleşir. */
+const ClientViewContext = createContext(false);
 
 type View = "month" | "week" | "day";
 const VIEW_LABEL: Record<View, string> = { month: "Ay", week: "Hafta", day: "Gün" };
@@ -336,6 +341,7 @@ export default function ContentCalendar({
   initialTenantId,
   initialPostId = null,
   canEdit,
+  clientView = false,
 }: {
   month: string;
   initialPosts: SerializedPost[];
@@ -345,8 +351,14 @@ export default function ContentCalendar({
   /** /paylasimlar bağlantısı: bu içeriğin detayı açık başlar. */
   initialPostId?: string | null;
   canEdit: boolean;
+  /**
+   * Marka paneli: yalnızca `tenants[0]` markası, salt okunur. Veri marka
+   * API'sinden gelir; ajans içi alanlar (brief, sorumlu, tasarımcı) gösterilmez.
+   */
+  clientView?: boolean;
 }) {
   const router = useRouter();
+  const statusLabel = STATUS_LABEL;
   const todayKey = useTodayKey();
   const nowMin = useNowMinutes();
 
@@ -463,7 +475,7 @@ export default function ContentCalendar({
     setError(null);
     try {
       const q = new URLSearchParams({ from: from.toISOString(), to: to.toISOString() });
-      const res = await fetch(`/api/panel/content-posts?${q}`);
+      const res = await fetch(`${clientView ? "/api/panel/client-calendar" : "/api/panel/content-posts"}?${q}`);
       const j = (await res.json().catch(() => null)) as { posts?: SerializedPost[] } | null;
       if (seq !== loadSeq.current) return;
       if (res.ok && j?.posts) setPosts(j.posts);
@@ -473,7 +485,7 @@ export default function ContentCalendar({
     } finally {
       if (seq === loadSeq.current) setLoading(false);
     }
-  }, []);
+  }, [clientView]);
 
   const navigate = useCallback(
     (nextView: View, nextAnchor: Date) => {
@@ -923,6 +935,7 @@ export default function ContentCalendar({
     "inline-flex size-9 items-center justify-center rounded-full text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900";
 
   return (
+    <ClientViewContext.Provider value={clientView}>
     <div className="flex h-[calc(100dvh-var(--panel-header-h)-1.5rem)] min-h-[560px] flex-col overflow-clip rounded-2xl border border-zinc-200 bg-white sm:h-[calc(100dvh-var(--panel-header-h)-2rem)]">
       {/* ── araç çubuğu ── */}
       <div className="flex flex-wrap items-center gap-2 border-b border-zinc-200 px-3 py-2 sm:px-4">
@@ -1032,6 +1045,7 @@ export default function ContentCalendar({
                 }}
               />
 
+              {clientView ? null : (
               <SidebarSection
                 title="Markalar"
                 actions={
@@ -1092,6 +1106,7 @@ export default function ContentCalendar({
                   })}
                 </ul>
               </SidebarSection>
+              )}
 
               <SidebarSection
                 title="Platformlar"
@@ -1144,16 +1159,16 @@ export default function ContentCalendar({
                   </button>
                   {CONTENT_STATUSES.map((s) => (
                     <button key={s} type="button" className={miniChip(status === s)} onClick={() => setStatus(s)}>
-                      {STATUS_GLYPH[s]} {STATUS_LABEL[s]}
+                      {STATUS_GLYPH[s]} {statusLabel[s]}
                     </button>
                   ))}
                 </div>
                 <p className="mt-3 text-[11px] leading-relaxed text-zinc-400">
-                  Renk = marka · dolu = paylaşıldı · kesik = taslak
+                  {clientView ? "Dolu = paylaşıldı · kesik = taslak" : "Renk = marka · dolu = paylaşıldı · kesik = taslak"}
                   <br />
                   Saat ikonu = otomatik paylaşılacak · mavi = onay bekliyor
                   <br />
-                  Marka / platforma tıkla: yalnızca o · tekrar tıkla: tümü
+                  {clientView ? "Platforma" : "Marka / platforma"} tıkla: yalnızca o · tekrar tıkla: tümü
                   <br />
                   Kısayollar: T bugün · ← → gezin · M/W/D görünüm
                 </p>
@@ -1213,7 +1228,7 @@ export default function ContentCalendar({
           {/* Izgaranın üzerinde durur; akışta olsaydı filtre değişince ızgara ve kenar çubuğu zıplardı. */}
           {filtered.length === 0 && posts.length > 0 ? (
             <div className="absolute inset-x-0 bottom-0 z-40 flex items-center gap-3 border-t border-amber-100 bg-amber-50 px-4 py-2 text-xs text-amber-800">
-              Bu dönemde seçili marka / platform / durum filtrelerine uyan içerik yok.
+              Bu dönemde seçili {clientView ? "" : "marka / "}platform / durum filtrelerine uyan içerik yok.
               <button
                 type="button"
                 className="ml-auto font-semibold underline"
@@ -1402,6 +1417,7 @@ export default function ContentCalendar({
                     placeholder="Örn. Hafta sonu kampanya görseli"
                   />
                 </label>
+                {clientView ? null : (
                 <label className="text-xs text-zinc-600">
                   Marka
                   <select
@@ -1418,7 +1434,8 @@ export default function ContentCalendar({
                     ))}
                   </select>
                 </label>
-                <label className="text-xs text-zinc-600">
+                )}
+                <label className={`text-xs text-zinc-600 ${clientView ? "sm:col-span-2" : ""}`}>
                   Paylaşım tarihi ve saati
                   <DatePicker
                     mode="datetime"
@@ -1498,13 +1515,15 @@ export default function ContentCalendar({
                           }`}
                         >
                           {passed ? <Check className="size-3" aria-hidden /> : null}
-                          {STATUS_LABEL[st]}
+                          {statusLabel[st]}
                         </button>
                       );
                     })}
                   </div>
                 </div>
 
+                {clientView ? null : (
+                <>
                 <label className="text-xs text-zinc-600">
                   Sorumlu (Sosyal Medya)
                   <select
@@ -1545,6 +1564,8 @@ export default function ContentCalendar({
                     onChange={(brief) => setDraft({ ...draft, brief })}
                   />
                 </label>
+                </>
+                )}
                 <label className="text-xs text-zinc-600 sm:col-span-2">
                   İçerik metni
                   <textarea
@@ -1555,6 +1576,7 @@ export default function ContentCalendar({
                     placeholder="Paylaşım metni / hashtag'ler"
                   />
                 </label>
+                {clientView ? null : (
                 <label className="text-xs text-zinc-600 sm:col-span-2">
                   Tasarım dosyası bağlantıları (Drive vb., her satıra bir URL)
                   <textarea
@@ -1565,6 +1587,7 @@ export default function ContentCalendar({
                     placeholder="https://drive.google.com/…"
                   />
                 </label>
+                )}
               </div>
 
               {current?.mediaUrls.length ? (
@@ -1594,6 +1617,7 @@ export default function ContentCalendar({
                   platforms={draft.platforms.filter(isSocialPlatform)}
                   status={draft.status}
                   canEdit={canEdit}
+                  clientView={clientView}
                   saveRef={publishSave}
                   unsaved={
                     draft.caption.trim() !== current.caption.trim() ||
@@ -1634,6 +1658,7 @@ export default function ContentCalendar({
         </div>
       ) : null}
     </div>
+    </ClientViewContext.Provider>
   );
 }
 
@@ -1877,10 +1902,13 @@ const EventChip = memo(function EventChip({
   style?: CSSProperties;
   className?: string;
 }) {
+  const clientView = useContext(ClientViewContext);
+  const statusLabel = STATUS_LABEL;
+  const brand = clientView ? "" : `${post.tenantName} · `;
   const published = post.status === "published";
   const draft = post.status === "draft";
   const platform = post.platforms.map((p) => PLATFORM_LABEL[p as ContentPlatform] ?? p).join(", ");
-  const pub = publishBadge(post);
+  const pub = publishBadge(post, clientView);
   const label = post.title || platform;
   const base: CSSProperties = published
     ? { background: color, color: "#fff", borderColor: color }
@@ -1891,7 +1919,7 @@ const EventChip = memo(function EventChip({
         borderStyle: draft ? "dashed" : "solid",
         boxShadow: `inset 3px 0 0 ${color}`,
       };
-  const titleAttr = `${post.tenantName} · ${platform} · ${STATUS_LABEL[post.status]} · ${fmtTime(post.scheduledAt)}${
+  const titleAttr = `${brand}${platform} · ${statusLabel[post.status]} · ${fmtTime(post.scheduledAt)}${
     pub ? ` · ${pub.label}` : ""
   }${post.title ? `\n${post.title}` : ""}`;
 
@@ -1963,8 +1991,9 @@ const EventChip = memo(function EventChip({
         </span>
         {size !== "sm" ? (
           <span className={`block ${size === "lg" ? "mt-0.5 whitespace-normal break-words text-xs" : "truncate text-[10px]"} ${published ? "opacity-85" : "text-zinc-600"}`}>
-            {fmtTime(post.scheduledAt)} · {post.tenantName} · {platform}
-            {size === "lg" ? ` · ${STATUS_LABEL[post.status]}` : ""}
+            {fmtTime(post.scheduledAt)} · {brand}
+            {platform}
+            {size === "lg" ? ` · ${statusLabel[post.status]}` : ""}
           </span>
         ) : null}
       </span>
@@ -1975,6 +2004,7 @@ const EventChip = memo(function EventChip({
 /** Otomatik paylaşım durumunun takvim kartındaki özeti (hedef yoksa null). */
 function publishBadge(
   post: SerializedPost,
+  clientView = false,
 ): { Icon: typeof Clock; tone: string; label: string; spin?: boolean } | null {
   const t = post.publish;
   if (!t.length) return null;
@@ -1984,7 +2014,11 @@ function publishBadge(
       .map((x) => PLATFORM_LABEL[x.platform as ContentPlatform] ?? x.platform)
       .join(", ");
   if (t.some((x) => x.status === "failed")) {
-    return { Icon: AlertTriangle, tone: "text-rose-600", label: `Paylaşım hatası: ${names("failed")}` };
+    return {
+      Icon: AlertTriangle,
+      tone: "text-rose-600",
+      label: clientView ? `Paylaşımda sorun: ${names("failed")} — ekibimiz ilgileniyor` : `Paylaşım hatası: ${names("failed")}`,
+    };
   }
   if (t.some((x) => x.status === "publishing")) {
     return { Icon: Loader2, tone: "text-amber-600", label: "Paylaşılıyor", spin: true };
@@ -1992,6 +2026,8 @@ function publishBadge(
   if (t.every((x) => x.status === "published")) {
     return { Icon: CheckCircle2, tone: "text-emerald-600", label: `Paylaşıldı: ${names("published")}` };
   }
+  // Taslak / elle paylaşım ajans içi iş akışıdır; müşteriye rozet gösterilmez.
+  if (clientView && (post.socialDraft || !post.autoPublish)) return null;
   if (post.socialDraft) return { Icon: Send, tone: "text-zinc-400", label: "Paylaşım taslakta" };
   if (!post.autoPublish) return { Icon: Send, tone: "text-zinc-400", label: "Elle paylaşılacak" };
   if (post.status !== "approved") {

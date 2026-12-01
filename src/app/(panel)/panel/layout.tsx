@@ -192,6 +192,7 @@ export default async function PanelLayout({
       <Suspense fallback={null}>
         <PanelShell
           variant="tenant"
+          wide={browserPath === "/takvim"}
           nav={tenantNavLinks(tenant.disabledIntegrations, { calendar: hasCalendar })}
           brandName={tenant.name}
           brandTypeLabel={typeLabel}

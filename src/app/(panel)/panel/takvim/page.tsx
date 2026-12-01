@@ -1,10 +1,9 @@
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
-import ClientContentCalendar from "@/components/panel/ClientContentCalendar";
 import ContentCalendar from "@/components/panel/ContentCalendar";
 import { prisma } from "@/lib/db";
-import { istanbulDayKey, listClientCalendarPosts } from "@/lib/panel/client-calendar";
+import { istanbulDayKey, listClientContentPosts } from "@/lib/panel/client-calendar";
 import { resolvePanelTenant } from "@/lib/panel/data";
 import { listContentPosts } from "@/lib/panel/content-posts";
 import { isStaffRole } from "@/lib/panel/host";
@@ -24,7 +23,7 @@ function currentMonth(): string {
 
 /**
  * Sosyal medya içerik takvimi. Ajans portalında tüm markalar (düzenlenebilir),
- * marka panelinde yalnızca o markanın içerikleri (salt okunur).
+ * marka panelinde aynı takvim yalnızca o markanın içerikleriyle (salt okunur).
  */
 export default async function ContentCalendarPage({
   searchParams,
@@ -44,12 +43,22 @@ export default async function ContentCalendarPage({
     if (!tenant) notFound();
     const month = sp.month && /^\d{4}-(0[1-9]|1[0-2])$/.test(sp.month) ? sp.month : currentMonth();
     const { from, to } = monthBounds(month);
-    const posts = await listClientCalendarPosts({ tenantId: tenant.id, from, to });
+    const [posts, row] = await Promise.all([
+      listClientContentPosts({ tenantId: tenant.id, from, to }),
+      prisma.tenant.findUnique({ where: { id: tenant.id }, select: { coverUrl: true } }),
+    ]);
+    // Ajans takvimiyle aynı görünüm ve detaylar; tek marka, salt okunur.
     return (
-      <ClientContentCalendar
+      <ContentCalendar
         month={month}
-        today={istanbulDayKey(new Date())}
-        posts={posts}
+        initialPosts={posts}
+        tenants={[
+          { id: tenant.id, name: tenant.name, slug: tenant.slug, coverUrl: row?.coverUrl ?? null, hasContent: true },
+        ]}
+        staff={[]}
+        initialTenantId={null}
+        canEdit={false}
+        clientView
       />
     );
   }

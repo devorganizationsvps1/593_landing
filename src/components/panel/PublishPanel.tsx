@@ -108,8 +108,9 @@ function videoMeta(file: File): Promise<{ width: number; height: number; duratio
   });
 }
 
-async function fetchState(postId: string): Promise<PublishState> {
-  const res = await fetch(`/api/panel/content-posts/${postId}/publish`, { cache: "no-store" });
+async function fetchState(postId: string, clientView: boolean): Promise<PublishState> {
+  const url = clientView ? `/api/panel/client-calendar/${postId}` : `/api/panel/content-posts/${postId}/publish`;
+  const res = await fetch(url, { cache: "no-store" });
   const j = (await res.json()) as { state?: PublishState; error?: string };
   if (!res.ok || !j.state) throw new Error(j.error || "Paylaşım durumu alınamadı");
   return j.state;
@@ -144,6 +145,7 @@ export default function PublishPanel({
   platforms,
   status,
   canEdit,
+  clientView = false,
   saveRef,
   unsaved,
 }: {
@@ -157,6 +159,8 @@ export default function PublishPanel({
   /** Formdaki içerik durumu — otomatik paylaşım yalnızca "approved"da çalışır. */
   status: ContentPostStatus;
   canEdit: boolean;
+  /** Marka paneli: salt okunur, veri marka API'sinden; ajans içi uyarı ve bağlantılar gizlenir. */
+  clientView?: boolean;
   /** Formun "Kaydet"i bunu çağırır: değişiklik varsa ayarları kaydeder, son durumu döner. */
   saveRef: MutableRefObject<(() => Promise<PublishState | null>) | null>;
   /** Formda kaydedilmemiş değişiklik var mı (metin, tarih, platform, durum). */
@@ -187,15 +191,15 @@ export default function PublishPanel({
 
   const load = useCallback(
     (resetForm = false) =>
-      fetchState(postId)
+      fetchState(postId, clientView)
         .then((st) => apply(st, resetForm))
         .catch((err: unknown) => setError(err instanceof Error ? err.message : "Paylaşım durumu alınamadı")),
-    [postId, apply],
+    [postId, clientView, apply],
   );
 
   useEffect(() => {
     let cancelled = false;
-    fetchState(postId)
+    fetchState(postId, clientView)
       .then((st) => {
         if (!cancelled) apply(st, true);
       })
@@ -205,7 +209,7 @@ export default function PublishPanel({
     return () => {
       cancelled = true;
     };
-  }, [postId, apply]);
+  }, [postId, clientView, apply]);
 
   // Paylaşım sürerken durumu yokla.
   const inFlight = state?.targets.some((t) => t.status === "publishing") ?? false;
@@ -409,7 +413,7 @@ export default function PublishPanel({
   const enabled = wanted(state);
   const shown = SOCIAL_PLATFORMS.filter((p) => platforms.includes(p));
   const approved = status === "approved" || status === "published";
-  const issues = enabled.flatMap((p) =>
+  const issues = (clientView ? [] : enabled).flatMap((p) =>
     validateTarget(
       {
         platform: p,
@@ -438,7 +442,9 @@ export default function PublishPanel({
         <div>
           <h4 className="text-sm font-semibold text-[#141111]">Otomatik paylaşım</h4>
           <p className="mt-0.5 text-xs text-zinc-500">
-            Medyayı yükleyin, formatı seçin. Metin olarak içerik metni kullanılır.
+            {clientView
+              ? "Paylaşılacak medya ve platform bazında paylaşım durumu."
+              : "Medyayı yükleyin, formatı seçin. Metin olarak içerik metni kullanılır."}
           </p>
         </div>
         <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-[#141111]">
@@ -482,7 +488,7 @@ export default function PublishPanel({
         </div>
         {state.media.length === 0 && uploads.length === 0 ? (
           <p className="rounded-lg border border-dashed border-zinc-300 px-3 py-4 text-center text-xs text-zinc-500">
-            Henüz medya yok. JPG, PNG, WebP, MP4 veya MOV yükleyin.
+            {clientView ? "Henüz medya eklenmedi." : "Henüz medya yok. JPG, PNG, WebP, MP4 veya MOV yükleyin."}
           </p>
         ) : (
           <ul className="grid grid-cols-3 gap-2 sm:grid-cols-5">
@@ -543,7 +549,7 @@ export default function PublishPanel({
       </div>
 
       {/* ── platformlar (formun üstünde seçilir) ── */}
-      {shown.length === 0 ? (
+      {shown.length === 0 && !clientView ? (
         <p className="rounded-lg bg-zinc-50 px-3 py-2.5 text-xs text-zinc-500">
           Otomatik paylaşım için yukarıdaki “Platformlar” bölümünden Instagram veya Facebook seçin.
         </p>
@@ -567,6 +573,8 @@ export default function PublishPanel({
                     "Otomatik paylaşım yakında — elle paylaşılır"
                   ) : account ? (
                     account.username ? `@${account.username}` : account.name
+                  ) : clientView ? (
+                    "Hesap bağlı değil"
                   ) : (
                     <a href={`/brands/${tenantSlug}#sosyal-hesaplar`} className="text-[#e91825] hover:underline">
                       Hesap bağlı değil — bağla
@@ -725,13 +733,13 @@ export default function PublishPanel({
           ))}
         </ul>
       ) : null}
-      {autoPublish && !approved && unpublished.length > 0 ? (
+      {!clientView && autoPublish && !approved && unpublished.length > 0 ? (
         <p className="rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-900">
           Otomatik paylaşım için içeriğin durumunu <strong>Onaylandı</strong> yapın. Onaylanana kadar zamanı gelse de
           paylaşılmaz.
         </p>
       ) : null}
-      {autoPublish && approved && past && unpublished.length > 0 ? (
+      {!clientView && autoPublish && approved && past && unpublished.length > 0 ? (
         <p className="text-xs text-amber-800">
           Paylaşım tarihi geçmiş — kaydedince bir dakika içinde paylaşılır.
         </p>

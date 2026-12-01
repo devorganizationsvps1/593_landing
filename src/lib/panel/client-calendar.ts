@@ -1,43 +1,27 @@
 /**
- * Marka (müşteri) panelindeki paylaşım takvimi — salt okunur.
- * Ajans içi alanlar (brief, sorumlu, tasarımcı, pano kartı, hata mesajları)
- * buradan ASLA dönmez; yalnızca müşterinin göreceği alanlar serileştirilir.
+ * Marka (müşteri) panelindeki paylaşım takvimi — salt okunur, yalnızca o marka.
+ * Ajans takvimiyle aynı bileşen ve aynı veri şekli kullanılır; ajans içi alanlar
+ * (brief, sorumlu, tasarımcı, pano kartı, ham hata mesajları, hesap kimlikleri)
+ * buradan ASLA dönmez — boşaltılarak serileştirilir.
  */
-import type { ContentPostStatus } from "@prisma/client";
+import { headers } from "next/headers";
+import { NextResponse } from "next/server";
+import { auth } from "@/auth";
 import { prisma } from "@/lib/db";
-import { previewUrl } from "@/lib/social/media";
+import { listContentPosts, type SerializedPost } from "@/lib/panel/content-posts";
+import { resolvePanelTenant } from "@/lib/panel/data";
+import { loadPublishState, type PublishState } from "@/lib/social/state";
 
 const TZ = "Europe/Istanbul";
 
-export type ClientCalendarPost = {
-  id: string;
-  title: string;
-  platform: string;
-  /** İstanbul saatine göre YYYY-MM-DD — sunucu/istemci saat dilimi farkından bağımsız. */
-  day: string;
-  /** İstanbul saatine göre SS:dd */
-  time: string;
-  status: ContentPostStatus;
-  caption: string;
-  /** Yüklenen görsel / videolar. */
-  media: { id: string; kind: "image" | "video"; url: string }[];
-  /** Harici görsel / video bağlantıları. */
-  mediaUrls: string[];
-  /** Yayınlanan paylaşımların canlı bağlantıları. */
-  links: { platform: string; url: string }[];
-};
+/** Müşteriye gösterilen genel paylaşım hatası (platformun ham hata metni yerine). */
+export const CLIENT_PUBLISH_ERROR = "Paylaşım sırasında bir sorun oluştu; ekibimiz ilgileniyor.";
 
 const dayFmt = new Intl.DateTimeFormat("en-CA", {
   timeZone: TZ,
   year: "numeric",
   month: "2-digit",
   day: "2-digit",
-});
-const timeFmt = new Intl.DateTimeFormat("tr-TR", {
-  timeZone: TZ,
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
 });
 
 export function istanbulDayKey(d: Date): string {
@@ -53,50 +37,91 @@ export async function tenantHasCalendar(tenantId: string): Promise<boolean> {
   return Boolean(row);
 }
 
-export async function listClientCalendarPosts(opts: {
+/** Ajans içi alanları boşaltır. */
+function clientPost(p: SerializedPost): SerializedPost {
+  return {
+    ...p,
+    brief: "",
+    assigneeId: null,
+    assigneeLabel: null,
+    designerId: null,
+    designerLabel: null,
+    boardCard: null,
+  };
+}
+
+/** Yalnızca verilen markanın içerikleri — ajans takvimiyle aynı şekilde. */
+export async function listClientContentPosts(opts: {
   tenantId: string;
   from: Date;
   to: Date;
-}): Promise<ClientCalendarPost[]> {
-  const rows = await prisma.contentPost.findMany({
-    where: { tenantId: opts.tenantId, scheduledAt: { gte: opts.from, lte: opts.to } },
-    select: {
-      id: true,
-      title: true,
-      platform: true,
-      scheduledAt: true,
-      status: true,
-      caption: true,
-      mediaUrls: true,
-      media: {
-        select: { id: true, kind: true },
-        orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-      },
-      targets: {
-        where: { status: "published", permalink: { not: null } },
-        select: { platform: true, permalink: true },
-        orderBy: { platform: "asc" },
-      },
-    },
-    orderBy: { scheduledAt: "asc" },
-    take: 500,
-  });
-  return rows.map((p) => ({
-    id: p.id,
-    title: p.title,
-    platform: p.platform,
-    day: istanbulDayKey(p.scheduledAt),
-    time: timeFmt.format(p.scheduledAt),
-    status: p.status,
-    caption: p.caption,
-    media: p.media.map((m) => ({
-      id: m.id,
-      kind: m.kind === "video" ? ("video" as const) : ("image" as const),
-      url: previewUrl(p.id, m.id),
+}): Promise<SerializedPost[]> {
+  return (await listContentPosts(opts)).map(clientPost);
+}
+
+/**
+ * İçeriğin paylaşım detayı (medya, platform formatları, durum, canlı bağlantı).
+ * İçerik başka markaya aitse null — varlık bilgisi sızmaz.
+ */
+export async function loadClientPublishState(
+  postId: string,
+  tenantId: string,
+): Promise<PublishState | null> {
+  const state = await loadPublishState(postId);
+  if (!state || state.post.tenantId !== tenantId) return null;
+  return {
+    ...state,
+    accounts: state.accounts.map((a) => ({ ...a, externalId: "", status: "active", lastError: null })),
+    targets: state.targets.map((t) => ({
+      ...t,
+      attempts: 0,
+      lastError: t.lastError && t.status !== "published" ? CLIENT_PUBLISH_ERROR : null,
     })),
-    mediaUrls: p.mediaUrls,
-    links: p.targets.flatMap((t) =>
-      t.permalink ? [{ platform: t.platform, url: t.permalink }] : [],
-    ),
-  }));
+  };
+}
+
+/**
+ * Marka paneli API koruması: marka her zaman host'tan (proxy başlığı) gelir,
+ * istekten değil; oturum o markanın üyesi olmalı (layout ile aynı kural).
+ */
+export async function requireTenantMemberApi(): Promise<
+  { tenantId: string; error: null } | { tenantId: null; error: NextResponse }
+> {
+  const session = await auth();
+  if (!session?.user) {
+    return { tenantId: null, error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
+  }
+  const h = await headers();
+  const slug = h.get("x-panel-mode") === "tenant" ? h.get("x-tenant-slug") : null;
+  const tenant = slug ? await resolvePanelTenant(slug) : null;
+  if (!slug || !tenant) {
+    return { tenantId: null, error: NextResponse.json({ error: "Marka bulunamadı" }, { status: 404 }) };
+  }
+  const ids = session.user.tenantIds;
+  const member =
+    ids.includes(tenant.id) ||
+    (ids.length > 0 &&
+      Boolean(await prisma.tenant.findFirst({ where: { id: { in: ids }, slug }, select: { id: true } })));
+  if (!member) {
+    return { tenantId: null, error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
+  }
+  return { tenantId: tenant.id, error: null };
+}
+
+/** Oturumdaki marka üyelikleri bu içeriğin markasını kapsıyor mu (medya / kapak önizlemesi). */
+export async function memberCanViewPost(tenantIds: string[], postId: string): Promise<boolean> {
+  if (tenantIds.length === 0) return false;
+  const post = await prisma.contentPost.findUnique({
+    where: { id: postId },
+    select: { tenantId: true, tenant: { select: { slug: true } } },
+  });
+  if (!post) return false;
+  if (tenantIds.includes(post.tenantId)) return true;
+  // Oturum eski tenant id tutuyorsa slug ile doğrula (layout ile aynı kural).
+  return Boolean(
+    await prisma.tenant.findFirst({
+      where: { id: { in: tenantIds }, slug: post.tenant.slug },
+      select: { id: true },
+    }),
+  );
 }
