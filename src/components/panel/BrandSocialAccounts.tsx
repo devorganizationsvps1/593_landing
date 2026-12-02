@@ -1,5 +1,6 @@
 "use client";
 
+import FilterListbox from "@/components/panel/ds/FilterListbox";
 import { confirmDialog } from "@/components/panel/ds/confirm";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -234,16 +235,21 @@ export default function BrandSocialAccounts({
                 <div className="flex flex-wrap items-end gap-2">
                   <label className="min-w-64 flex-1 text-xs text-zinc-600">
                     Facebook sayfası
-                    <select className={`${fieldClass} mt-1 w-full`} value={pageId} onChange={(e) => setPageId(e.target.value)}>
-                      <option value="">Seçin</option>
-                      {pages.map((p) => (
-                        <option key={p.pageId} value={p.pageId} disabled={!p.canPost}>
-                          {p.pageName}
-                          {p.instagram ? ` · IG @${p.instagram.username ?? p.instagram.id}` : " · IG yok"}
-                          {p.canPost ? "" : " (içerik yetkisi yok)"}
-                        </option>
-                      ))}
-                    </select>
+                    <FilterListbox
+                      variant="field"
+                      label="Facebook sayfası"
+                      emptyLabel="Seçin"
+                      className={`${fieldClass} mt-1 w-full`}
+                      value={pageId}
+                      onChange={setPageId}
+                      options={pages.map((p) => ({
+                        value: p.pageId,
+                        label: `${p.pageName}${p.instagram ? ` · IG @${p.instagram.username ?? p.instagram.id}` : " · IG yok"}${
+                          p.canPost ? "" : " (içerik yetkisi yok)"
+                        }`,
+                        disabled: !p.canPost,
+                      }))}
+                    />
                   </label>
                   <button type="button" className={btnPrimary} disabled={!pageId || busy !== null} onClick={connectMeta}>
                     {busy === "connect" ? "Bağlanıyor…" : "Bağla"}

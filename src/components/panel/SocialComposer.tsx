@@ -1,5 +1,7 @@
 "use client";
 
+import FilterListbox from "@/components/panel/ds/FilterListbox";
+import { BrandLogo } from "@/components/panel/ds/ListboxVisuals";
 import DatePicker from "@/components/panel/ds/DatePicker";
 
 import { confirmDialog } from "@/components/panel/ds/confirm";
@@ -729,25 +731,28 @@ export default function SocialComposer({
               <div className="grid gap-3 sm:grid-cols-[minmax(0,14rem)_1fr]">
                 <label className="text-xs text-zinc-600">
                   Marka
-                  <select
+                  <FilterListbox
+                    variant="field"
+                    label="Marka"
+                    emptyLabel="Seçin"
                     className={`${fieldClass} mt-1 w-full`}
                     value={tenantId}
                     disabled={editing}
-                    onChange={(e) => {
-                      const b = brands.find((x) => x.tenantId === e.target.value);
-                      setTenantId(e.target.value);
+                    onChange={(v) => {
+                      const b = brands.find((x) => x.tenantId === v);
+                      setTenantId(v);
                       setTenantName(b?.tenantName ?? "");
                       setPlatforms(b ? connectedOf(b) : []);
                     }}
-                  >
-                    <option value="">Seçin</option>
-                    {brands.map((b) => (
-                      <option key={b.tenantId} value={b.tenantId}>
-                        {b.tenantName}
-                      </option>
-                    ))}
-                    {editing && !brand ? <option value={tenantId}>{tenantName}</option> : null}
-                  </select>
+                    options={[
+                      ...brands.map((b) => ({
+                        value: b.tenantId,
+                        label: b.tenantName,
+                        leading: <BrandLogo name={b.tenantName} slug={b.tenantSlug} coverUrl={b.coverUrl} />,
+                      })),
+                      ...(editing && !brand ? [{ value: tenantId, label: tenantName }] : []),
+                    ]}
+                  />
                 </label>
                 <div className="text-xs text-zinc-600">
                   <p>Platformlar</p>
@@ -902,17 +907,15 @@ export default function SocialComposer({
                           </label>
                           <label className="text-xs text-zinc-600">
                             Görünürlük
-                            <select
+                            <FilterListbox
+                              variant="field"
+                              label="Görünürlük"
+                              emptyLabel={null}
                               className={`${fieldClass} mt-1 w-full`}
                               value={drafts[p]?.privacy ?? defaultPrivacy(p)}
-                              onChange={(e) => patchDraft(p, { privacy: e.target.value })}
-                            >
-                              {PRIVACY_OPTIONS.youtube!.map((o) => (
-                                <option key={o.value} value={o.value}>
-                                  {o.label}
-                                </option>
-                              ))}
-                            </select>
+                              onChange={(v) => patchDraft(p, { privacy: v })}
+                              options={PRIVACY_OPTIONS.youtube!}
+                            />
                           </label>
                           {formatOf(p) === "video" ? (
                             <div className="text-xs text-zinc-600 sm:col-span-2">
@@ -1040,10 +1043,18 @@ export default function SocialComposer({
                     </label>
                     <label className="text-xs text-zinc-600">
                       Onay
-                      <select className={`${fieldClass} mt-1 w-full`} value={status} onChange={(e) => setStatus(e.target.value as ContentPostStatus)}>
-                        <option value="approved">Onaylandı — saatinde paylaşılsın</option>
-                        <option value="review">Onayda — onay bekleyecek</option>
-                      </select>
+                      <FilterListbox
+                        variant="field"
+                        label="Onay"
+                        emptyLabel={null}
+                        className={`${fieldClass} mt-1 w-full`}
+                        value={status}
+                        onChange={(v) => setStatus(v as ContentPostStatus)}
+                        options={[
+                          { value: "approved", label: "Onaylandı — saatinde paylaşılsın" },
+                          { value: "review", label: "Onayda — onay bekleyecek" },
+                        ]}
+                      />
                     </label>
                     <label className="text-xs text-zinc-600 sm:col-span-2">
                       Takvim başlığı <span className="text-zinc-400">(isteğe bağlı, paylaşılmaz)</span>

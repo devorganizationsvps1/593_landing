@@ -1,5 +1,6 @@
 "use client";
 
+import FilterListbox from "@/components/panel/ds/FilterListbox";
 import { confirmDialog } from "@/components/panel/ds/confirm";
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 import type { ContentPostStatus } from "@prisma/client";
@@ -582,18 +583,16 @@ export default function PublishPanel({
                   )}
                 </span>
                 {d.enabled ? (
-                  <select
+                  <FilterListbox
+                    variant="field"
+                    label="Biçim"
+                    emptyLabel={null}
                     className={`${fieldClass} !min-h-8 !py-1 text-xs`}
                     value={d.format}
                     disabled={!canEdit || isLocked}
-                    onChange={(e) => patchDraft(p, { format: e.target.value as PublishFormat })}
-                  >
-                    {PLATFORM_FORMATS[p].map((f) => (
-                      <option key={f} value={f}>
-                        {FORMAT_LABEL[f]}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(v) => patchDraft(p, { format: v as PublishFormat })}
+                    options={PLATFORM_FORMATS[p].map((f) => ({ value: f, label: FORMAT_LABEL[f] }))}
+                  />
                 ) : null}
                 {target ? (
                   <span className={`ml-auto inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_CLASS[target.status]}`}>
@@ -677,18 +676,16 @@ export default function PublishPanel({
                       />
                     </div>
                   ) : PRIVACY_OPTIONS[p] ? (
-                    <select
+                    <FilterListbox
+                      variant="field"
+                      label="Görünürlük"
+                      emptyLabel={null}
                       className={`${fieldClass} w-full text-sm`}
                       value={d.privacy}
                       disabled={!canEdit}
-                      onChange={(e) => patchDraft(p, { privacy: e.target.value })}
-                    >
-                      {PRIVACY_OPTIONS[p]!.map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(v) => patchDraft(p, { privacy: v })}
+                      options={PRIVACY_OPTIONS[p]!}
+                    />
                   ) : null}
                   <details className="sm:col-span-2" open={Boolean(d.captionOverride)}>
                     <summary className="cursor-pointer text-xs text-zinc-500">Bu platforma özel metin</summary>

@@ -1,5 +1,6 @@
 "use client";
 
+import FilterListbox from "@/components/panel/ds/FilterListbox";
 import { useEffect, useState } from "react";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { fieldClass } from "@/components/panel/ds/buttons";
@@ -140,28 +141,27 @@ export default function TiktokPostSettings({
 
       <label className="block">
         Görünürlük <span className="text-rose-600">*</span>
-        <select
+        <FilterListbox
+          variant="field"
+          label="Görünürlük"
+          emptyLabel="Seçin"
           className={`${fieldClass} mt-1 w-full sm:w-72`}
           value={privacy}
           disabled={disabled}
-          onChange={(e) => {
-            const v = e.target.value;
+          onChange={(v) => {
             // Markalı içerik "Yalnızca ben" ile paylaşılamaz.
             onChange({ privacy: v, ...(v === "SELF_ONLY" && o.brandContent ? { options: { ...o, brandContent: false } } : {}) });
           }}
-        >
-          <option value="">Seçin</option>
-          {PRIVACY_OPTIONS.tiktok!.map((p) => {
+          options={PRIVACY_OPTIONS.tiktok!.map((p) => {
             const notAllowed = allowed ? !allowed.has(p.value) : false;
             const bc = p.value === "SELF_ONLY" && o.brandContent;
-            return (
-              <option key={p.value} value={p.value} disabled={notAllowed || bc}>
-                {p.label}
-                {notAllowed ? " (hesapta kapalı)" : bc ? " (markalı içerikte kullanılamaz)" : ""}
-              </option>
-            );
+            return {
+              value: p.value,
+              label: `${p.label}${notAllowed ? " (hesapta kapalı)" : bc ? " (markalı içerikte kullanılamaz)" : ""}`,
+              disabled: notAllowed || bc,
+            };
           })}
-        </select>
+        />
       </label>
 
       <div className="flex flex-wrap gap-x-4 gap-y-1.5">

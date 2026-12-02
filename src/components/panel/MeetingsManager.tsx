@@ -1,5 +1,8 @@
 "use client";
 
+import FilterListbox from "@/components/panel/ds/FilterListbox";
+import { TeamPlatformIcon } from "@/components/panel/TeamPlatformIcon";
+import { BrandLogo } from "@/components/panel/ds/ListboxVisuals";
 import DatePicker from "@/components/panel/ds/DatePicker";
 
 import { confirmDialog } from "@/components/panel/ds/confirm";
@@ -488,34 +491,38 @@ export default function MeetingsManager({
           </button>
         ))}
         {scopeFilter === "brand" ? (
-          <select
+          <FilterListbox
+            variant="field"
+            label="Marka filtresi"
+            emptyLabel="Tüm markalar"
             value={tenantFilter}
-            onChange={(e) => setTenantFilter(e.target.value)}
+            onChange={setTenantFilter}
             className={fieldClass}
-            aria-label="Marka filtresi"
-          >
-            <option value="">Tüm markalar</option>
-            {tenants.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
+            options={tenants.map((t) => ({
+              value: t.id,
+              label: t.name,
+              leading: <BrandLogo name={t.name} slug={t.slug} />,
+            }))}
+          />
         ) : null}
         {scopeFilter === "team" ? (
-          <select
+          <FilterListbox
+            variant="field"
+            label="Ekip filtresi"
+            emptyLabel="Tüm ekipler"
             value={teamFilter}
-            onChange={(e) => setTeamFilter(e.target.value)}
+            onChange={setTeamFilter}
             className={fieldClass}
-            aria-label="Ekip filtresi"
-          >
-            <option value="">Tüm ekipler</option>
-            {teams.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
+            options={teams.map((t) => ({
+              value: t.id,
+              label: t.name,
+              leading: (
+                <span className="flex size-6 shrink-0 items-center justify-center" aria-hidden>
+                  <TeamPlatformIcon name={t.name} slug={t.slug} className="size-4" />
+                </span>
+              ),
+            }))}
+          />
         ) : null}
         <input
           value={query}
@@ -988,10 +995,13 @@ function MeetingDrawer({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className={labelCls}>
                 Kapsam
-                <select
+                <FilterListbox
+                  variant="field"
+                  label="Kapsam"
+                  emptyLabel={null}
                   value={draft.scope}
-                  onChange={(e) => {
-                    const scope = e.target.value as MeetingScope;
+                  onChange={(v) => {
+                    const scope = v as MeetingScope;
                     setDraft((d) => ({
                       ...d,
                       scope,
@@ -1001,64 +1011,63 @@ function MeetingDrawer({
                   }}
                   disabled={readOnly}
                   className={`${inputCls} mt-1`}
-                >
-                  {(Object.keys(SCOPE_LABEL) as MeetingScope[]).map((k) => (
-                    <option key={k} value={k}>
-                      {SCOPE_LABEL[k]}
-                    </option>
-                  ))}
-                </select>
+                  options={(Object.keys(SCOPE_LABEL) as MeetingScope[]).map((k) => ({ value: k, label: SCOPE_LABEL[k] }))}
+                />
               </label>
 
               {draft.scope === "brand" ? (
                 <label className={labelCls}>
                   Marka
-                  <select
+                  <FilterListbox
+                    variant="field"
+                    label="Marka"
+                    emptyLabel="Marka seçin"
                     value={draft.tenantId}
-                    onChange={(e) => set("tenantId", e.target.value)}
+                    onChange={(v) => set("tenantId", v)}
                     disabled={readOnly}
                     className={`${inputCls} mt-1`}
-                  >
-                    <option value="">Marka seçin</option>
-                    {tenants.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </select>
+                    options={tenants.map((t) => ({
+                      value: t.id,
+                      label: t.name,
+                      leading: <BrandLogo name={t.name} slug={t.slug} />,
+                    }))}
+                  />
                 </label>
               ) : draft.scope === "team" ? (
                 <label className={labelCls}>
                   Ekip
-                  <select
+                  <FilterListbox
+                    variant="field"
+                    label="Ekip"
+                    emptyLabel="Ekip seçin"
                     value={draft.teamId}
-                    onChange={(e) => set("teamId", e.target.value)}
+                    onChange={(v) => set("teamId", v)}
                     disabled={readOnly}
                     className={`${inputCls} mt-1`}
-                  >
-                    <option value="">Ekip seçin</option>
-                    {teams.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </select>
+                    options={teams.map((t) => ({
+                      value: t.id,
+                      label: t.name,
+                      leading: (
+                        <span className="flex size-6 shrink-0 items-center justify-center" aria-hidden>
+                          <TeamPlatformIcon name={t.name} slug={t.slug} className="size-4" />
+                        </span>
+                      ),
+                    }))}
+                  />
                 </label>
               ) : (
                 <label className={labelCls}>
                   Durum
-                  <select
+                  <FilterListbox
+                    variant="field"
+                    label="Durum"
+                    emptyLabel={null}
                     value={draft.status}
-                    onChange={(e) => set("status", e.target.value as MeetingStatus)}
+                    onChange={(v) => set("status", v as MeetingStatus)}
                     disabled={readOnly}
                     className={`${inputCls} mt-1`}
-                  >
-                    {(Object.keys(STATUS_LABEL) as MeetingStatus[]).map((k) => (
-                      <option key={k} value={k}>
-                        {STATUS_LABEL[k]}
-                      </option>
-                    ))}
-                  </select>
+                    options={(Object.keys(STATUS_LABEL) as MeetingStatus[]).map((k) => ({ value: k, label: STATUS_LABEL[k] }))}
+                  />
                 </label>
               )}
             </div>
@@ -1090,18 +1099,16 @@ function MeetingDrawer({
               {draft.scope !== "agency" ? (
                 <label className={labelCls}>
                   Durum
-                  <select
+                  <FilterListbox
+                    variant="field"
+                    label="Durum"
+                    emptyLabel={null}
                     value={draft.status}
-                    onChange={(e) => set("status", e.target.value as MeetingStatus)}
+                    onChange={(v) => set("status", v as MeetingStatus)}
                     disabled={readOnly}
                     className={`${inputCls} mt-1`}
-                  >
-                    {(Object.keys(STATUS_LABEL) as MeetingStatus[]).map((k) => (
-                      <option key={k} value={k}>
-                        {STATUS_LABEL[k]}
-                      </option>
-                    ))}
-                  </select>
+                    options={(Object.keys(STATUS_LABEL) as MeetingStatus[]).map((k) => ({ value: k, label: STATUS_LABEL[k] }))}
+                  />
                 </label>
               ) : (
                 <label className={labelCls}>

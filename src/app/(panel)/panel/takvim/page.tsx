@@ -99,6 +99,7 @@ export default async function ContentCalendarPage({
         id: true,
         name: true,
         email: true,
+        avatarUrl: true,
         teamMemberships: { select: { team: { select: { slug: true } } } },
       },
       orderBy: [{ name: "asc" }, { email: "asc" }],
@@ -119,6 +120,7 @@ export default async function ContentCalendarPage({
       staff={staff.map((u) => ({
         id: u.id,
         label: u.name || u.email,
+        avatarUrl: u.avatarUrl,
         teams: u.teamMemberships.map((m) => m.team.slug),
       }))}
       initialTenantId={initialTenantId}

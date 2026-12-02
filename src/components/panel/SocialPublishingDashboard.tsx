@@ -30,7 +30,8 @@ import {
 import BulkMetaConnect from "@/components/panel/BulkMetaConnect";
 import LinkCalendarPosts from "@/components/panel/LinkCalendarPosts";
 import SocialComposer from "@/components/panel/SocialComposer";
-import { toolChip, toolField, toolPrimary, toolSelect } from "@/components/panel/ds/buttons";
+import { toolChip, toolField, toolPrimary } from "@/components/panel/ds/buttons";
+import FilterListbox from "@/components/panel/ds/FilterListbox";
 import { SocialIcon } from "@/components/panel/ds/social-icons";
 import {
   FORMAT_LABEL,
@@ -686,21 +687,39 @@ export default function SocialPublishingDashboard({
             ) : null}
           </label>
 
-          <FilterSelect
+          <FilterListbox
             label="Marka"
             value={tenantId}
             onChange={setTenantId}
-            options={tenants.map(([id, name]) => ({ value: id, label: name }))}
+            options={tenants.map(([id, name]) => ({
+              value: id,
+              label: name,
+              leading: (
+                <Avatar
+                  src={brandCover.get(id) ?? null}
+                  className="size-6 ring-1 ring-zinc-200"
+                  fallback={<span className="text-[10px] font-semibold text-zinc-600">{initials(name)}</span>}
+                />
+              ),
+            }))}
           />
 
           {tab === "accounts" ? (
             <>
-              <FilterSelect
+              <FilterListbox
                 label="Eksik hesap"
                 value={missing}
                 onChange={(v) => setMissing(v as SocialPlatformKey | "")}
-                options={ACCOUNT_PLATFORMS.map((p) => ({ value: p, label: `${SOCIAL_PLATFORM_LABEL[p]} bağlı değil` }))}
-                allLabel="Eksik hesap: Hepsi"
+                options={ACCOUNT_PLATFORMS.map((p) => ({
+                  value: p,
+                  label: `${SOCIAL_PLATFORM_LABEL[p]} bağlı değil`,
+                  leading: (
+                    <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-white" aria-hidden>
+                      <SocialIcon platform={p} brand className="size-4" />
+                    </span>
+                  ),
+                }))}
+                emptyLabel="Hepsi"
               />
               {canEdit && unconnected.length > 0 ? (
                 <button type="button" onClick={() => setConnectRows(unconnected)} className={toolPrimary}>
@@ -732,7 +751,7 @@ export default function SocialPublishingDashboard({
                 })}
               </div>
               {formats.length > 1 ? (
-                <FilterSelect
+                <FilterListbox
                   label="Biçim"
                   value={format}
                   onChange={(v) => setFormat(v as PublishFormat | "")}
@@ -740,16 +759,17 @@ export default function SocialPublishingDashboard({
                 />
               ) : null}
               {WHEN_OPTIONS[tab] ? (
-                <FilterSelect
+                <FilterListbox
                   label="Zaman"
                   value={when}
                   onChange={(v) => setWhen(v as When)}
                   options={WHEN_OPTIONS[tab]!}
-                  allLabel={tab === "published" ? "Zaman: Son 30 gün" : "Zaman: Tümü"}
+                  emptyLabel={tab === "published" ? "Son 30 gün" : "Tümü"}
+                  placeholder={tab === "published" ? "Zaman: Son 30 gün" : undefined}
                 />
               ) : null}
               {tab === "upcoming" ? (
-                <FilterSelect
+                <FilterListbox
                   label="Durum"
                   value={approval}
                   onChange={(v) => setApproval(v as Approval)}
@@ -888,46 +908,6 @@ function Stat({
       </span>
       <span className="text-xs text-zinc-500 group-hover:text-zinc-800">{label}</span>
     </button>
-  );
-}
-
-function FilterSelect({
-  label,
-  value,
-  onChange,
-  options,
-  allLabel,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  options: { value: string; label: string }[];
-  /** "Tümü" seçeneğinin metni (varsayılan: "<label>: Tümü"). */
-  allLabel?: string;
-}) {
-  const on = Boolean(value);
-  return (
-    <label className="relative inline-flex">
-      <span className="sr-only">{label}</span>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className={toolSelect(on)}
-      >
-        <option value="">{allLabel ?? `${label}: Tümü`}</option>
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-      <ChevronDown
-        className={`pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 ${
-          on ? "text-white" : "text-zinc-400"
-        }`}
-        aria-hidden
-      />
-    </label>
   );
 }
 

@@ -53,10 +53,3 @@ export const toolPrimary = `${toolBase} bg-[#141111] text-white hover:bg-[#e9182
 /** Araç çubuğu arama alanı — `pl-8 pr-7` ikon payını çağıran ekler. */
 export const toolField =
   "h-8 w-full rounded-full border border-transparent bg-zinc-100 text-xs text-zinc-800 outline-none transition placeholder:text-zinc-400 hover:bg-zinc-200/60 focus:border-zinc-300 focus:bg-white";
-
-/** Araç çubuğu select'i. Değer seçiliyken koyu dolar. */
-export function toolSelect(active: boolean): string {
-  return `h-8 max-w-[11rem] cursor-pointer appearance-none truncate rounded-full pl-3 pr-7 text-xs font-medium outline-none transition focus-visible:ring-2 focus-visible:ring-zinc-300 ${
-    active ? "bg-[#141111] text-white" : "bg-zinc-100 text-zinc-700 hover:bg-zinc-200/70 hover:text-zinc-900"
-  }`;
-}

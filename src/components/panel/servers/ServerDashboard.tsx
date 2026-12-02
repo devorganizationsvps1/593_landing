@@ -1,5 +1,6 @@
 "use client";
 
+import FilterListbox from "@/components/panel/ds/FilterListbox";
 import DatePicker from "@/components/panel/ds/DatePicker";
 
 import { confirmDialog, promptDialog } from "@/components/panel/ds/confirm";
@@ -346,11 +347,15 @@ function MetaForm({ serverKey, meta, onClose, onSaved }: { serverKey: string; me
         Aylık ücret
         <span className="mt-1 flex gap-2">
           <input type="number" min="0" step="0.01" value={form.monthlyCost} onChange={set("monthlyCost")} className={FIELD} />
-          <select value={form.currency} onChange={set("currency")} className={`${FIELD} w-24`} aria-label="Para birimi">
-            {["USD", "EUR", "TRY"].map((c) => (
-              <option key={c}>{c}</option>
-            ))}
-          </select>
+          <FilterListbox
+            variant="field"
+            label="Para birimi"
+            emptyLabel={null}
+            value={form.currency}
+            onChange={(v) => setForm((f) => ({ ...f, currency: v }))}
+            className={`${FIELD} w-24`}
+            options={["USD", "EUR", "TRY"].map((c) => ({ value: c, label: c }))}
+          />
         </span>
       </label>
       <label className={LABEL}>

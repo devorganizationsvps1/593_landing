@@ -1,10 +1,10 @@
 "use client";
 
+import FilterListbox from "@/components/panel/ds/FilterListbox";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
-  ChevronDown,
   Loader2,
   Sparkles,
   X,
@@ -285,34 +285,20 @@ export default function BulkMetaConnect({
                         <span className="sr-only">
                           {r.tenantName} için sayfa
                         </span>
-                        <select
+                        <FilterListbox
+                          variant="field"
+                          label={`${r.tenantName} için sayfa`}
+                          emptyLabel="Bağlama"
                           value={id}
                           disabled={locked}
-                          onChange={(e) =>
-                            setChoice((c) => ({
-                              ...c,
-                              [r.tenantSlug]: e.target.value,
-                            }))
-                          }
-                          className={`h-9 w-full cursor-pointer appearance-none truncate rounded-full pl-3.5 pr-8 text-sm outline-none transition focus-visible:ring-2 focus-visible:ring-zinc-300 disabled:cursor-default ${
-                            id
-                              ? "bg-zinc-100 text-zinc-900"
-                              : "bg-zinc-50 text-zinc-400"
+                          onChange={(v) => setChoice((c) => ({ ...c, [r.tenantSlug]: v }))}
+                          className={`h-9 w-full rounded-full pl-3.5 pr-3 text-sm outline-none transition focus-visible:ring-2 focus-visible:ring-zinc-300 disabled:cursor-default ${
+                            id ? "bg-zinc-100 text-zinc-900" : "bg-zinc-50 text-zinc-400"
                           }`}
-                        >
-                          <option value="">Bağlama</option>
-                          {pages.map((p) => (
-                            <option key={p.pageId} value={p.pageId}>
-                              {p.pageName}
-                              {p.instagram?.username
-                                ? ` · @${p.instagram.username}`
-                                : ""}
-                            </option>
-                          ))}
-                        </select>
-                        <ChevronDown
-                          className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-zinc-400"
-                          aria-hidden
+                          options={pages.map((p) => ({
+                            value: p.pageId,
+                            label: `${p.pageName}${p.instagram?.username ? ` · @${p.instagram.username}` : ""}`,
+                          }))}
                         />
                       </label>
                       {page ? (

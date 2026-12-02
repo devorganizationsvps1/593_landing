@@ -1,3 +1,5 @@
+import FilterListbox from "@/components/panel/ds/FilterListbox";
+import { BrandLogo, PersonAvatar } from "@/components/panel/ds/ListboxVisuals";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -52,7 +54,7 @@ export default async function AuditPage({ searchParams }: Props) {
 
   const [tenants, staff] = await Promise.all([
     prisma.tenant.findMany({
-      select: { id: true, slug: true, name: true },
+      select: { id: true, slug: true, name: true, coverUrl: true },
       orderBy: { name: "asc" },
     }),
     listStaffOptions(),
@@ -75,7 +77,7 @@ export default async function AuditPage({ searchParams }: Props) {
   if (nextBefore) nextQs.set("before", nextBefore);
 
   const selectClass =
-    "rounded-md border border-zinc-200 bg-white px-2 py-1.5 text-xs text-zinc-800";
+    "min-h-8 min-w-36 rounded-md border border-zinc-200 bg-white px-2 py-1.5 text-xs text-zinc-800";
 
   return (
     <div className="space-y-5">
@@ -93,35 +95,47 @@ export default async function AuditPage({ searchParams }: Props) {
       >
         <label className="space-y-1 text-[11px] font-medium text-zinc-500">
           <span className="block">Marka</span>
-          <select name="tenant" defaultValue={tenantSlug} className={selectClass}>
-            <option value="">Tümü</option>
-            {tenants.map((t) => (
-              <option key={t.id} value={t.slug}>
-                {t.name}
-              </option>
-            ))}
-          </select>
+          <FilterListbox
+            variant="field"
+            label="Marka"
+            name="tenant"
+            defaultValue={tenantSlug}
+            emptyLabel="Tümü"
+            className={selectClass}
+            options={tenants.map((t) => ({
+              value: t.slug,
+              label: t.name,
+              leading: <BrandLogo name={t.name} slug={t.slug} coverUrl={t.coverUrl} />,
+            }))}
+          />
         </label>
         <label className="space-y-1 text-[11px] font-medium text-zinc-500">
           <span className="block">Kim</span>
-          <select name="actor" defaultValue={actorId} className={selectClass}>
-            <option value="">Herkes</option>
-            {staff.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.label}
-              </option>
-            ))}
-          </select>
+          <FilterListbox
+            variant="field"
+            label="Kim"
+            name="actor"
+            defaultValue={actorId}
+            emptyLabel="Herkes"
+            className={selectClass}
+            options={staff.map((s) => ({
+              value: s.id,
+              label: s.label,
+              leading: <PersonAvatar id={s.id} name={s.label} avatarUrl={s.avatarUrl} />,
+            }))}
+          />
         </label>
         <label className="space-y-1 text-[11px] font-medium text-zinc-500">
           <span className="block">Alan</span>
-          <select name="entity" defaultValue={entity} className={selectClass}>
-            {ENTITY_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
+          <FilterListbox
+            variant="field"
+            label="Alan"
+            name="entity"
+            defaultValue={entity}
+            emptyLabel="Tümü"
+            className={selectClass}
+            options={ENTITY_OPTIONS.filter((o) => o.value !== "")}
+          />
         </label>
         <button
           type="submit"

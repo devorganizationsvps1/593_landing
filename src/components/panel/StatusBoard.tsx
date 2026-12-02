@@ -2,7 +2,7 @@
 
 import DatePicker from "@/components/panel/ds/DatePicker";
 import FilterListbox from "@/components/panel/ds/FilterListbox";
-import { brandInitials, resolveBrandCover } from "@/lib/panel/brand-logos";
+import { BrandLogo, ColorDot } from "@/components/panel/ds/ListboxVisuals";
 
 import { confirmDialog } from "@/components/panel/ds/confirm";
 import {
@@ -1170,7 +1170,7 @@ export default function StatusBoard({
             options={tenants.map((t) => ({
               value: t.id,
               label: t.name,
-              leading: <BrandLogo tenant={t} />,
+              leading: <BrandLogo name={t.name} slug={t.slug} coverUrl={t.coverUrl} />,
             }))}
           />
           <FilterListbox
@@ -1190,11 +1190,7 @@ export default function StatusBoard({
             options={(Object.keys(PRIORITY_LABEL) as Card["priority"][]).map((p) => ({
               value: p,
               label: PRIORITY_LABEL[p],
-              leading: (
-                <span className="flex size-6 shrink-0 items-center justify-center" aria-hidden>
-                  <span className={`size-2.5 rounded-full ${PRIORITY_DOT[p]}`} />
-                </span>
-              ),
+              leading: <ColorDot className={PRIORITY_DOT[p]} />,
             }))}
           />
           <button
@@ -1605,7 +1601,7 @@ export default function StatusBoard({
                         options={tenants.map((t) => ({
                           value: t.id,
                           label: t.name,
-                          leading: <BrandLogo tenant={t} />,
+                          leading: <BrandLogo name={t.name} slug={t.slug} coverUrl={t.coverUrl} />,
                         }))}
                       />
                     </label>
@@ -1621,11 +1617,7 @@ export default function StatusBoard({
                         options={(Object.keys(PRIORITY_LABEL) as Card["priority"][]).map((p) => ({
                           value: p,
                           label: PRIORITY_LABEL[p],
-                          leading: (
-                            <span className="flex size-6 shrink-0 items-center justify-center" aria-hidden>
-                              <span className={`size-2.5 rounded-full ${PRIORITY_DOT[p]}`} />
-                            </span>
-                          ),
+                          leading: <ColorDot className={PRIORITY_DOT[p]} />,
                         }))}
                       />
                     </label>
@@ -2084,29 +2076,6 @@ function DescriptionField({
       </div>
       <DescriptionLinks text={value} />
     </div>
-  );
-}
-
-/** Marka logosu (kapak ya da statik logo); yoksa baş harfler. */
-function BrandLogo({ tenant }: { tenant: TenantRef }) {
-  const cover = resolveBrandCover(tenant);
-  return (
-    <span className="flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-md bg-zinc-100 ring-1 ring-zinc-200/70">
-      {cover ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={cover.src}
-          alt=""
-          loading="lazy"
-          draggable={false}
-          className={
-            cover.fit === "cover" ? "h-full w-full object-cover" : "h-full w-full bg-white object-contain p-0.5"
-          }
-        />
-      ) : (
-        <span className="text-[9px] font-bold text-zinc-500">{brandInitials(tenant.name)}</span>
-      )}
-    </span>
   );
 }
 

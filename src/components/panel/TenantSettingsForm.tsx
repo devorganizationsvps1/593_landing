@@ -1,5 +1,6 @@
 "use client";
 
+import FilterListbox from "@/components/panel/ds/FilterListbox";
 import { confirmDialog } from "@/components/panel/ds/confirm";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -410,17 +411,19 @@ export default function TenantSettingsForm({
               />
             </Field>
             <Field label="Tip (rapor modeli)">
-              <select
+              <FilterListbox
+                variant="field"
+                label="Tip (rapor modeli)"
+                emptyLabel={null}
                 className={inputClass}
                 value={form.type}
-                onChange={(e) =>
-                  setField("type", e.target.value as TenantType)
-                }
+                onChange={(v) => setField("type", v as TenantType)}
                 disabled={!canEditIdentity}
-              >
-                <option value="ecommerce">E-ticaret (satış / getiri)</option>
-                <option value="lead">Lead / form (iletişim)</option>
-              </select>
+                options={[
+                  { value: "ecommerce", label: "E-ticaret (satış / getiri)" },
+                  { value: "lead", label: "Lead / form (iletişim)" },
+                ]}
+              />
             </Field>
             <Field label="Website">
               <input

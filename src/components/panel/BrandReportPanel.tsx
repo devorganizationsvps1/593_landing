@@ -1,5 +1,6 @@
 "use client";
 
+import FilterListbox from "@/components/panel/ds/FilterListbox";
 import DatePicker from "@/components/panel/ds/DatePicker";
 
 import { useState } from "react";
@@ -137,11 +138,19 @@ export default function BrandReportPanel({
         <div className="grid gap-3 rounded-lg border border-zinc-200 bg-zinc-50 p-3 sm:grid-cols-[auto_1fr_auto] sm:items-end">
           <label className="text-xs text-zinc-600">
             Otomatik rapor
-            <select className={`${fieldClass} mt-1 w-full`} value={frequency} onChange={(e) => setFrequency(e.target.value as Frequency)}>
-              <option value="none">Kapalı</option>
-              <option value="weekly">Haftalık</option>
-              <option value="monthly">Aylık</option>
-            </select>
+            <FilterListbox
+              variant="field"
+              label="Otomatik rapor"
+              emptyLabel={null}
+              className={`${fieldClass} mt-1 w-full`}
+              value={frequency}
+              onChange={(v) => setFrequency(v as Frequency)}
+              options={[
+                { value: "none", label: "Kapalı" },
+                { value: "weekly", label: "Haftalık" },
+                { value: "monthly", label: "Aylık" },
+              ]}
+            />
           </label>
           <label className="text-xs text-zinc-600">
             Alıcılar (boş = müşteri kullanıcıları)

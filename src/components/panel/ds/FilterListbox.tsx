@@ -19,6 +19,8 @@ export type ListboxOption = {
   label: string;
   /** Solda gösterilen 24px görsel: logo, avatar, renk noktası… */
   leading?: ReactNode;
+  /** Listede görünür ama seçilemez. */
+  disabled?: boolean;
 };
 
 /** Bu sayıdan fazla seçenek varsa listenin üstünde arama çıkar. */
@@ -27,34 +29,48 @@ const SEARCH_THRESHOLD = 7;
 const fold = (s: string) => s.toLocaleLowerCase("tr").normalize("NFD").replace(/[̀-ͯ]/g, "");
 
 /**
- * Araç çubuğu filtresi — yerel `<select>` yerine panel tasarımına uyan açılır
- * liste. Boşken etiket, seçiliyken değer (ve görseli) koyu hapta görünür.
+ * Yerel `<select>` yerine panel tasarımına uyan açılır liste.
+ * `pill`: araç çubuğu filtresi — boşken etiket, seçiliyken değer koyu hapta.
+ * `field`: form alanı — görünümü `className` belirler.
+ * `value` verilmezse kendi durumunu tutar; `name` ile forma gizli alan ekler.
  * Klavye: ↑ ↓ Home End gezinir, Enter seçer, Esc kapatır.
  */
 export default function FilterListbox({
   label,
-  value,
+  value: valueProp,
+  defaultValue,
+  name,
   onChange,
   options,
   variant = "pill",
   emptyLabel,
+  placeholder,
   className = "",
   disabled,
 }: {
+  /** Erişilebilir ad; `pill` görünümünde boşken hapta da yazar. */
   label: string;
-  value: string;
-  onChange: (value: string) => void;
+  value?: string;
+  /** Denetimsiz kullanımda başlangıç değeri. */
+  defaultValue?: string;
+  /** Verilirse seçim, form gönderimi için gizli alana yazılır. */
+  name?: string;
+  onChange?: (value: string) => void;
   options: ListboxOption[];
   /** `pill`: araç çubuğu filtresi · `field`: form alanı (tam genişlik). */
   variant?: "pill" | "field";
   /** Boş seçim satırının metni; `null` ise boş seçim sunulmaz. */
   emptyLabel?: string | null;
+  /** Seçim yokken tetikleyicide görünen metin (varsayılan: etiket / boş seçim metni). */
+  placeholder?: string;
   /** `field` görünümünde tetikleyiciye eklenen alan sınıfları. */
   className?: string;
   disabled?: boolean;
 }) {
   const emptyText =
     emptyLabel === undefined ? `Tüm ${label.toLocaleLowerCase("tr")} seçenekleri` : emptyLabel;
+  const [inner, setInner] = useState(defaultValue ?? "");
+  const value = valueProp ?? inner;
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const selected = options.find((o) => o.value === value) ?? null;
@@ -83,7 +99,7 @@ export default function FilterListbox({
         }}
         className={
           variant === "field"
-            ? `flex cursor-pointer items-center gap-2 text-left disabled:cursor-not-allowed ${className}`
+            ? `inline-flex max-w-full cursor-pointer items-center gap-2 text-left disabled:cursor-not-allowed disabled:opacity-60 ${className}`
             : `inline-flex h-8 max-w-[13rem] cursor-pointer items-center gap-1.5 rounded-full pr-2 text-xs font-medium outline-none transition focus-visible:ring-2 focus-visible:ring-zinc-300 ${
                 active && selected.leading ? "pl-1" : "pl-3"
               } ${
@@ -102,7 +118,7 @@ export default function FilterListbox({
               <span className="-my-0.5 flex shrink-0">{selected.leading}</span>
             ) : null}
             <span className={`min-w-0 flex-1 truncate ${active ? "" : "text-zinc-400"}`}>
-              {active ? selected.label : (emptyText ?? label)}
+              {active ? selected.label : (placeholder ?? emptyText ?? label)}
             </span>
             <ChevronDown
               className={`size-4 shrink-0 text-zinc-400 transition-transform ${open ? "rotate-180" : ""}`}
@@ -112,7 +128,7 @@ export default function FilterListbox({
         ) : (
           <>
             {active ? selected.leading : null}
-            <span className="truncate">{active ? selected.label : label}</span>
+            <span className="truncate">{active ? selected.label : (placeholder ?? label)}</span>
             <ChevronDown
               className={`size-3.5 shrink-0 transition-transform ${open ? "rotate-180" : ""} ${
                 active ? "text-white/70" : "text-zinc-400"
@@ -122,6 +138,7 @@ export default function FilterListbox({
           </>
         )}
       </button>
+      {name ? <input type="hidden" name={name} value={value} /> : null}
       {open ? (
         <ListboxPopover
           anchor={anchor}
@@ -131,7 +148,8 @@ export default function FilterListbox({
           emptyText={emptyText}
           matchAnchorWidth={variant === "field"}
           onPick={(v) => {
-            onChange(v);
+            setInner(v);
+            onChange?.(v);
             close();
           }}
           onClose={close}
@@ -166,7 +184,7 @@ function ListboxPopover({
   const baseId = useId();
   const searchable = options.length > SEARCH_THRESHOLD;
   const [query, setQuery] = useState("");
-  const [pos, setPos] = useState<{ top: number; left: number; minWidth?: number } | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; minWidth: number } | null>(null);
 
   // İlk satır boş seçimdir (filtreyi / alanı temizler); aramada gizlenir.
   const rows = useMemo<ListboxOption[]>(() => {
@@ -192,7 +210,7 @@ function ListboxPopover({
       let top = a.bottom + gap;
       if (top + h > window.innerHeight - 8 && a.top - gap - h > 8) top = a.top - gap - h;
       const left = Math.max(8, Math.min(a.left, window.innerWidth - w - 8));
-      setPos({ top, left, minWidth: matchAnchorWidth ? a.width : undefined });
+      setPos({ top, left, minWidth: matchAnchorWidth ? Math.max(a.width, 176) : 272 });
     };
     place();
     window.addEventListener("resize", place);
@@ -253,7 +271,7 @@ function ListboxPopover({
     } else if (e.key === "Enter") {
       e.preventDefault();
       const row = rows[current];
-      if (row) onPick(row.value);
+      if (row && !row.disabled) onPick(row.value);
     } else if (e.key === "Tab") {
       onClose(false);
     }
@@ -268,7 +286,7 @@ function ListboxPopover({
       ref={ref}
       onKeyDown={onKeyDown}
       style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, minWidth: pos?.minWidth }}
-      className="fixed z-[900] flex w-[17rem] max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-[0_12px_40px_-12px_rgba(20,17,17,0.25)]"
+      className="fixed z-[900] flex w-max max-w-[min(24rem,calc(100vw-1rem))] flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-[0_12px_40px_-12px_rgba(20,17,17,0.25)]"
     >
       {searchable ? (
         <label className="relative flex items-center border-b border-zinc-100 p-2">
@@ -311,12 +329,15 @@ function ListboxPopover({
               id={optionId(i)}
               role="option"
               aria-selected={isSelected}
+              aria-disabled={o.disabled || undefined}
               data-index={i}
               onMouseMove={() => {
                 if (!isActive) setActiveIndex(i);
               }}
-              onClick={() => onPick(o.value)}
-              className={`flex cursor-pointer items-center gap-2.5 rounded-xl px-2 py-1.5 text-[13px] transition-colors ${
+              onClick={() => {
+                if (!o.disabled) onPick(o.value);
+              }}
+              className={`flex items-center ${o.disabled ? "cursor-not-allowed opacity-45" : "cursor-pointer"} gap-2.5 rounded-xl px-2 py-1.5 text-[13px] transition-colors ${
                 isActive ? "bg-zinc-100" : ""
               } ${isSelected ? "font-semibold text-[#141111]" : "text-zinc-700"} ${
                 o.value === "" ? "text-zinc-500" : ""

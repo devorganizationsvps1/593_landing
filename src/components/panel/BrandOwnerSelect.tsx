@@ -1,9 +1,11 @@
 "use client";
 
+import FilterListbox from "@/components/panel/ds/FilterListbox";
+import { PersonAvatar } from "@/components/panel/ds/ListboxVisuals";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
-export type StaffOption = { id: string; label: string };
+export type StaffOption = { id: string; label: string; avatarUrl?: string | null };
 
 /** Marka sorumlusu — ajans içi tek kişi (tablo filtresi + bildirim alıcısı). */
 export default function BrandOwnerSelect({
@@ -52,19 +54,20 @@ export default function BrandOwnerSelect({
   return (
     <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-500">
       Sorumlu
-      <select
+      <FilterListbox
+        variant="field"
+        label="Sorumlu"
+        emptyLabel="Atanmadı"
         value={value}
         disabled={disabled || saving || refreshing}
-        onChange={(e) => void save(e.target.value)}
-        className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs font-medium text-zinc-800 disabled:opacity-60"
-      >
-        <option value="">— Atanmadı</option>
-        {staff.map((s) => (
-          <option key={s.id} value={s.id}>
-            {s.label}
-          </option>
-        ))}
-      </select>
+        onChange={(v) => void save(v)}
+        className="min-h-7 rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs font-medium text-zinc-800"
+        options={staff.map((s) => ({
+          value: s.id,
+          label: s.label,
+          leading: <PersonAvatar id={s.id} name={s.label} avatarUrl={s.avatarUrl} />,
+        }))}
+      />
       {error ? <span className="text-rose-600">{error}</span> : null}
     </label>
   );

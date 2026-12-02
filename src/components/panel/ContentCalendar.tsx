@@ -1,5 +1,7 @@
 "use client";
 
+import FilterListbox from "@/components/panel/ds/FilterListbox";
+import { BrandLogo, PersonAvatar } from "@/components/panel/ds/ListboxVisuals";
 import DatePicker from "@/components/panel/ds/DatePicker";
 
 import { confirmDialog } from "@/components/panel/ds/confirm";
@@ -102,7 +104,7 @@ type TenantOpt = {
   hasContent?: boolean;
 };
 type BrandMedia = ReturnType<typeof resolveBrandCover>;
-type StaffOpt = { id: string; label: string; teams: string[] };
+type StaffOpt = { id: string; label: string; teams: string[]; avatarUrl?: string | null };
 
 type Draft = {
   id: string | null;
@@ -1420,19 +1422,20 @@ export default function ContentCalendar({
                 {clientView ? null : (
                 <label className="text-xs text-zinc-600">
                   Marka
-                  <select
+                  <FilterListbox
+                    variant="field"
+                    label="Marka"
+                    emptyLabel="Seçin"
                     className={`${fieldClass} mt-1 w-full`}
                     value={draft.tenantId}
                     disabled={!canEdit || Boolean(draft.id)}
-                    onChange={(e) => setDraft({ ...draft, tenantId: e.target.value })}
-                  >
-                    <option value="">Seçin</option>
-                    {tenants.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {tenantLabel(t)}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(v) => setDraft({ ...draft, tenantId: v })}
+                    options={tenants.map((t) => ({
+                      value: t.id,
+                      label: tenantLabel(t),
+                      leading: <BrandLogo name={t.name} slug={t.slug} coverUrl={t.coverUrl} />,
+                    }))}
+                  />
                 </label>
                 )}
                 <label className={`text-xs text-zinc-600 ${clientView ? "sm:col-span-2" : ""}`}>
@@ -1526,35 +1529,37 @@ export default function ContentCalendar({
                 <>
                 <label className="text-xs text-zinc-600">
                   Sorumlu (Sosyal Medya)
-                  <select
+                  <FilterListbox
+                    variant="field"
+                    label="Sorumlu (Sosyal Medya)"
+                    emptyLabel="—"
                     className={`${fieldClass} mt-1 w-full`}
                     value={draft.assigneeId}
                     disabled={!canEdit}
-                    onChange={(e) => setDraft({ ...draft, assigneeId: e.target.value })}
-                  >
-                    <option value="">—</option>
-                    {(social.length ? social : staff).map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.label}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(v) => setDraft({ ...draft, assigneeId: v })}
+                    options={(social.length ? social : staff).map((s) => ({
+                      value: s.id,
+                      label: s.label,
+                      leading: <PersonAvatar id={s.id} name={s.label} avatarUrl={s.avatarUrl} />,
+                    }))}
+                  />
                 </label>
                 <label className="text-xs text-zinc-600">
                   Tasarımcı (Grafik Tasarım)
-                  <select
+                  <FilterListbox
+                    variant="field"
+                    label="Tasarımcı (Grafik Tasarım)"
+                    emptyLabel="—"
                     className={`${fieldClass} mt-1 w-full`}
                     value={draft.designerId}
                     disabled={!canEdit}
-                    onChange={(e) => setDraft({ ...draft, designerId: e.target.value })}
-                  >
-                    <option value="">—</option>
-                    {(designers.length ? designers : staff).map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.label}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(v) => setDraft({ ...draft, designerId: v })}
+                    options={(designers.length ? designers : staff).map((s) => ({
+                      value: s.id,
+                      label: s.label,
+                      leading: <PersonAvatar id={s.id} name={s.label} avatarUrl={s.avatarUrl} />,
+                    }))}
+                  />
                 </label>
                 <label className="text-xs text-zinc-600 sm:col-span-2">
                   Brief

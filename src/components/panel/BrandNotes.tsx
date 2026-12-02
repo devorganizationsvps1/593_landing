@@ -1,5 +1,7 @@
 "use client";
 
+import FilterListbox from "@/components/panel/ds/FilterListbox";
+import { ColorDot } from "@/components/panel/ds/ListboxVisuals";
 import { confirmDialog } from "@/components/panel/ds/confirm";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -146,32 +148,27 @@ export default function BrandNotes({
         <div className="grid gap-3 rounded-lg border border-zinc-200 bg-zinc-50 p-3 sm:grid-cols-2">
           <label className="text-xs text-zinc-600">
             Tür
-            <select
+            <FilterListbox
+              variant="field"
+              label="Tür"
+              emptyLabel={null}
               className={`${fieldClass} mt-1 w-full`}
               value={kind}
-              onChange={(e) => setKind(e.target.value as BrandNoteKind)}
-            >
-              {(Object.keys(KIND_LABEL) as BrandNoteKind[]).map((k) => (
-                <option key={k} value={k}>
-                  {KIND_LABEL[k]}
-                </option>
-              ))}
-            </select>
+              onChange={(v) => setKind(v as BrandNoteKind)}
+              options={(Object.keys(KIND_LABEL) as BrandNoteKind[]).map((k) => ({ value: k, label: KIND_LABEL[k] }))}
+            />
           </label>
           <label className="text-xs text-zinc-600">
             İlgili ekip
-            <select
+            <FilterListbox
+              variant="field"
+              label="İlgili ekip"
+              emptyLabel="—"
               className={`${fieldClass} mt-1 w-full`}
               value={teamId}
-              onChange={(e) => setTeamId(e.target.value)}
-            >
-              <option value="">—</option>
-              {teams.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
+              onChange={setTeamId}
+              options={teams.map((t) => ({ value: t.id, label: t.name, leading: <ColorDot color={t.color} /> }))}
+            />
           </label>
           <label className="text-xs text-zinc-600 sm:col-span-2">
             Başlık

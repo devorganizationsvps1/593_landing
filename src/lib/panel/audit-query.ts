@@ -56,8 +56,8 @@ export async function listAuditLogs(
 export async function listStaffOptions() {
   const users = await prisma.user.findMany({
     where: { role: { in: ["admin", "team"] } },
-    select: { id: true, name: true, email: true },
+    select: { id: true, name: true, email: true, avatarUrl: true },
     orderBy: [{ name: "asc" }, { email: "asc" }],
   });
-  return users.map((u) => ({ id: u.id, label: u.name || u.email }));
+  return users.map((u) => ({ id: u.id, label: u.name || u.email, avatarUrl: u.avatarUrl }));
 }

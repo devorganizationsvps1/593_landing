@@ -1,5 +1,6 @@
 "use client";
 
+import FilterListbox from "@/components/panel/ds/FilterListbox";
 import DatePicker from "@/components/panel/ds/DatePicker";
 
 import { confirmDialog } from "@/components/panel/ds/confirm";
@@ -96,16 +97,15 @@ function EditForm({ row, onDone }: { row: HostingRow; onDone: (saved: boolean) =
             onChange={(e) => setForm((f) => ({ ...f, yearlyFee: e.target.value }))}
             className={FIELD}
           />
-          <select
+          <FilterListbox
+            variant="field"
+            label="Para birimi"
+            emptyLabel={null}
             value={form.currency}
-            onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value }))}
+            onChange={(v) => setForm((f) => ({ ...f, currency: v }))}
             className={`${FIELD} w-24`}
-            aria-label="Para birimi"
-          >
-            {["TRY", "USD", "EUR"].map((c) => (
-              <option key={c}>{c}</option>
-            ))}
-          </select>
+            options={["TRY", "USD", "EUR"].map((c) => ({ value: c, label: c }))}
+          />
         </span>
       </label>
       <label className={`${LABEL} lg:col-span-2`}>

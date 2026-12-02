@@ -1,5 +1,6 @@
 "use client";
 
+import FilterListbox from "@/components/panel/ds/FilterListbox";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -897,32 +898,24 @@ function LogView({ data, today }: { data: LogPayload; today: string }) {
             />
             Başarılı <span className="tabular-nums opacity-70">{successCount}</span>
           </button>
-          <select
+          <FilterListbox
+            variant="field"
+            label="Servis filtresi"
+            emptyLabel="Tüm servisler"
             value={serviceFilter}
-            onChange={(e) => setServiceFilter(e.target.value)}
-            aria-label="Servis filtresi"
+            onChange={setServiceFilter}
             className={fieldClass}
-          >
-            <option value="">Tüm servisler</option>
-            {services.map((s) => (
-              <option key={s.key} value={s.key}>
-                {s.api} · {s.call}
-              </option>
-            ))}
-          </select>
-          <select
+            options={services.map((s) => ({ value: s.key, label: `${s.api} · ${s.call}` }))}
+          />
+          <FilterListbox
+            variant="field"
+            label="Tetikleyen filtresi"
+            emptyLabel="Tüm tetikleyenler"
             value={triggerFilter}
-            onChange={(e) => setTriggerFilter(e.target.value)}
-            aria-label="Tetikleyen filtresi"
+            onChange={setTriggerFilter}
             className={fieldClass}
-          >
-            <option value="">Tüm tetikleyenler</option>
-            {Object.entries(TRIGGER_LABEL).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
-          </select>
+            options={Object.entries(TRIGGER_LABEL).map(([k, v]) => ({ value: k, label: v }))}
+          />
         </div>
 
         {data.truncated ? (

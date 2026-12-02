@@ -1,5 +1,6 @@
 "use client";
 
+import FilterListbox from "@/components/panel/ds/FilterListbox";
 import { confirmDialog, promptDialog } from "@/components/panel/ds/confirm";
 import { Camera, Check, Lock, Plus, Trash2, UserMinus, X } from "lucide-react";
 import { useRef, useState } from "react";
@@ -629,16 +630,18 @@ export default function TeamManager({
                 type="text"
                 className="rounded-md border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-[#e91825]"
               />
-              <select
+              <FilterListbox
+                variant="field"
+                label="Rol"
+                emptyLabel={null}
                 value={memberRole}
-                onChange={(e) =>
-                  setMemberRole(e.target.value as "team" | "admin")
-                }
+                onChange={(v) => setMemberRole(v as "team" | "admin")}
                 className="rounded-md border border-zinc-200 px-3 py-2 text-sm"
-              >
-                <option value="team">{ROLE_LABELS.team}</option>
-                <option value="admin">{ROLE_LABELS.admin}</option>
-              </select>
+                options={[
+                  { value: "team", label: ROLE_LABELS.team },
+                  { value: "admin", label: ROLE_LABELS.admin },
+                ]}
+              />
             </div>
             {teams.length > 0 ? (
               <div className="flex flex-wrap gap-2">
