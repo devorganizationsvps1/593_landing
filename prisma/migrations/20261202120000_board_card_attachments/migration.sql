@@ -1,0 +1,1 @@
+ALTER TABLE "BoardCard" ADD COLUMN "attachments" JSONB NOT NULL DEFAULT '[]';

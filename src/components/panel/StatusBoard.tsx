@@ -35,9 +35,11 @@ import {
   Clock,
   GripVertical,
   ClipboardPaste,
+  FileText,
   ImagePlus,
   Link2,
   LayoutGrid,
+  Paperclip,
   Rows3,
   Search,
   Trash2,
@@ -57,6 +59,15 @@ import {
 import { createPortal } from "react-dom";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { isCardOverdue, overdueDays } from "@/lib/panel/board";
+import {
+  BOARD_FILE_ACCEPT,
+  BOARD_FILE_MAX_BYTES,
+  BOARD_FILE_TYPES_LABEL,
+  boardFileExt,
+  formatFileSize,
+  parseBoardAttachments,
+  type BoardAttachment,
+} from "@/lib/panel/board-files";
 import { isCardDueToday, isReviewColumn } from "@/lib/panel/board-summary";
 import {
   TeamPlatformIcon,
@@ -110,6 +121,8 @@ type Card = {
   labels: string[];
   /** Referans görselleri; ilki kart kapağı. */
   images: string[];
+  /** Dosya ekleri (PDF, Office…). */
+  attachments: BoardAttachment[];
   sourceAlertId: string | null;
   assignees: StaffUser[];
   assignee: StaffUser | null;
@@ -210,6 +223,7 @@ function normalizeCard(raw: Partial<Card> & { id: string }): Card {
     dueAt: raw.dueAt ?? null,
     labels: raw.labels ?? [],
     images: raw.images ?? [],
+    attachments: parseBoardAttachments(raw.attachments),
     sourceAlertId: raw.sourceAlertId ?? null,
     assignees,
     assignee: assignees[0] ?? null,
@@ -335,6 +349,9 @@ export default function StatusBoard({
   const [uploadingImages, setUploadingImages] = useState(0);
   // Yeni görevde seçilen görseller: kart oluşunca sırayla yüklenir.
   const [pendingImages, setPendingImages] = useState<Array<{ file: File; url: string }>>([]);
+  const [uploadingFiles, setUploadingFiles] = useState(0);
+  // Yeni görevde seçilen dosyalar: kart oluşunca sırayla yüklenir.
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const dialogRef = useRef<HTMLDivElement>(null);
   // Pencerenin açılıştaki hali; kaydedilmemiş değişikliği anlamak için.
   const editorBase = useRef("");
@@ -357,6 +374,7 @@ export default function StatusBoard({
       for (const p of prev) URL.revokeObjectURL(p.url);
       return [];
     });
+    setPendingFiles([]);
     setDraftTitle("");
     setDraftDesc("");
     setDraftAssigneeIds([]);
@@ -501,6 +519,11 @@ export default function StatusBoard({
     ? (board.columns
         .flatMap((c) => c.cards)
         .find((c) => c.id === editing.id)?.images ?? editing.images)
+    : [];
+  const editingFiles = editing
+    ? (board.columns
+        .flatMap((c) => c.cards)
+        .find((c) => c.id === editing.id)?.attachments ?? editing.attachments)
     : [];
 
   const sensors = useSensors(
@@ -747,10 +770,17 @@ export default function StatusBoard({
       ),
     }));
     const files = pendingImages.map((p) => p.file);
+    const docs = pendingFiles;
     resetDraft();
     setComposerColumnId(null);
-    // Kart panoda görünür; görseller arkada yüklenip kartı günceller.
-    if (files.length > 0) void uploadCardImages(card.id, files);
+    // Kart panoda görünür; görseller ve dosyalar arkada yüklenip kartı günceller.
+    // Sırayla: ikisi de aynı kartı güncellediği için yanıtlar birbirini ezmesin.
+    if (files.length > 0 || docs.length > 0) {
+      void (async () => {
+        await uploadCardImages(card.id, files);
+        await uploadCardFiles(card.id, docs);
+      })();
+    }
   }
 
   async function saveEdit() {
@@ -868,6 +898,85 @@ export default function StatusBoard({
       return;
     }
     replaceCard(normalizeCard(j.card));
+  }
+
+  /** Görsel olmayan, izinli türde ve boyutta dosyalar; uygunsuz olan için hata gösterir. */
+  function acceptableFiles(files: File[]): File[] {
+    const docs = files.filter((f) => !f.type.startsWith("image/"));
+    const ok: File[] = [];
+    for (const f of docs) {
+      if (!boardFileExt(f.name)) {
+        setError(`“${f.name}” eklenemedi: ${BOARD_FILE_TYPES_LABEL} yükleyin.`);
+      } else if (f.size > BOARD_FILE_MAX_BYTES) {
+        setError(
+          `“${f.name}” eklenemedi: dosya en fazla ${BOARD_FILE_MAX_BYTES / (1024 * 1024)} MB olabilir.`,
+        );
+      } else {
+        ok.push(f);
+      }
+    }
+    return ok;
+  }
+
+  async function uploadCardFiles(cardId: string, files: File[]) {
+    if (files.length === 0) return;
+    for (const file of files) {
+      setUploadingFiles((n) => n + 1);
+      try {
+        const form = new FormData();
+        form.append("file", file);
+        const res = await fetch(`/api/panel/board/cards/${cardId}/files`, {
+          method: "POST",
+          body: form,
+        });
+        const j = (await res.json().catch(() => null)) as {
+          card?: Card;
+          error?: string;
+        } | null;
+        if (!res.ok || !j?.card) {
+          setError(j?.error || `“${file.name}” yüklenemedi`);
+          return;
+        }
+        replaceCard(normalizeCard(j.card));
+      } catch {
+        setError(`“${file.name}” yüklenemedi — bağlantıyı kontrol edin.`);
+        return;
+      } finally {
+        setUploadingFiles((n) => n - 1);
+      }
+    }
+  }
+
+  async function removeCardFile(cardId: string, file: BoardAttachment) {
+    if (!await confirmDialog(`“${file.name}” kaldırılsın mı?`)) return;
+    setError(null);
+    const res = await fetch(
+      `/api/panel/board/cards/${cardId}/files?url=${encodeURIComponent(file.url)}`,
+      { method: "DELETE" },
+    );
+    const j = (await res.json().catch(() => null)) as {
+      card?: Card;
+      error?: string;
+    } | null;
+    if (!res.ok || !j?.card) {
+      setError(j?.error || "Dosya kaldırılamadı");
+      return;
+    }
+    replaceCard(normalizeCard(j.card));
+  }
+
+  /**
+   * Pencereye bırakılan / seçilen her şey: görseller referans görseli,
+   * diğerleri dosya eki olur. Yeni görevde bekletilir, mevcut kartta hemen yüklenir.
+   */
+  function addDialogFiles(files: File[]) {
+    if (files.length === 0) return;
+    setError(null);
+    addDialogImages(files);
+    const docs = acceptableFiles(files);
+    if (docs.length === 0) return;
+    if (editing) void uploadCardFiles(editing.id, docs);
+    else setPendingFiles((prev) => [...prev, ...docs]);
   }
 
   /**
@@ -1402,7 +1511,7 @@ export default function StatusBoard({
                         images={editingImages}
                         uploading={uploadingImages > 0}
                         readOnly={!canEdit}
-                        onAdd={(files) => void uploadCardImages(editing.id, files)}
+                        onAdd={addDialogFiles}
                         onRemove={(url) => void removeCardImage(editing.id, url)}
                       />
                     ) : (
@@ -1410,8 +1519,30 @@ export default function StatusBoard({
                         images={pendingImages.map((p) => p.url)}
                         uploading={false}
                         readOnly={!canEdit}
-                        onAdd={addPendingImages}
+                        onAdd={addDialogFiles}
                         onRemove={removePendingImage}
+                      />
+                    )}
+                    {editing ? (
+                      <CardFilesField
+                        files={editingFiles}
+                        uploading={uploadingFiles > 0}
+                        readOnly={!canEdit}
+                        onAdd={addDialogFiles}
+                        onRemove={(i) => {
+                          const f = editingFiles[i];
+                          if (f) void removeCardFile(editing.id, f);
+                        }}
+                      />
+                    ) : (
+                      <CardFilesField
+                        files={pendingFiles.map((f) => ({ name: f.name, size: f.size }))}
+                        uploading={false}
+                        readOnly={!canEdit}
+                        onAdd={addDialogFiles}
+                        onRemove={(i) =>
+                          setPendingFiles((prev) => prev.filter((_, j) => j !== i))
+                        }
                       />
                     )}
                     {editing && (editing.activities?.length ?? 0) > 0 ? (
@@ -2156,6 +2287,15 @@ function CardFace({
               {linkCount}
             </span>
           ) : null}
+          {card.attachments.length > 0 ? (
+            <span
+              className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${chip}`}
+              title={`${card.attachments.length} dosya`}
+            >
+              <Paperclip className="size-3" aria-hidden />
+              {card.attachments.length}
+            </span>
+          ) : null}
           <span
             className={`rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide ${PRIORITY_STYLE[card.priority]}`}
           >
@@ -2194,6 +2334,120 @@ function CardFace({
         )}
       </div>
     </article>
+  );
+}
+
+function CardFilesField({
+  files,
+  uploading,
+  readOnly,
+  onAdd,
+  onRemove,
+}: {
+  /** Yüklenmiş ekler (url'li) ya da yeni görevde bekleyen dosyalar. */
+  files: Array<{ name: string; size: number; url?: string }>;
+  uploading: boolean;
+  readOnly: boolean;
+  onAdd: (files: File[]) => void;
+  onRemove: (index: number) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [dragOver, setDragOver] = useState(false);
+
+  if (readOnly && files.length === 0) return null;
+
+  return (
+    <div
+      onDragOver={(e) => {
+        if (readOnly || !e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setDragOver(true);
+      }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragOver(false);
+        if (readOnly) return;
+        onAdd(Array.from(e.dataTransfer.files));
+      }}
+      className={[
+        "rounded-lg border border-dashed p-3",
+        dragOver ? "border-[#e91825] bg-rose-50/50" : "border-zinc-200",
+      ].join(" ")}
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs font-medium text-zinc-500">Dosyalar</span>
+        {readOnly ? null : (
+          <>
+            <span className="hidden text-[10px] text-zinc-400 sm:inline">
+              {BOARD_FILE_TYPES_LABEL} · en fazla {BOARD_FILE_MAX_BYTES / (1024 * 1024)} MB
+            </span>
+            <button
+              type="button"
+              onClick={() => inputRef.current?.click()}
+              disabled={uploading}
+              className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-zinc-200 px-2 py-1 text-xs text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+            >
+              <Paperclip className="size-3.5" aria-hidden />
+              {uploading ? "Yükleniyor…" : "Dosya ekle"}
+            </button>
+            <input
+              ref={inputRef}
+              type="file"
+              accept={BOARD_FILE_ACCEPT}
+              multiple
+              hidden
+              onChange={(e) => {
+                onAdd(Array.from(e.target.files ?? []));
+                e.target.value = "";
+              }}
+            />
+          </>
+        )}
+      </div>
+      {files.length > 0 ? (
+        <ul className="mt-2 space-y-1">
+          {files.map((f, i) => (
+            <li
+              key={f.url ?? `${f.name}-${i}`}
+              className="flex items-center gap-2 rounded-md border border-zinc-200 bg-white px-2 py-1.5 text-xs"
+            >
+              <FileText className="size-4 shrink-0 text-zinc-400" aria-hidden />
+              {f.url ? (
+                <a
+                  href={f.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="min-w-0 flex-1 truncate font-medium text-zinc-800 hover:text-[#e91825] hover:underline"
+                >
+                  {f.name}
+                </a>
+              ) : (
+                <span className="min-w-0 flex-1 truncate font-medium text-zinc-800">{f.name}</span>
+              )}
+              <span className="shrink-0 tabular-nums text-zinc-400">
+                {f.url ? formatFileSize(f.size) : "Kaydedince yüklenir"}
+              </span>
+              {readOnly ? null : (
+                <button
+                  type="button"
+                  title="Dosyayı kaldır"
+                  aria-label={`${f.name} dosyasını kaldır`}
+                  onClick={() => onRemove(i)}
+                  className="shrink-0 rounded p-1 text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
+                >
+                  <Trash2 className="size-3.5" aria-hidden />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-1.5 text-[11px] text-zinc-400">
+          Sürükleyip bırakın veya “Dosya ekle”ye tıklayın.
+        </p>
+      )}
+    </div>
   );
 }
 

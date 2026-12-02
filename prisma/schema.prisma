@@ -420,6 +420,8 @@ model BoardCard {
   labels        String[]          @default([])
   /// Referans görselleri (/uploads/board/…). İlki kart kapağı olarak gösterilir.
   images        String[]          @default([])
+  /// Dosya ekleri (PDF, Office…): [{ url, name, size, mime }] — /uploads/board-files/…
+  attachments   Json              @default("[]")
   sourceAlertId String?
   createdById   String?
   createdAt     DateTime          @default(now())

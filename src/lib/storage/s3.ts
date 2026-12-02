@@ -94,10 +94,16 @@ export async function s3GetRange(key: string, start: number, end: number): Promi
 export async function s3SignedGetUrl(
   key: string,
   expiresIn: number = S3_SIGNED_URL_TTL,
+  /** Yanıtın `Content-Disposition` başlığı (indirme adı için). */
+  disposition?: string,
 ): Promise<string> {
   return getSignedUrl(
     s3(),
-    new GetObjectCommand({ Bucket: bucket()!, Key: key }),
+    new GetObjectCommand({
+      Bucket: bucket()!,
+      Key: key,
+      ...(disposition ? { ResponseContentDisposition: disposition } : {}),
+    }),
     { expiresIn },
   );
 }

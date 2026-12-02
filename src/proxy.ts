@@ -75,7 +75,7 @@ export function proxy(request: NextRequest) {
     request.method !== "GET" &&
     ((pathname.includes("/api/panel/tenants/") && pathname.endsWith("/cover")) ||
       (pathname.includes("/api/panel/board/cards/") &&
-        pathname.endsWith("/images")) ||
+        (pathname.endsWith("/images") || pathname.endsWith("/files"))) ||
       (pathname.includes("/api/panel/users/") && pathname.endsWith("/avatar")) ||
       (pathname.includes("/api/panel/content-posts/") &&
         pathname.endsWith("/media/upload")))

@@ -66,6 +66,8 @@ export async function serveUpload(
   dir: string,
   file: string,
   contentType: string,
+  /** `Content-Disposition` (dosya ekleri: indirme adı / satır içi gösterim). */
+  disposition?: string,
 ): Promise<NextResponse> {
   const local = fsPath(dir, file);
   try {
@@ -74,6 +76,8 @@ export async function serveUpload(
       headers: {
         "Content-Type": contentType,
         "Cache-Control": "private, max-age=31536000, immutable",
+        "X-Content-Type-Options": "nosniff",
+        ...(disposition ? { "Content-Disposition": disposition } : {}),
       },
     });
   } catch (err) {
@@ -84,7 +88,7 @@ export async function serveUpload(
   if (!s3Enabled()) {
     return new NextResponse("Not found", { status: 404 });
   }
-  const url = await s3SignedGetUrl(`${dir}/${file}`);
+  const url = await s3SignedGetUrl(`${dir}/${file}`, undefined, disposition);
   return NextResponse.redirect(url, {
     status: 302,
     headers: {

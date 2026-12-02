@@ -2,6 +2,8 @@ import { after, NextResponse } from "next/server";
 import type { BoardCardPriority, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/panel/audit";
+import { deleteBoardFiles } from "@/lib/panel/board-file-store";
+import { parseBoardAttachments } from "@/lib/panel/board-files";
 import { deleteBoardImageFiles } from "@/lib/panel/board-images";
 import {
   extractTaskLinks,
@@ -439,6 +441,9 @@ export async function DELETE(
   });
 
   await deleteBoardImageFiles(existing.images).catch(() => {});
+  await deleteBoardFiles(
+    parseBoardAttachments(existing.attachments).map((a) => a.url),
+  ).catch(() => {});
 
   await audit(session, {
     action: "board_card.delete",

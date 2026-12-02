@@ -47,9 +47,9 @@ const permanentRedirects: Array<{
 
 const nextConfig: NextConfig = {
   serverExternalPackages: ["nodemailer", "sharp"],
-  // Cover uploads are 8 MB; proxy default can truncate/hang the body.
+  // Pano dosya ekleri 25 MB'a kadar; proxy varsayılanı (10 MB) gövdeyi keser.
   experimental: {
-    proxyClientMaxBodySize: "12mb",
+    proxyClientMaxBodySize: "30mb",
   },
   async redirects() {
     return permanentRedirects.map((rule) => ({

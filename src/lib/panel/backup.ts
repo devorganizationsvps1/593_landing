@@ -345,6 +345,7 @@ export async function restoreBoardFromBackup(id: string): Promise<RestoreResult>
           dueAt: toDate(card.dueAt),
           labels: card.labels ?? [],
           images: card.images ?? [],
+          attachments: (card.attachments ?? []) as Prisma.InputJsonValue,
           sourceAlertId: keep(alertIds, card.sourceAlertId),
           createdById: keep(userIds, card.createdById),
           createdAt: toDate(card.createdAt) ?? undefined,
