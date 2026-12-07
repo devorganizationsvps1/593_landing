@@ -3,6 +3,7 @@
 import FilterListbox from "@/components/panel/ds/FilterListbox";
 import { BrandLogo, PersonAvatar } from "@/components/panel/ds/ListboxVisuals";
 import DatePicker from "@/components/panel/ds/DatePicker";
+import { SPECIAL_DAY_DOT, SPECIAL_DAY_TEXT, specialDaysLabel, specialDaysOn } from "@/lib/date/special-days";
 
 import { confirmDialog } from "@/components/panel/ds/confirm";
 import {
@@ -1854,10 +1855,12 @@ function MiniCalendar({
           const isToday = k === todayKey;
           const isAnchor = view === "day" && k === anchorKey;
           const inWeek = weekStart && weekEnd ? k >= weekStart && k <= weekEnd : false;
+          const special = specialDaysOn(k)[0];
           return (
             <button
               key={k}
               type="button"
+              title={special ? specialDaysLabel(k) : undefined}
               onClick={() => onPick(d)}
               className={`relative mx-auto my-0.5 flex size-7 items-center justify-center rounded-full text-[11px] transition ${
                 isToday
@@ -1872,6 +1875,12 @@ function MiniCalendar({
               }`}
             >
               {d.getDate()}
+              {special && !isToday && !isAnchor ? (
+                <span
+                  aria-hidden
+                  className={`absolute bottom-0.5 left-1/2 size-1 -translate-x-1/2 rounded-full ${SPECIAL_DAY_DOT[special.kind]} ${inMonth ? "" : "opacity-40"}`}
+                />
+              ) : null}
             </button>
           );
         })}
@@ -2121,6 +2130,8 @@ function MonthView({
           const shown = overflow ? items.slice(0, Math.max(0, maxPerCell - 1)) : items;
           const hidden = items.length - shown.length;
           const isDrop = dropKey === k && dragId;
+          const specials = specialDaysOn(k);
+          const holiday = specials.some((s) => s.kind === "holiday");
           return (
             <div
               key={k}
@@ -2146,12 +2157,12 @@ function MonthView({
               className={[
                 "flex min-h-0 flex-col overflow-hidden border-b border-r border-zinc-100 px-1 pb-1 transition-colors",
                 i % 7 === 6 ? "border-r-0" : "",
-                inMonth ? "bg-white" : "bg-zinc-50/70",
+                inMonth ? (holiday ? "bg-rose-50/40" : "bg-white") : "bg-zinc-50/70",
                 canEdit ? "cursor-cell hover:bg-zinc-50" : "",
                 isDrop ? "bg-sky-50 ring-2 ring-inset ring-sky-300" : "",
               ].join(" ")}
             >
-              <div className="flex h-[30px] shrink-0 items-center justify-center">
+              <div className="flex h-[30px] min-w-0 shrink-0 items-center justify-center gap-1">
                 <button
                   type="button"
                   onClick={(e) => {
@@ -2169,6 +2180,15 @@ function MonthView({
                 >
                   {d.getDate() === 1 ? `${d.getDate()} ${TR_MONTHS_SHORT[d.getMonth()]}` : d.getDate()}
                 </button>
+                {specials[0] ? (
+                  <span
+                    title={specialDaysLabel(k)}
+                    className={`min-w-0 truncate text-[10px] font-semibold leading-none ${SPECIAL_DAY_TEXT[specials[0].kind]} ${inMonth ? "" : "opacity-50"}`}
+                  >
+                    {specials[0].name}
+                    {specials.length > 1 ? ` +${specials.length - 1}` : ""}
+                  </span>
+                ) : null}
               </div>
               <ul className="flex min-h-0 flex-col gap-[2px]">
                 {shown.map((p) => (
@@ -2272,8 +2292,9 @@ function TimeGridView({
           const k = dayKey(d);
           const isToday = k === todayKey;
           const count = (byDay.get(k) ?? []).length;
+          const specials = specialDaysOn(k);
           return (
-            <div key={k} className="flex flex-col items-center py-2">
+            <div key={k} className="flex min-w-0 flex-col items-center py-2">
               <span className={`text-[11px] font-semibold uppercase tracking-wide ${isToday ? "text-[#e91825]" : "text-zinc-500"}`}>
                 {WEEKDAYS[(d.getDay() + 6) % 7]}
               </span>
@@ -2287,6 +2308,15 @@ function TimeGridView({
               >
                 {d.getDate()}
               </button>
+              {specials[0] ? (
+                <span
+                  title={specialDaysLabel(k)}
+                  className={`mt-0.5 max-w-full truncate px-1 text-[10px] font-semibold ${SPECIAL_DAY_TEXT[specials[0].kind]}`}
+                >
+                  {single ? specialDaysLabel(k) : specials[0].name}
+                  {!single && specials.length > 1 ? ` +${specials.length - 1}` : ""}
+                </span>
+              ) : null}
               {single ? (
                 <span className="text-[11px] text-zinc-500">{count} içerik</span>
               ) : null}

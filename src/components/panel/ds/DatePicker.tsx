@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CalendarDays, ChevronLeft, ChevronRight, X } from "lucide-react";
+import { SPECIAL_DAY_DOT, specialDaysLabel, specialDaysOn } from "@/lib/date/special-days";
 
 /**
  * Panelin tarih / tarih-saat seçicisi — tarayıcının `<input type="date">` ve
@@ -292,6 +293,8 @@ function Popover({
             const today = key === todayKey;
             const blocked = Boolean(minKey && key < minKey);
             const weekend = d.getDay() === 0 || d.getDay() === 6;
+            const special = specialDaysOn(key)[0];
+            const label = special ? specialDaysLabel(key) : "";
             return (
               <button
                 key={key}
@@ -300,19 +303,25 @@ function Popover({
                 tabIndex={key === focusKey ? 0 : -1}
                 disabled={blocked}
                 aria-pressed={selected}
-                aria-label={displayFmt.format(d)}
+                aria-label={label ? `${displayFmt.format(d)}, ${label}` : displayFmt.format(d)}
+                title={label || undefined}
                 onClick={() => pickDay(key)}
                 className={`relative mx-auto flex size-9 items-center justify-center rounded-full text-[13px] tabular-nums transition focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#e91825] disabled:cursor-not-allowed disabled:text-zinc-300 disabled:hover:bg-transparent ${
                   selected
                     ? "bg-[#141111] font-semibold text-white hover:bg-[#e91825]"
                     : outside
                       ? "text-zinc-300 hover:bg-zinc-100 hover:text-zinc-600"
-                      : `${weekend ? "text-zinc-500" : "text-zinc-800"} hover:bg-zinc-100`
+                      : `${special?.kind === "holiday" ? "font-semibold text-[#e91825]" : weekend ? "text-zinc-500" : "text-zinc-800"} hover:bg-zinc-100`
                 }`}
               >
                 {d.getDate()}
                 {today && !selected ? (
                   <span className="absolute bottom-1 left-1/2 size-1 -translate-x-1/2 rounded-full bg-[#e91825]" aria-hidden />
+                ) : special && !selected && !outside ? (
+                  <span
+                    className={`absolute bottom-1 left-1/2 size-1 -translate-x-1/2 rounded-full ${SPECIAL_DAY_DOT[special.kind]}`}
+                    aria-hidden
+                  />
                 ) : null}
               </button>
             );
