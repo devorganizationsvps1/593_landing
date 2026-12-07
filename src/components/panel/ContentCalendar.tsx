@@ -3,13 +3,13 @@
 import FilterListbox from "@/components/panel/ds/FilterListbox";
 import { BrandLogo, PersonAvatar } from "@/components/panel/ds/ListboxVisuals";
 import DatePicker from "@/components/panel/ds/DatePicker";
+import { SPECIAL_DAY_DOT, SPECIAL_DAY_TEXT } from "@/lib/date/special-days";
 import {
-  SPECIAL_DAY_DOT,
-  SPECIAL_DAY_TEXT,
-  specialDaysOn,
-  type SpecialDay,
-  type SpecialDayKind,
-} from "@/lib/date/special-days";
+  SPECIAL_GROUPS,
+  specialLabel,
+  useSpecialDaysFilter,
+  type SpecialsOf,
+} from "@/components/panel/ds/useSpecialDaysFilter";
 
 import { confirmDialog } from "@/components/panel/ds/confirm";
 import {
@@ -269,66 +269,6 @@ function hexAlpha(hex: string, alpha: string): string {
   return `${hex}${alpha}`;
 }
 
-/* ───────────────────────── özel gün filtresi (tarayıcıda saklanır) ───────────────────────── */
-
-type SpecialGroup = "official" | "religious" | "observance";
-const SPECIAL_GROUPS: Array<{ id: SpecialGroup; label: string; dot: string }> = [
-  { id: "official", label: "Resmî tatiller", dot: SPECIAL_DAY_DOT.holiday },
-  { id: "religious", label: "Dini günler", dot: SPECIAL_DAY_DOT.religious },
-  { id: "observance", label: "Özel günler", dot: SPECIAL_DAY_DOT.observance },
-];
-const SPECIAL_GROUP_OF: Record<SpecialDayKind, SpecialGroup> = {
-  holiday: "official",
-  half: "official",
-  religious: "religious",
-  observance: "observance",
-};
-const HIDDEN_SPECIALS_KEY = "panel.takvim.gizliOzelGunler";
-const hiddenSpecialsListeners = new Set<() => void>();
-function subscribeHiddenSpecials(cb: () => void) {
-  hiddenSpecialsListeners.add(cb);
-  window.addEventListener("storage", cb);
-  return () => {
-    hiddenSpecialsListeners.delete(cb);
-    window.removeEventListener("storage", cb);
-  };
-}
-function readHiddenSpecials(): string {
-  try {
-    return window.localStorage.getItem(HIDDEN_SPECIALS_KEY) ?? "";
-  } catch {
-    return "";
-  }
-}
-/** Gizlenen özel gün grupları; sunucuda ve ilk boyamada hepsi görünür. */
-function useHiddenSpecials(): [Set<SpecialGroup>, (g: SpecialGroup) => void, () => void] {
-  const raw = useSyncExternalStore(subscribeHiddenSpecials, readHiddenSpecials, () => "");
-  const hidden = useMemo(() => new Set(raw.split(",").filter(Boolean) as SpecialGroup[]), [raw]);
-  const write = useCallback((next: Set<SpecialGroup>) => {
-    try {
-      window.localStorage.setItem(HIDDEN_SPECIALS_KEY, [...next].join(","));
-    } catch {
-      /* gizli mod vb. — yok say */
-    }
-    hiddenSpecialsListeners.forEach((l) => l());
-  }, []);
-  const toggle = useCallback(
-    (g: SpecialGroup) => {
-      const next = new Set(hidden);
-      if (next.has(g)) next.delete(g);
-      else next.add(g);
-      write(next);
-    },
-    [hidden, write],
-  );
-  const showAll = useCallback(() => write(new Set()), [write]);
-  return [hidden, toggle, showAll];
-}
-
-type SpecialsOf = (key: string) => SpecialDay[];
-const specialLabel = (list: SpecialDay[]) =>
-  list.map((s) => (s.kind === "half" ? `${s.name} (yarım gün)` : s.name)).join(" · ");
-
 /* ───────────────────────── istemci saati (hidrasyon güvenli) ───────────────────────── */
 
 const noopSubscribe = () => () => {};
@@ -445,14 +385,12 @@ export default function ContentCalendar({
     () => new Set(initialTenantId ? [initialTenantId] : []),
   );
   const [selectedPlatforms, setSelectedPlatforms] = useState<Set<string>>(() => new Set());
-  const [hiddenSpecials, toggleSpecialGroup, showAllSpecials] = useHiddenSpecials();
-  const specialsOf = useCallback<SpecialsOf>(
-    (k) =>
-      hiddenSpecials.size === 0
-        ? specialDaysOn(k)
-        : specialDaysOn(k).filter((s) => !hiddenSpecials.has(SPECIAL_GROUP_OF[s.kind])),
-    [hiddenSpecials],
-  );
+  const {
+    hidden: hiddenSpecials,
+    toggle: toggleSpecialGroup,
+    showAll: showAllSpecials,
+    specialsOf,
+  } = useSpecialDaysFilter();
   // Kenar çubuğu: yalnızca içeriği olan markalar (+ bu oturumda içerik eklenen
   // ya da seçili olanlar). Yeni içerik formundaki marka listesi tümünü gösterir.
   const sidebarTenants = useMemo(() => {

@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CalendarDays, ChevronLeft, ChevronRight, X } from "lucide-react";
-import { SPECIAL_DAY_DOT, specialDaysLabel, specialDaysOn } from "@/lib/date/special-days";
+import { SPECIAL_DAY_DOT } from "@/lib/date/special-days";
+import { SPECIAL_GROUPS, specialLabel, useSpecialDaysFilter } from "./useSpecialDaysFilter";
 
 /**
  * Panelin tarih / tarih-saat seçicisi — tarayıcının `<input type="date">` ve
@@ -232,6 +233,7 @@ function Popover({
   }
 
   const selectedDate = parsed?.date;
+  const specialsFilter = useSpecialDaysFilter();
 
   return createPortal(
     <div
@@ -293,8 +295,9 @@ function Popover({
             const today = key === todayKey;
             const blocked = Boolean(minKey && key < minKey);
             const weekend = d.getDay() === 0 || d.getDay() === 6;
-            const special = specialDaysOn(key)[0];
-            const label = special ? specialDaysLabel(key) : "";
+            const specials = specialsFilter.specialsOf(key);
+            const special = specials[0];
+            const label = special ? specialLabel(specials) : "";
             return (
               <button
                 key={key}
@@ -323,6 +326,29 @@ function Popover({
                     aria-hidden
                   />
                 ) : null}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="mt-2 flex items-center gap-1 border-t border-zinc-100 pt-2" role="group" aria-label="Özel günler">
+          {SPECIAL_GROUPS.map((g) => {
+            const on = !specialsFilter.hidden.has(g.id);
+            return (
+              <button
+                key={g.id}
+                type="button"
+                aria-pressed={on}
+                title={`${g.label}: ${on ? "gizle" : "göster"}`}
+                onClick={() => specialsFilter.toggle(g.id)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] transition ${
+                  on
+                    ? "border-zinc-200 text-zinc-700 hover:bg-zinc-50"
+                    : "border-dashed border-zinc-200 text-zinc-400 hover:text-zinc-600"
+                }`}
+              >
+                <span className={`size-1.5 rounded-full ${g.dot} ${on ? "" : "opacity-30"}`} aria-hidden />
+                {g.short}
               </button>
             );
           })}
