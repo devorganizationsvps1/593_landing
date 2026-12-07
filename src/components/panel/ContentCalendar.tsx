@@ -3,7 +3,13 @@
 import FilterListbox from "@/components/panel/ds/FilterListbox";
 import { BrandLogo, PersonAvatar } from "@/components/panel/ds/ListboxVisuals";
 import DatePicker from "@/components/panel/ds/DatePicker";
-import { SPECIAL_DAY_DOT, SPECIAL_DAY_TEXT, specialDaysLabel, specialDaysOn } from "@/lib/date/special-days";
+import {
+  SPECIAL_DAY_DOT,
+  SPECIAL_DAY_TEXT,
+  specialDaysOn,
+  type SpecialDay,
+  type SpecialDayKind,
+} from "@/lib/date/special-days";
 
 import { confirmDialog } from "@/components/panel/ds/confirm";
 import {
@@ -263,6 +269,66 @@ function hexAlpha(hex: string, alpha: string): string {
   return `${hex}${alpha}`;
 }
 
+/* ───────────────────────── özel gün filtresi (tarayıcıda saklanır) ───────────────────────── */
+
+type SpecialGroup = "official" | "religious" | "observance";
+const SPECIAL_GROUPS: Array<{ id: SpecialGroup; label: string; dot: string }> = [
+  { id: "official", label: "Resmî tatiller", dot: SPECIAL_DAY_DOT.holiday },
+  { id: "religious", label: "Dini günler", dot: SPECIAL_DAY_DOT.religious },
+  { id: "observance", label: "Özel günler", dot: SPECIAL_DAY_DOT.observance },
+];
+const SPECIAL_GROUP_OF: Record<SpecialDayKind, SpecialGroup> = {
+  holiday: "official",
+  half: "official",
+  religious: "religious",
+  observance: "observance",
+};
+const HIDDEN_SPECIALS_KEY = "panel.takvim.gizliOzelGunler";
+const hiddenSpecialsListeners = new Set<() => void>();
+function subscribeHiddenSpecials(cb: () => void) {
+  hiddenSpecialsListeners.add(cb);
+  window.addEventListener("storage", cb);
+  return () => {
+    hiddenSpecialsListeners.delete(cb);
+    window.removeEventListener("storage", cb);
+  };
+}
+function readHiddenSpecials(): string {
+  try {
+    return window.localStorage.getItem(HIDDEN_SPECIALS_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+/** Gizlenen özel gün grupları; sunucuda ve ilk boyamada hepsi görünür. */
+function useHiddenSpecials(): [Set<SpecialGroup>, (g: SpecialGroup) => void, () => void] {
+  const raw = useSyncExternalStore(subscribeHiddenSpecials, readHiddenSpecials, () => "");
+  const hidden = useMemo(() => new Set(raw.split(",").filter(Boolean) as SpecialGroup[]), [raw]);
+  const write = useCallback((next: Set<SpecialGroup>) => {
+    try {
+      window.localStorage.setItem(HIDDEN_SPECIALS_KEY, [...next].join(","));
+    } catch {
+      /* gizli mod vb. — yok say */
+    }
+    hiddenSpecialsListeners.forEach((l) => l());
+  }, []);
+  const toggle = useCallback(
+    (g: SpecialGroup) => {
+      const next = new Set(hidden);
+      if (next.has(g)) next.delete(g);
+      else next.add(g);
+      write(next);
+    },
+    [hidden, write],
+  );
+  const showAll = useCallback(() => write(new Set()), [write]);
+  return [hidden, toggle, showAll];
+}
+
+type SpecialsOf = (key: string) => SpecialDay[];
+const specialLabel = (list: SpecialDay[]) =>
+  list.map((s) => (s.kind === "half" ? `${s.name} (yarım gün)` : s.name)).join(" · ");
+
 /* ───────────────────────── istemci saati (hidrasyon güvenli) ───────────────────────── */
 
 const noopSubscribe = () => () => {};
@@ -379,6 +445,14 @@ export default function ContentCalendar({
     () => new Set(initialTenantId ? [initialTenantId] : []),
   );
   const [selectedPlatforms, setSelectedPlatforms] = useState<Set<string>>(() => new Set());
+  const [hiddenSpecials, toggleSpecialGroup, showAllSpecials] = useHiddenSpecials();
+  const specialsOf = useCallback<SpecialsOf>(
+    (k) =>
+      hiddenSpecials.size === 0
+        ? specialDaysOn(k)
+        : specialDaysOn(k).filter((s) => !hiddenSpecials.has(SPECIAL_GROUP_OF[s.kind])),
+    [hiddenSpecials],
+  );
   // Kenar çubuğu: yalnızca içeriği olan markalar (+ bu oturumda içerik eklenen
   // ya da seçili olanlar). Yeni içerik formundaki marka listesi tümünü gösterir.
   const sidebarTenants = useMemo(() => {
@@ -1041,6 +1115,7 @@ export default function ContentCalendar({
                 anchor={anchor}
                 view={view}
                 todayKey={todayKey}
+                specialsOf={specialsOf}
                 onMonthChange={setMiniMonth}
                 onPick={(d) => {
                   navigate(view === "month" ? "month" : view, d);
@@ -1151,6 +1226,45 @@ export default function ContentCalendar({
                 </ul>
               </SidebarSection>
 
+              <SidebarSection
+                title="Özel günler"
+                actions={
+                  hiddenSpecials.size > 0 ? (
+                    <button type="button" className="hover:underline" onClick={showAllSpecials}>
+                      Tümünü göster
+                    </button>
+                  ) : null
+                }
+              >
+                <ul className="space-y-0.5">
+                  {SPECIAL_GROUPS.map((g) => {
+                    const on = !hiddenSpecials.has(g.id);
+                    return (
+                      <li key={g.id}>
+                        <label className="relative flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-sm text-zinc-800 hover:bg-zinc-100">
+                          <input
+                            type="checkbox"
+                            className="sr-only"
+                            checked={on}
+                            onChange={() => toggleSpecialGroup(g.id)}
+                          />
+                          <span
+                            className={`flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-zinc-300 ${
+                              on ? "border-transparent bg-zinc-800" : ""
+                            }`}
+                            aria-hidden
+                          >
+                            {on ? <Check className="size-3 text-white" strokeWidth={3} /> : null}
+                          </span>
+                          <span className={on ? "" : "text-zinc-400"}>{g.label}</span>
+                          <span className={`ml-auto size-2 rounded-full ${g.dot} ${on ? "" : "opacity-30"}`} aria-hidden />
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </SidebarSection>
+
               <SidebarSection title="Durum">
                 <div className="flex flex-wrap gap-1.5">
                   <button
@@ -1188,6 +1302,7 @@ export default function ContentCalendar({
               month={anchor.getMonth()}
               byDay={byDay}
               todayKey={todayKey}
+              specialsOf={specialsOf}
               canEdit={canEdit}
               colorOf={colorOf}
               mediaOf={mediaOf}
@@ -1214,6 +1329,7 @@ export default function ContentCalendar({
               days={range.days}
               byDay={byDay}
               todayKey={todayKey}
+              specialsOf={specialsOf}
               nowMin={nowMin}
               canEdit={canEdit}
               colorOf={colorOf}
@@ -1802,6 +1918,7 @@ function MiniCalendar({
   anchor,
   view,
   todayKey,
+  specialsOf,
   onMonthChange,
   onPick,
 }: {
@@ -1809,6 +1926,7 @@ function MiniCalendar({
   anchor: Date;
   view: View;
   todayKey: string | null;
+  specialsOf: SpecialsOf;
   onMonthChange: (d: Date) => void;
   onPick: (d: Date) => void;
 }) {
@@ -1855,12 +1973,13 @@ function MiniCalendar({
           const isToday = k === todayKey;
           const isAnchor = view === "day" && k === anchorKey;
           const inWeek = weekStart && weekEnd ? k >= weekStart && k <= weekEnd : false;
-          const special = specialDaysOn(k)[0];
+          const specials = specialsOf(k);
+          const special = specials[0];
           return (
             <button
               key={k}
               type="button"
-              title={special ? specialDaysLabel(k) : undefined}
+              title={special ? specialLabel(specials) : undefined}
               onClick={() => onPick(d)}
               className={`relative mx-auto my-0.5 flex size-7 items-center justify-center rounded-full text-[11px] transition ${
                 isToday
@@ -2057,6 +2176,7 @@ function MonthView({
   month,
   byDay,
   todayKey,
+  specialsOf,
   canEdit,
   colorOf,
   mediaOf,
@@ -2075,6 +2195,7 @@ function MonthView({
   month: number;
   byDay: Map<string, SerializedPost[]>;
   todayKey: string | null;
+  specialsOf: SpecialsOf;
   canEdit: boolean;
   colorOf: (tenantId: string) => string;
   mediaOf: (tenantId: string) => BrandMedia;
@@ -2130,7 +2251,7 @@ function MonthView({
           const shown = overflow ? items.slice(0, Math.max(0, maxPerCell - 1)) : items;
           const hidden = items.length - shown.length;
           const isDrop = dropKey === k && dragId;
-          const specials = specialDaysOn(k);
+          const specials = specialsOf(k);
           const holiday = specials.some((s) => s.kind === "holiday");
           return (
             <div
@@ -2182,7 +2303,7 @@ function MonthView({
                 </button>
                 {specials[0] ? (
                   <span
-                    title={specialDaysLabel(k)}
+                    title={specialLabel(specials)}
                     className={`min-w-0 truncate text-[10px] font-semibold leading-none ${SPECIAL_DAY_TEXT[specials[0].kind]} ${inMonth ? "" : "opacity-50"}`}
                   >
                     {specials[0].name}
@@ -2235,6 +2356,7 @@ function TimeGridView({
   days,
   byDay,
   todayKey,
+  specialsOf,
   nowMin,
   canEdit,
   colorOf,
@@ -2250,6 +2372,7 @@ function TimeGridView({
   days: Date[];
   byDay: Map<string, SerializedPost[]>;
   todayKey: string | null;
+  specialsOf: SpecialsOf;
   nowMin: number | null;
   canEdit: boolean;
   colorOf: (tenantId: string) => string;
@@ -2292,7 +2415,7 @@ function TimeGridView({
           const k = dayKey(d);
           const isToday = k === todayKey;
           const count = (byDay.get(k) ?? []).length;
-          const specials = specialDaysOn(k);
+          const specials = specialsOf(k);
           return (
             <div key={k} className="flex min-w-0 flex-col items-center py-2">
               <span className={`text-[11px] font-semibold uppercase tracking-wide ${isToday ? "text-[#e91825]" : "text-zinc-500"}`}>
@@ -2310,10 +2433,10 @@ function TimeGridView({
               </button>
               {specials[0] ? (
                 <span
-                  title={specialDaysLabel(k)}
+                  title={specialLabel(specials)}
                   className={`mt-0.5 max-w-full truncate px-1 text-[10px] font-semibold ${SPECIAL_DAY_TEXT[specials[0].kind]}`}
                 >
-                  {single ? specialDaysLabel(k) : specials[0].name}
+                  {single ? specialLabel(specials) : specials[0].name}
                   {!single && specials.length > 1 ? ` +${specials.length - 1}` : ""}
                 </span>
               ) : null}
