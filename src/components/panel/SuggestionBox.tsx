@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDialog } from "@/components/panel/ds/confirm";
 import type { SuggestionKind, SuggestionStatus } from "@prisma/client";
 import {
   Bug,
@@ -11,7 +12,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { btnPrimary } from "@/components/panel/ds/buttons";
+import { btnPrimary, toolChip } from "@/components/panel/ds/buttons";
 import {
   SUGGESTION_BODY_MAX,
   SUGGESTION_KINDS,
@@ -98,7 +99,7 @@ export default function SuggestionBox({
   }
 
   async function remove(id: string) {
-    if (!confirm("Bu öneri silinsin mi?")) return;
+    if (!await confirmDialog("Bu öneri silinsin mi?")) return;
     setError(null);
     const res = await fetch(`/api/panel/suggestions/${id}`, { method: "DELETE" });
     if (!res.ok) {
@@ -237,11 +238,7 @@ export default function SuggestionBox({
                   type="button"
                   aria-pressed={on}
                   onClick={() => setFilter(value)}
-                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition ${
-                    on
-                      ? "border-zinc-900 bg-zinc-900 text-white"
-                      : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300"
-                  }`}
+                  className={toolChip(on)}
                 >
                   {label}
                   <span

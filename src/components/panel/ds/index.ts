@@ -19,7 +19,6 @@ export { StatusBadge } from "./StatusBadge";
 export { SectionCard, ProviderBadge, type ProviderKind } from "./SectionCard";
 export { ChannelCard } from "./ChannelCard";
 export { FunnelCard, type FunnelStep } from "./FunnelCard";
-export { BudgetBar } from "./BudgetBar";
 export {
   DataTable,
   type DataTableHeader,
@@ -34,3 +33,9 @@ export {
   TENANT_NAV_LINKS,
   type PanelNavLink,
 } from "./nav-config";
+export {
+  SocialIcon,
+  SOCIAL_BRAND_COLOR,
+  isSocialIconKey,
+  type SocialIconKey,
+} from "./social-icons";

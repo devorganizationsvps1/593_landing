@@ -7,12 +7,13 @@ import AuthSessionProvider from "@/components/panel/AuthSessionProvider";
 import SignOutButton from "@/components/panel/SignOutButton";
 import PanelShell from "@/components/panel/ds/PanelShell";
 import {
-  STAFF_NAV_LINKS,
+  staffNavLinks,
   tenantNavLinks,
 } from "@/components/panel/ds/nav-config";
 import { prisma } from "@/lib/db";
 import { isStaffRole } from "@/lib/panel/host";
 import { resolvePanelTenant } from "@/lib/panel/data";
+import { tenantHasCalendar } from "@/lib/panel/client-calendar";
 import { loginHref, sanitizeCallbackPath } from "@/lib/panel/auth-nav";
 import { canAccessAdsPublish } from "@/lib/panel/ads-publish/access";
 import { can } from "@/lib/panel/permissions";
@@ -113,14 +114,21 @@ export default async function PanelLayout({
       browserPath.startsWith("/vardiya/") ||
       browserPath === "/toplantilar" ||
       browserPath.startsWith("/toplantilar/") ||
+      browserPath === "/notlar" ||
       browserPath === "/takvim" ||
       browserPath.startsWith("/takvim/") ||
+      browserPath === "/paylasimlar" ||
       browserPath === "/audit" ||
       browserPath === "/settings" ||
       browserPath.startsWith("/settings") ||
       browserPath === "/oneriler" ||
       browserPath === "/yedekler" ||
+      browserPath === "/sunucular" ||
       browserPath === "/bildirimler";
+    // Sunucu uyarısı WhatsApp şablonunun butonu /brands/{{1}} kalıbındadır.
+    if (browserPath === "/brands/sunucu-yonetimi") {
+      redirect("/sunucular");
+    }
     if (!staffOk) {
       redirect("/brands");
     }
@@ -135,8 +143,8 @@ export default async function PanelLayout({
             variant="staff"
             nav={
               viewOnly
-                ? STAFF_NAV_LINKS.filter((l) => VIEW_ONLY_PATHS.includes(l.href))
-                : STAFF_NAV_LINKS.filter((l) => {
+                ? staffNavLinks(null).filter((l) => VIEW_ONLY_PATHS.includes(l.href))
+                : staffNavLinks(session.user.role).filter((l) => {
                     if (
                       l.href === "/meta-yayin" ||
                       l.href === "/meta-sahipsiz" ||
@@ -147,12 +155,6 @@ export default async function PanelLayout({
                     }
                     return true;
                   })
-            }
-            wide={
-              browserPath === "/takvim" ||
-              browserPath === "/vardiya" ||
-              browserPath === "/meta-yayin" ||
-              browserPath === "/google-analiz"
             }
             userEmail={session.user.email ?? ""}
             userRoleLabel={viewOnly ? "görüntüleyici" : session.user.role}
@@ -209,6 +211,8 @@ export default async function PanelLayout({
     );
   }
 
+  // Paylaşım takvimi olan markalarda menüye takvim bağlantısı gelir.
+  const hasCalendar = await tenantHasCalendar(tenant.id);
   const ecommerce = tenant.type === "ecommerce";
   const typeLabel = ecommerce ? "E-TİCARET" : "LEAD";
   const roleLabel =
@@ -219,7 +223,8 @@ export default async function PanelLayout({
       <Suspense fallback={null}>
         <PanelShell
           variant="tenant"
-          nav={tenantNavLinks(tenant.disabledIntegrations)}
+          wide={browserPath === "/takvim"}
+          nav={tenantNavLinks(tenant.disabledIntegrations, { calendar: hasCalendar })}
           brandName={tenant.name}
           brandTypeLabel={typeLabel}
           userEmail={session.user.email ?? ""}

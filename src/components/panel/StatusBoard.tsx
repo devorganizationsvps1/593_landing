@@ -1,5 +1,10 @@
 "use client";
 
+import DatePicker from "@/components/panel/ds/DatePicker";
+import FilterListbox from "@/components/panel/ds/FilterListbox";
+import { BrandLogo, ColorDot } from "@/components/panel/ds/ListboxVisuals";
+
+import { confirmDialog } from "@/components/panel/ds/confirm";
 import {
   DndContext,
   DragOverlay,
@@ -28,16 +33,19 @@ import {
   AlertTriangle,
   Calendar,
   Clock,
-  ChevronDown,
   GripVertical,
   ClipboardPaste,
+  FileText,
   ImagePlus,
   Link2,
   LayoutGrid,
+  Paperclip,
   Rows3,
+  Search,
   Trash2,
   X,
 } from "lucide-react";
+import { toolChip, toolField } from "@/components/panel/ds/buttons";
 import {
   useCallback,
   useEffect,
@@ -52,11 +60,22 @@ import { createPortal } from "react-dom";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { isCardOverdue, overdueDays } from "@/lib/panel/board";
 import {
+  BOARD_FILE_ACCEPT,
+  BOARD_FILE_MAX_BYTES,
+  BOARD_FILE_TYPES_LABEL,
+  boardFileExt,
+  formatFileSize,
+  parseBoardAttachments,
+  type BoardAttachment,
+} from "@/lib/panel/board-files";
+import { isCardDueToday, isReviewColumn } from "@/lib/panel/board-summary";
+import {
   TeamPlatformIcon,
   avatarTone,
   getColumnStatusMeta,
 } from "@/components/panel/TeamPlatformIcon";
-import { RichText, URL_RE, shortUrl } from "@/components/panel/RichText";
+import { RichText, URL_RE, shortUrl, stripFormatting } from "@/components/panel/RichText";
+import FormatToolbar, { handleFormatKeyDown } from "@/components/panel/FormatToolbar";
 
 type StaffUser = {
   id: string;
@@ -78,6 +97,7 @@ type TenantRef = {
   id: string;
   name: string;
   slug: string;
+  coverUrl?: string | null;
 };
 
 type Activity = {
@@ -101,6 +121,8 @@ type Card = {
   labels: string[];
   /** Referans görselleri; ilki kart kapağı. */
   images: string[];
+  /** Dosya ekleri (PDF, Office…). */
+  attachments: BoardAttachment[];
   sourceAlertId: string | null;
   assignees: StaffUser[];
   assignee: StaffUser | null;
@@ -135,6 +157,14 @@ const PRIORITY_LABEL: Record<Card["priority"], string> = {
   normal: "Normal",
   high: "Yüksek",
   urgent: "Acil",
+};
+
+/** Filtre listesindeki öncelik noktası — kart rozetleriyle aynı tonlar. */
+const PRIORITY_DOT: Record<Card["priority"], string> = {
+  low: "bg-zinc-300",
+  normal: "bg-amber-400",
+  high: "bg-orange-500",
+  urgent: "bg-rose-600",
 };
 
 const PRIORITY_STYLE: Record<Card["priority"], string> = {
@@ -193,6 +223,7 @@ function normalizeCard(raw: Partial<Card> & { id: string }): Card {
     dueAt: raw.dueAt ?? null,
     labels: raw.labels ?? [],
     images: raw.images ?? [],
+    attachments: parseBoardAttachments(raw.attachments),
     sourceAlertId: raw.sourceAlertId ?? null,
     assignees,
     assignee: assignees[0] ?? null,
@@ -210,6 +241,10 @@ type BoardFilters = {
   assignee: string;
   priority: string;
   overdue: boolean;
+  /** Son tarihi bugün olanlar (üst çubuk özeti). */
+  today: boolean;
+  /** Onay bekleyenler — İncelemede kolonu (üst çubuk özeti). */
+  review: boolean;
   group: "status" | "team";
 };
 
@@ -225,6 +260,8 @@ function parseFilters(sp: URLSearchParams): BoardFilters {
     assignee: sp.get("assignee") ?? "",
     priority: validPriority,
     overdue: sp.get("overdue") === "1",
+    today: sp.get("today") === "1",
+    review: sp.get("review") === "1",
     group,
   };
 }
@@ -249,6 +286,8 @@ function cardMatchesFilters(
   if (filters.overdue) {
     if (!isCardOverdue({ dueAt: card.dueAt, columnName })) return false;
   }
+  if (filters.today && !isCardDueToday({ dueAt: card.dueAt, columnName })) return false;
+  if (filters.review && !isReviewColumn(columnName)) return false;
   return true;
 }
 
@@ -285,11 +324,19 @@ export default function StatusBoard({
       if (next.assignee) params.set("assignee", next.assignee);
       if (next.priority) params.set("priority", next.priority);
       if (next.overdue) params.set("overdue", "1");
+      if (next.today) params.set("today", "1");
+      if (next.review) params.set("review", "1");
       if (next.group === "team") params.set("group", "team");
       const qs = params.toString();
       router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
     },
     [filters, pathname, router],
+  );
+
+  const [titleQuery, setTitleQuery] = useState("");
+  const normalizedQuery = useMemo(
+    () => titleQuery.trim().toLocaleLowerCase("tr"),
+    [titleQuery],
   );
 
   const [board, setBoard] = useState(initialBoard);
@@ -302,6 +349,9 @@ export default function StatusBoard({
   const [uploadingImages, setUploadingImages] = useState(0);
   // Yeni görevde seçilen görseller: kart oluşunca sırayla yüklenir.
   const [pendingImages, setPendingImages] = useState<Array<{ file: File; url: string }>>([]);
+  const [uploadingFiles, setUploadingFiles] = useState(0);
+  // Yeni görevde seçilen dosyalar: kart oluşunca sırayla yüklenir.
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const dialogRef = useRef<HTMLDivElement>(null);
   // Pencerenin açılıştaki hali; kaydedilmemiş değişikliği anlamak için.
   const editorBase = useRef("");
@@ -324,6 +374,7 @@ export default function StatusBoard({
       for (const p of prev) URL.revokeObjectURL(p.url);
       return [];
     });
+    setPendingFiles([]);
     setDraftTitle("");
     setDraftDesc("");
     setDraftAssigneeIds([]);
@@ -382,7 +433,7 @@ export default function StatusBoard({
   );
 
   // Kaydedilmemiş değişiklik varsa kapatmadan önce sorar.
-  const closeEditor = useCallback(() => {
+  const closeEditor = useCallback(async () => {
     const current = editorSnapshot({
       title: draftTitle,
       description: draftDesc,
@@ -393,7 +444,7 @@ export default function StatusBoard({
       due: draftDue,
       labels: draftLabels,
     });
-    if (current !== editorBase.current && !confirm("Kaydedilmemiş değişiklikler silinsin mi?")) {
+    if (current !== editorBase.current && !await confirmDialog("Kaydedilmemiş değişiklikler silinsin mi?")) {
       return;
     }
     setEditing(null);
@@ -468,6 +519,11 @@ export default function StatusBoard({
     ? (board.columns
         .flatMap((c) => c.cards)
         .find((c) => c.id === editing.id)?.images ?? editing.images)
+    : [];
+  const editingFiles = editing
+    ? (board.columns
+        .flatMap((c) => c.cards)
+        .find((c) => c.id === editing.id)?.attachments ?? editing.attachments)
     : [];
 
   const sensors = useSensors(
@@ -714,10 +770,17 @@ export default function StatusBoard({
       ),
     }));
     const files = pendingImages.map((p) => p.file);
+    const docs = pendingFiles;
     resetDraft();
     setComposerColumnId(null);
-    // Kart panoda görünür; görseller arkada yüklenip kartı günceller.
-    if (files.length > 0) void uploadCardImages(card.id, files);
+    // Kart panoda görünür; görseller ve dosyalar arkada yüklenip kartı günceller.
+    // Sırayla: ikisi de aynı kartı güncellediği için yanıtlar birbirini ezmesin.
+    if (files.length > 0 || docs.length > 0) {
+      void (async () => {
+        await uploadCardImages(card.id, files);
+        await uploadCardFiles(card.id, docs);
+      })();
+    }
   }
 
   async function saveEdit() {
@@ -761,7 +824,7 @@ export default function StatusBoard({
   }
 
   async function deleteCard(cardId: string) {
-    if (!confirm("Bu görev silinsin mi?")) return;
+    if (!await confirmDialog("Bu görev silinsin mi?")) return;
     setError(null);
     const res = await fetch(`/api/panel/board/cards/${cardId}`, {
       method: "DELETE",
@@ -820,7 +883,7 @@ export default function StatusBoard({
   }
 
   async function removeCardImage(cardId: string, url: string) {
-    if (!confirm("Bu görsel kaldırılsın mı?")) return;
+    if (!await confirmDialog("Bu görsel kaldırılsın mı?")) return;
     setError(null);
     const res = await fetch(
       `/api/panel/board/cards/${cardId}/images?url=${encodeURIComponent(url)}`,
@@ -835,6 +898,85 @@ export default function StatusBoard({
       return;
     }
     replaceCard(normalizeCard(j.card));
+  }
+
+  /** Görsel olmayan, izinli türde ve boyutta dosyalar; uygunsuz olan için hata gösterir. */
+  function acceptableFiles(files: File[]): File[] {
+    const docs = files.filter((f) => !f.type.startsWith("image/"));
+    const ok: File[] = [];
+    for (const f of docs) {
+      if (!boardFileExt(f.name)) {
+        setError(`“${f.name}” eklenemedi: ${BOARD_FILE_TYPES_LABEL} yükleyin.`);
+      } else if (f.size > BOARD_FILE_MAX_BYTES) {
+        setError(
+          `“${f.name}” eklenemedi: dosya en fazla ${BOARD_FILE_MAX_BYTES / (1024 * 1024)} MB olabilir.`,
+        );
+      } else {
+        ok.push(f);
+      }
+    }
+    return ok;
+  }
+
+  async function uploadCardFiles(cardId: string, files: File[]) {
+    if (files.length === 0) return;
+    for (const file of files) {
+      setUploadingFiles((n) => n + 1);
+      try {
+        const form = new FormData();
+        form.append("file", file);
+        const res = await fetch(`/api/panel/board/cards/${cardId}/files`, {
+          method: "POST",
+          body: form,
+        });
+        const j = (await res.json().catch(() => null)) as {
+          card?: Card;
+          error?: string;
+        } | null;
+        if (!res.ok || !j?.card) {
+          setError(j?.error || `“${file.name}” yüklenemedi`);
+          return;
+        }
+        replaceCard(normalizeCard(j.card));
+      } catch {
+        setError(`“${file.name}” yüklenemedi — bağlantıyı kontrol edin.`);
+        return;
+      } finally {
+        setUploadingFiles((n) => n - 1);
+      }
+    }
+  }
+
+  async function removeCardFile(cardId: string, file: BoardAttachment) {
+    if (!await confirmDialog(`“${file.name}” kaldırılsın mı?`)) return;
+    setError(null);
+    const res = await fetch(
+      `/api/panel/board/cards/${cardId}/files?url=${encodeURIComponent(file.url)}`,
+      { method: "DELETE" },
+    );
+    const j = (await res.json().catch(() => null)) as {
+      card?: Card;
+      error?: string;
+    } | null;
+    if (!res.ok || !j?.card) {
+      setError(j?.error || "Dosya kaldırılamadı");
+      return;
+    }
+    replaceCard(normalizeCard(j.card));
+  }
+
+  /**
+   * Pencereye bırakılan / seçilen her şey: görseller referans görseli,
+   * diğerleri dosya eki olur. Yeni görevde bekletilir, mevcut kartta hemen yüklenir.
+   */
+  function addDialogFiles(files: File[]) {
+    if (files.length === 0) return;
+    setError(null);
+    addDialogImages(files);
+    const docs = acceptableFiles(files);
+    if (docs.length === 0) return;
+    if (editing) void uploadCardFiles(editing.id, docs);
+    else setPendingFiles((prev) => [...prev, ...docs]);
   }
 
   /**
@@ -889,11 +1031,14 @@ export default function StatusBoard({
   const filteredColumns = useMemo(() => {
     return board.columns.map((col) => ({
       ...col,
-      cards: col.cards.filter((card) =>
-        cardMatchesFilters(card, filters, col.name),
+      cards: col.cards.filter(
+        (card) =>
+          cardMatchesFilters(card, filters, col.name) &&
+          (!normalizedQuery ||
+            card.title.toLocaleLowerCase("tr").includes(normalizedQuery)),
       ),
     }));
-  }, [board.columns, filters]);
+  }, [board.columns, filters, normalizedQuery]);
 
   const filteredCount = useMemo(
     () => filteredColumns.reduce((n, c) => n + c.cards.length, 0),
@@ -938,7 +1083,10 @@ export default function StatusBoard({
     Boolean(filters.tenant) ||
     Boolean(filters.assignee) ||
     Boolean(filters.priority) ||
-    filters.overdue;
+    filters.overdue ||
+    filters.today ||
+    filters.review ||
+    Boolean(normalizedQuery);
 
   return (
     // Arka plandaki logonun (BoardBackdrop) üstünde kalsın. Boş alanlar tıklamayı
@@ -988,53 +1136,104 @@ export default function StatusBoard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 border-t border-zinc-100 pt-3">
-          <FilterSelect
+          <label className="relative flex h-8 w-full items-center sm:w-56">
+            <Search
+              className="pointer-events-none absolute left-2.5 size-3.5 text-zinc-400"
+              aria-hidden
+            />
+            <input
+              type="search"
+              value={titleQuery}
+              onChange={(e) => setTitleQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setTitleQuery("");
+              }}
+              placeholder="Görev başlığında ara"
+              aria-label="Görev başlığında ara"
+              className={`${toolField} pl-8 pr-7 [&::-webkit-search-cancel-button]:hidden`}
+            />
+            {titleQuery ? (
+              <button
+                type="button"
+                onClick={() => setTitleQuery("")}
+                aria-label="Aramayı temizle"
+                className="absolute right-1.5 rounded p-0.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700"
+              >
+                <X className="size-3.5" aria-hidden />
+              </button>
+            ) : null}
+          </label>
+          <FilterListbox
             label="Marka"
             value={filters.tenant}
             onChange={(v) => setFilters({ tenant: v })}
-            options={tenants.map((t) => ({ value: t.id, label: t.name }))}
+            options={tenants.map((t) => ({
+              value: t.id,
+              label: t.name,
+              leading: <BrandLogo name={t.name} slug={t.slug} coverUrl={t.coverUrl} />,
+            }))}
           />
-          <FilterSelect
+          <FilterListbox
             label="Atanan"
             value={filters.assignee}
             onChange={(v) => setFilters({ assignee: v })}
-            options={staff.map((u) => ({ value: u.id, label: displayName(u) ?? u.email }))}
+            options={staff.map((u) => ({
+              value: u.id,
+              label: displayName(u) ?? u.email,
+              leading: <StaffAvatar user={u} className="size-6 text-[9px]" />,
+            }))}
           />
-          <FilterSelect
+          <FilterListbox
             label="Öncelik"
             value={filters.priority}
             onChange={(v) => setFilters({ priority: v })}
             options={(Object.keys(PRIORITY_LABEL) as Card["priority"][]).map((p) => ({
               value: p,
               label: PRIORITY_LABEL[p],
+              leading: <ColorDot className={PRIORITY_DOT[p]} />,
             }))}
           />
           <button
             type="button"
             aria-pressed={filters.overdue}
             onClick={() => setFilters({ overdue: !filters.overdue })}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition ${
-              filters.overdue
-                ? "border-rose-200 bg-rose-50 text-rose-700"
-                : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:text-zinc-900"
-            }`}
+            className={toolChip(filters.overdue, "rose")}
           >
             <Clock className="size-3.5" aria-hidden />
             Gecikenler
           </button>
+          <button
+            type="button"
+            aria-pressed={filters.today}
+            onClick={() => setFilters({ today: !filters.today })}
+            className={toolChip(filters.today, "amber")}
+          >
+            Bugün teslim
+          </button>
+          <button
+            type="button"
+            aria-pressed={filters.review}
+            onClick={() => setFilters({ review: !filters.review })}
+            className={toolChip(filters.review, "sky")}
+          >
+            Onay bekleyen
+          </button>
           {hasActiveFilters ? (
             <button
               type="button"
-              onClick={() =>
+              onClick={() => {
+                setTitleQuery("");
                 setFilters({
                   team: "",
                   tenant: "",
                   assignee: "",
                   priority: "",
                   overdue: false,
-                })
-              }
-              className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800"
+                  today: false,
+                  review: false,
+                });
+              }}
+              className="inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-xs text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800"
             >
               <X className="size-3.5" aria-hidden />
               Temizle
@@ -1047,7 +1246,7 @@ export default function StatusBoard({
               {filteredCount} kart
             </span>
             <div
-              className="flex h-8 items-center gap-0.5 rounded-lg bg-zinc-100 p-0.5"
+              className="flex h-8 items-center gap-0.5 rounded-full bg-zinc-100 p-0.5"
               role="group"
               aria-label="Görünüm"
             >
@@ -1065,7 +1264,7 @@ export default function StatusBoard({
                     aria-pressed={on}
                     onClick={() => setFilters({ group: key })}
                     title={title}
-                    className={`inline-flex h-full items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition ${
+                    className={`inline-flex h-full items-center gap-1.5 rounded-full px-3 text-xs font-medium transition ${
                       on
                         ? "bg-white text-zinc-900 shadow-sm"
                         : "text-zinc-500 hover:text-zinc-800"
@@ -1231,7 +1430,7 @@ export default function StatusBoard({
       {dialogOpen
         ? createPortal(
             <div
-              className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+              className="fixed inset-0 m-0 z-50 flex items-center justify-center bg-black/40 p-4"
               role="presentation"
               onMouseDown={(e) => {
                 backdropPressed.current = e.target === e.currentTarget;
@@ -1308,7 +1507,7 @@ export default function StatusBoard({
                         images={editingImages}
                         uploading={uploadingImages > 0}
                         readOnly={!canEdit}
-                        onAdd={(files) => void uploadCardImages(editing.id, files)}
+                        onAdd={addDialogFiles}
                         onRemove={(url) => void removeCardImage(editing.id, url)}
                       />
                     ) : (
@@ -1316,8 +1515,30 @@ export default function StatusBoard({
                         images={pendingImages.map((p) => p.url)}
                         uploading={false}
                         readOnly={!canEdit}
-                        onAdd={addPendingImages}
+                        onAdd={addDialogFiles}
                         onRemove={removePendingImage}
+                      />
+                    )}
+                    {editing ? (
+                      <CardFilesField
+                        files={editingFiles}
+                        uploading={uploadingFiles > 0}
+                        readOnly={!canEdit}
+                        onAdd={addDialogFiles}
+                        onRemove={(i) => {
+                          const f = editingFiles[i];
+                          if (f) void removeCardFile(editing.id, f);
+                        }}
+                      />
+                    ) : (
+                      <CardFilesField
+                        files={pendingFiles.map((f) => ({ name: f.name, size: f.size }))}
+                        uploading={false}
+                        readOnly={!canEdit}
+                        onAdd={addDialogFiles}
+                        onRemove={(i) =>
+                          setPendingFiles((prev) => prev.filter((_, j) => j !== i))
+                        }
                       />
                     )}
                     {editing && (editing.activities?.length ?? 0) > 0 ? (
@@ -1350,58 +1571,61 @@ export default function StatusBoard({
                   <div className="grid content-start gap-3 border-t border-zinc-100 bg-zinc-50/70 px-5 py-4 sm:grid-cols-2 lg:grid-cols-1 lg:overflow-y-auto lg:border-l lg:border-t-0">
                     <label className={modalLabel}>
                       Takım
-                      <select
+                      <FilterListbox
+                        variant="field"
+                        label="Takım"
+                        emptyLabel="Takım yok"
                         value={draftTeamId}
-                        onChange={(e) => selectTeam(e.target.value)}
+                        onChange={selectTeam}
                         className={modalField}
-                      >
-                        <option value="">Takım yok</option>
-                        {teams.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name}
-                          </option>
-                        ))}
-                      </select>
+                        options={teams.map((t) => ({
+                          value: t.id,
+                          label: t.name,
+                          leading: (
+                            <span className="flex size-6 shrink-0 items-center justify-center" aria-hidden>
+                              <TeamPlatformIcon name={t.name} slug={t.slug} className="size-4" />
+                            </span>
+                          ),
+                        }))}
+                      />
                     </label>
                     <label className={modalLabel}>
                       Marka
-                      <select
+                      <FilterListbox
+                        variant="field"
+                        label="Marka"
+                        emptyLabel="Marka yok"
                         value={draftTenantId}
-                        onChange={(e) => setDraftTenantId(e.target.value)}
+                        onChange={setDraftTenantId}
                         className={modalField}
-                      >
-                        <option value="">Marka yok</option>
-                        {tenants.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name}
-                          </option>
-                        ))}
-                      </select>
+                        options={tenants.map((t) => ({
+                          value: t.id,
+                          label: t.name,
+                          leading: <BrandLogo name={t.name} slug={t.slug} coverUrl={t.coverUrl} />,
+                        }))}
+                      />
                     </label>
                     <label className={modalLabel}>
                       Öncelik
-                      <select
+                      <FilterListbox
+                        variant="field"
+                        label="Öncelik"
+                        emptyLabel={null}
                         value={draftPriority}
-                        onChange={(e) =>
-                          setDraftPriority(e.target.value as Card["priority"])
-                        }
+                        onChange={(v) => setDraftPriority(v as Card["priority"])}
                         className={modalField}
-                      >
-                        {(Object.keys(PRIORITY_LABEL) as Card["priority"][]).map(
-                          (p) => (
-                            <option key={p} value={p}>
-                              {PRIORITY_LABEL[p]}
-                            </option>
-                          ),
-                        )}
-                      </select>
+                        options={(Object.keys(PRIORITY_LABEL) as Card["priority"][]).map((p) => ({
+                          value: p,
+                          label: PRIORITY_LABEL[p],
+                          leading: <ColorDot className={PRIORITY_DOT[p]} />,
+                        }))}
+                      />
                     </label>
                     <label className={modalLabel}>
                       Son tarih
-                      <input
-                        type="date"
+                      <DatePicker
                         value={draftDue}
-                        onChange={(e) => setDraftDue(e.target.value)}
+                        onChange={(v) => setDraftDue(v)}
                         className={modalField}
                       />
                     </label>
@@ -1682,7 +1906,9 @@ function SortableCard({
 /** Açıklamadaki http(s) bağlantıları (sondaki noktalama hariç, tekrarsız). */
 function extractLinks(text: string | null | undefined): string[] {
   if (!text) return [];
-  const found = (text.match(URL_RE) ?? []).map((u) => u.replace(/[.,;:!?]+$/, ""));
+  const found = (stripFormatting(text).match(URL_RE) ?? []).map((u) =>
+    u.replace(/[.,;:!?]+$/, ""),
+  );
   return [...new Set(found)];
 }
 
@@ -1818,10 +2044,18 @@ function DescriptionField({
 
   return (
     <div className="space-y-2">
+      <div className="overflow-hidden rounded-lg border border-zinc-200 focus-within:border-[#e91825]">
+      <FormatToolbar
+        textareaRef={ref}
+        value={value}
+        onChange={onChange}
+        className="border-b border-zinc-100 bg-zinc-50/70 px-1.5 py-1"
+      />
       <textarea
         ref={ref}
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => handleFormatKeyDown(e, { ref, value, onChange })}
         onBlur={() => {
           if (value.trim()) setMode("read");
         }}
@@ -1837,52 +2071,11 @@ function DescriptionField({
         }}
         rows={5}
         placeholder="Açıklama — link ve ekran görüntüsü yapıştırabilirsiniz"
-        className="w-full resize-y rounded-lg border border-zinc-200 px-3 py-2.5 text-sm leading-relaxed outline-none focus:border-[#e91825]"
+        className="block w-full resize-y border-0 px-3 py-2.5 text-sm leading-relaxed outline-none focus:ring-0"
       />
+      </div>
       <DescriptionLinks text={value} />
     </div>
-  );
-}
-
-/** Filtre çubuğu seçimi — boşken etiket, seçiliyken değer koyu görünür. */
-function FilterSelect({
-  label,
-  value,
-  onChange,
-  options,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  options: Array<{ value: string; label: string }>;
-}) {
-  const active = value !== "";
-  return (
-    <label className="relative inline-flex">
-      <span className="sr-only">{label}</span>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className={`h-8 max-w-[11rem] cursor-pointer appearance-none truncate rounded-lg border pl-3 pr-7 text-xs font-medium outline-none transition focus-visible:ring-2 focus-visible:ring-zinc-300 ${
-          active
-            ? "border-zinc-800 bg-zinc-800 text-white"
-            : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300"
-        }`}
-      >
-        <option value="">{label}: tümü</option>
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-      <ChevronDown
-        className={`pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 ${
-          active ? "text-white/70" : "text-zinc-400"
-        }`}
-        aria-hidden
-      />
-    </label>
   );
 }
 
@@ -2063,6 +2256,15 @@ function CardFace({
               {linkCount}
             </span>
           ) : null}
+          {card.attachments.length > 0 ? (
+            <span
+              className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${chip}`}
+              title={`${card.attachments.length} dosya`}
+            >
+              <Paperclip className="size-3" aria-hidden />
+              {card.attachments.length}
+            </span>
+          ) : null}
           <span
             className={`rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide ${PRIORITY_STYLE[card.priority]}`}
           >
@@ -2101,6 +2303,120 @@ function CardFace({
         )}
       </div>
     </article>
+  );
+}
+
+function CardFilesField({
+  files,
+  uploading,
+  readOnly,
+  onAdd,
+  onRemove,
+}: {
+  /** Yüklenmiş ekler (url'li) ya da yeni görevde bekleyen dosyalar. */
+  files: Array<{ name: string; size: number; url?: string }>;
+  uploading: boolean;
+  readOnly: boolean;
+  onAdd: (files: File[]) => void;
+  onRemove: (index: number) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [dragOver, setDragOver] = useState(false);
+
+  if (readOnly && files.length === 0) return null;
+
+  return (
+    <div
+      onDragOver={(e) => {
+        if (readOnly || !e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setDragOver(true);
+      }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragOver(false);
+        if (readOnly) return;
+        onAdd(Array.from(e.dataTransfer.files));
+      }}
+      className={[
+        "rounded-lg border border-dashed p-3",
+        dragOver ? "border-[#e91825] bg-rose-50/50" : "border-zinc-200",
+      ].join(" ")}
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs font-medium text-zinc-500">Dosyalar</span>
+        {readOnly ? null : (
+          <>
+            <span className="hidden text-[10px] text-zinc-400 sm:inline">
+              {BOARD_FILE_TYPES_LABEL} · en fazla {BOARD_FILE_MAX_BYTES / (1024 * 1024)} MB
+            </span>
+            <button
+              type="button"
+              onClick={() => inputRef.current?.click()}
+              disabled={uploading}
+              className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-zinc-200 px-2 py-1 text-xs text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+            >
+              <Paperclip className="size-3.5" aria-hidden />
+              {uploading ? "Yükleniyor…" : "Dosya ekle"}
+            </button>
+            <input
+              ref={inputRef}
+              type="file"
+              accept={BOARD_FILE_ACCEPT}
+              multiple
+              hidden
+              onChange={(e) => {
+                onAdd(Array.from(e.target.files ?? []));
+                e.target.value = "";
+              }}
+            />
+          </>
+        )}
+      </div>
+      {files.length > 0 ? (
+        <ul className="mt-2 space-y-1">
+          {files.map((f, i) => (
+            <li
+              key={f.url ?? `${f.name}-${i}`}
+              className="flex items-center gap-2 rounded-md border border-zinc-200 bg-white px-2 py-1.5 text-xs"
+            >
+              <FileText className="size-4 shrink-0 text-zinc-400" aria-hidden />
+              {f.url ? (
+                <a
+                  href={f.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="min-w-0 flex-1 truncate font-medium text-zinc-800 hover:text-[#e91825] hover:underline"
+                >
+                  {f.name}
+                </a>
+              ) : (
+                <span className="min-w-0 flex-1 truncate font-medium text-zinc-800">{f.name}</span>
+              )}
+              <span className="shrink-0 tabular-nums text-zinc-400">
+                {f.url ? formatFileSize(f.size) : "Kaydedince yüklenir"}
+              </span>
+              {readOnly ? null : (
+                <button
+                  type="button"
+                  title="Dosyayı kaldır"
+                  aria-label={`${f.name} dosyasını kaldır`}
+                  onClick={() => onRemove(i)}
+                  className="shrink-0 rounded p-1 text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
+                >
+                  <Trash2 className="size-3.5" aria-hidden />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-1.5 text-[11px] text-zinc-400">
+          Sürükleyip bırakın veya “Dosya ekle”ye tıklayın.
+        </p>
+      )}
+    </div>
   );
 }
 

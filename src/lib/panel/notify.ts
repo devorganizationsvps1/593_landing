@@ -44,6 +44,8 @@ export const NOTIFY_ALERT_TEAM: Record<string, string | null> = {
   site_tag_verify: "analytics",
   budget_over: null,
   cpl_over: null,
+  publish_failed: "sosyal-medya",
+  publish_unapproved: "sosyal-medya",
 };
 
 export const ALERT_TITLE: Record<string, string> = {
@@ -66,6 +68,8 @@ export const ALERT_TITLE: Record<string, string> = {
   missing_mapping_gsc: "Search Console eşleşmesi eksik",
   setup_missing: "Kurulum eksik",
   site_tag_verify: "Site etiket testi başarısız",
+  publish_failed: "Sosyal medya paylaşımı başarısız",
+  publish_unapproved: "Onaylanmadığı için paylaşılmadı",
 };
 
 /** Ekip adı — mesaj başlığında "[Meta ekibi]" gibi görünür. */
@@ -181,7 +185,7 @@ export class WhatsAppError extends Error {
  * Şablon adı = WHATSAPP_TEMPLATE_PREFIX (vars. "panel_") + kısa ad.
  * Şablon Meta'da yoksa / parametre sayısı uymuyorsa genel şablona düşülür.
  */
-export type WaTemplateKey = "odeme" | "harcama" | "butce" | "maliyet" | "veri" | "olcum" | "alert" | "gorev";
+export type WaTemplateKey = "odeme" | "harcama" | "butce" | "maliyet" | "veri" | "olcum" | "alert" | "gorev" | "gorev_baglanti";
 
 /** Panelin ihtiyaç duyduğu şablonlar — yönetim sayfası Meta durumuyla eşleştirir. */
 export const WA_TEMPLATES: ReadonlyArray<{ key: WaTemplateKey; label: string }> = [
@@ -193,6 +197,7 @@ export const WA_TEMPLATES: ReadonlyArray<{ key: WaTemplateKey; label: string }> 
   { key: "olcum", label: "Ölçüm / kurulum sorunu" },
   { key: "alert", label: "Genel yedek ve test mesajı" },
   { key: "gorev", label: "Yeni görev ataması (durum panosu)" },
+  { key: "gorev_baglanti", label: "Göreve bağlantı eklendi (durum panosu)" },
 ];
 
 function templatePrefix(): string {

@@ -163,7 +163,7 @@ export async function buildBrandReport(input: BrandReportInput): Promise<BrandRe
   w.text("593 E-Marketing", 11, rgb(0.914, 0.094, 0.145));
   w.gap(8);
   w.text(`${model.brand} — Performans Raporu`, 20);
-  w.text(`${ymdTr(input.from)} – ${ymdTr(input.to)} · önceki dönemle karşılaştırma · ${model.typeLabel}`, 10, rgb(0.45, 0.45, 0.5));
+  w.text(`${ymdTr(input.from)} – ${ymdTr(input.to)} · ${model.typeLabel}`, 10, rgb(0.45, 0.45, 0.5));
   w.gap(4);
 
   if (input.comment.trim()) {
@@ -171,17 +171,8 @@ export async function buildBrandReport(input: BrandReportInput): Promise<BrandRe
     for (const para of input.comment.trim().split(/\n{2,}/)) w.text(para, 10.5, rgb(0.15, 0.15, 0.18));
   }
 
-  w.heading("Özet");
+  // Özet bölümü PDF'te yok (müşteri isteği); cpl yalnızca e-posta metninde kullanılır.
   const cpl = model.totalConv > 0 ? model.totalSpend / model.totalConv : null;
-  const prevCpl = model.prev.conv > 0 ? model.prev.spend / model.prev.conv : null;
-  w.kv("Toplam harcama", `${money(model.totalSpend, cur)}${pct(model.totalSpend, model.prev.spend)}`);
-  w.kv(`Toplam ${resultLabel.toLowerCase()}`, `${num(model.totalConv, 1)}${pct(model.totalConv, model.prev.conv)}`);
-  w.kv(lead ? "Lead maliyeti" : "Satış maliyeti", cpl != null ? `${money(cpl, cur)}${prevCpl != null ? pct(cpl, prevCpl) : ""}` : "—");
-  w.kv("Tıklama", `${num(model.totalClicks)}${pct(model.totalClicks, model.prev.clicks)}`);
-  w.kv("Gösterim", `${num(model.totalImpr)}${pct(model.totalImpr, model.prev.impr)}`);
-  if (model.totalRevenue != null) {
-    w.kv("Toplam gelir", `${money(model.totalRevenue, cur)}${model.prev.revenue != null ? pct(model.totalRevenue, model.prev.revenue) : ""}`);
-  }
 
   if (planInput && planInput.planned != null && planInput.planned > 0) {
     w.heading("Bütçe");

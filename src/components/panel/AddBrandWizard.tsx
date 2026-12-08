@@ -1,5 +1,6 @@
 "use client";
 
+import FilterListbox from "@/components/panel/ds/FilterListbox";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { TenantType } from "@prisma/client";
@@ -416,7 +417,7 @@ export default function AddBrandWizard({
       </div>
 
       {open ? (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-zinc-900/40 p-4 sm:items-center">
+        <div className="fixed inset-0 m-0 z-50 flex items-end justify-center bg-zinc-900/40 p-4 sm:items-center">
           <div
             role="dialog"
             aria-modal="true"
@@ -542,18 +543,18 @@ export default function AddBrandWizard({
                     </p>
                   )}
                   <Field label="Tip (rapor modeli)">
-                    <select
+                    <FilterListbox
+                      variant="field"
+                      label="Tip (rapor modeli)"
+                      emptyLabel={null}
                       className={inputClass}
                       value={form.type}
-                      onChange={(e) =>
-                        setField("type", e.target.value as TenantType)
-                      }
-                    >
-                      <option value="ecommerce">
-                        E-ticaret (satış / getiri)
-                      </option>
-                      <option value="lead">Lead / form (iletişim)</option>
-                    </select>
+                      onChange={(v) => setField("type", v as TenantType)}
+                      options={[
+                        { value: "ecommerce", label: "E-ticaret (satış / getiri)" },
+                        { value: "lead", label: "Lead / form (iletişim)" },
+                      ]}
+                    />
                   </Field>
                   <Field label="Website">
                     <input

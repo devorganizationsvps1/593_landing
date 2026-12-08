@@ -44,7 +44,7 @@ export default async function BoardPage() {
     }),
     prisma.tenant.findMany({
       where: { visible: true },
-      select: { id: true, name: true, slug: true },
+      select: { id: true, name: true, slug: true, coverUrl: true },
       orderBy: { name: "asc" },
     }),
   ]);

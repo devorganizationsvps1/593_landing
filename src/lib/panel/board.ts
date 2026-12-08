@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { parseBoardAttachments } from "@/lib/panel/board-files";
 
 const DEFAULT_COLUMNS: Array<{ name: string; color: string }> = [
   { name: "Yapılacak", color: "#71717a" },
@@ -140,6 +141,7 @@ type CardForSerialize = {
   dueAt: Date | string | null;
   labels: string[];
   images?: string[];
+  attachments?: unknown;
   sourceAlertId: string | null;
   createdBy: { id: string; name: string | null; email: string; avatarUrl?: string | null } | null;
   team: { id: string; name: string; slug: string; color: string } | null;
@@ -182,6 +184,7 @@ export function serializeBoardCard(card: CardForSerialize) {
           : card.dueAt.toISOString(),
     labels: card.labels ?? [],
     images: card.images ?? [],
+    attachments: parseBoardAttachments(card.attachments),
     sourceAlertId: card.sourceAlertId,
     assignees,
     assignee: assignees[0] ?? null,

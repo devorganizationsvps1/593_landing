@@ -20,7 +20,9 @@ export type AuditEntity =
   | "ad_change"
   | "ad_analysis"
   | "creative_asset"
-  | "meta_write";
+  | "meta_write"
+  | "server"
+  | "social_account";
 
 type AuditSession = {
   user: { id?: string | null; email?: string | null };

@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDialog } from "@/components/panel/ds/confirm";
 import {
   AlertTriangle,
   Clock,
@@ -18,6 +19,7 @@ const SECTION_LABELS: Array<{ key: string; label: string }> = [
   { key: "meetings", label: "toplantı" },
   { key: "contentPosts", label: "içerik" },
   { key: "suggestions", label: "öneri" },
+  { key: "staffNotes", label: "genel not" },
 ];
 
 function formatSize(bytes: number): string {
@@ -77,7 +79,7 @@ export default function BackupManager({
   }
 
   async function restore(b: SerializedBackup) {
-    const ok = confirm(
+    const ok = await confirmDialog(
       `${formatDate(b.createdAt)} tarihli yedekteki pano kartları geri yüklensin mi?\n\n` +
         "Yalnızca silinmiş kolon ve kartlar geri gelir; mevcut kartlar değişmez.",
     );
@@ -109,7 +111,7 @@ export default function BackupManager({
   }
 
   async function remove(b: SerializedBackup) {
-    if (!confirm(`${formatDate(b.createdAt)} tarihli yedek silinsin mi?`)) return;
+    if (!await confirmDialog(`${formatDate(b.createdAt)} tarihli yedek silinsin mi?`)) return;
     setError(null);
     setNotice(null);
     setBusy(`delete:${b.id}`);

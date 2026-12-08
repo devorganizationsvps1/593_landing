@@ -3,6 +3,20 @@ import type { Instrumentation } from "next";
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   if (process.env.NODE_ENV !== "production") return;
+  if (process.env.SERVER_MONITOR_DISABLED !== "true") {
+    const { startServerMonitorScheduler } = await import(
+      "@/lib/servers/monitor-scheduler"
+    );
+    startServerMonitorScheduler();
+  }
+
+  if (process.env.SOCIAL_PUBLISH_DISABLED !== "true") {
+    const { startSocialPublishScheduler } = await import(
+      "@/lib/social/scheduler"
+    );
+    startSocialPublishScheduler();
+  }
+
   if (process.env.DAILY_SYNC_DISABLED === "true") return;
 
   const { startDailySyncScheduler } = await import(

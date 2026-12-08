@@ -1,5 +1,7 @@
 "use client";
 
+import FilterListbox from "@/components/panel/ds/FilterListbox";
+import { BrandLogo } from "@/components/panel/ds/ListboxVisuals";
 import Link from "next/link";
 import { Suspense, useMemo, useState } from "react";
 import { ExternalLink, Megaphone, Search, Wallet } from "lucide-react";
@@ -239,14 +241,19 @@ export default function ActiveCampaignsBoard({
             className={`${fieldClass} w-64 pl-9`}
           />
         </label>
-        <select className={fieldClass} value={brandId} onChange={(e) => setBrandId(e.target.value)}>
-          <option value="">Tüm markalar</option>
-          {brands.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name} ({b.campaigns.length})
-            </option>
-          ))}
-        </select>
+        <FilterListbox
+          variant="field"
+          label="Marka filtresi"
+          emptyLabel="Tüm markalar"
+          className={fieldClass}
+          value={brandId}
+          onChange={setBrandId}
+          options={brands.map((b) => ({
+            value: b.id,
+            label: `${b.name} (${b.campaigns.length})`,
+            leading: <BrandLogo name={b.name} slug={b.slug} coverUrl={b.coverUrl} />,
+          }))}
+        />
         <div className="flex flex-wrap gap-1.5">
           {([
             ["", "Tümü"],
@@ -258,15 +265,18 @@ export default function ActiveCampaignsBoard({
             </button>
           ))}
         </div>
-        <select
+        <FilterListbox
+          variant="field"
+          label="Sıralama"
+          emptyLabel={null}
           className={`${fieldClass} ml-auto`}
           value={sort}
-          onChange={(e) => setSort(e.target.value as SortKey)}
-          aria-label="Sıralama"
-        >
-          <option value="spend">Harcamaya göre</option>
-          <option value="name">Ada göre</option>
-        </select>
+          onChange={(v) => setSort(v as SortKey)}
+          options={[
+            { value: "spend", label: "Harcamaya göre" },
+            { value: "name", label: "Ada göre" },
+          ]}
+        />
       </div>
 
       {visible.length === 0 ? (

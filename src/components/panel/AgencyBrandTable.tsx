@@ -1,5 +1,7 @@
 "use client";
 
+import FilterListbox from "@/components/panel/ds/FilterListbox";
+import { PersonAvatar } from "@/components/panel/ds/ListboxVisuals";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Fragment, useMemo, useState } from "react";
@@ -233,7 +235,7 @@ export default function AgencyBrandTable({
   currentHour: number;
   hourlySync: { running: boolean; lastSuccessAt: string | null };
   results: AgencyResults;
-  staff: Array<{ id: string; label: string }>;
+  staff: Array<{ id: string; label: string; avatarUrl?: string | null }>;
   /** Marka Performans sekmesi — şimdilik yalnızca Muhammet allowlist. */
   canViewPerformance?: boolean;
 }) {
@@ -441,23 +443,25 @@ export default function AgencyBrandTable({
             className={`${fieldClass} w-full pl-10`}
           />
         </label>
-        <select
+        <FilterListbox
+          variant="field"
+          label="Sorumlu filtresi"
+          emptyLabel="Sorumlu: herkes"
           value={owner}
-          onChange={(e) => {
-            setOwner(e.target.value);
-            syncUrl({ owner: e.target.value });
+          onChange={(v) => {
+            setOwner(v);
+            syncUrl({ owner: v });
           }}
-          aria-label="Sorumlu filtresi"
           className={fieldClass}
-        >
-          <option value="">Sorumlu: herkes</option>
-          <option value="none">Atanmamış</option>
-          {staff.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.label}
-            </option>
-          ))}
-        </select>
+          options={[
+            { value: "none", label: "Atanmamış" },
+            ...staff.map((s) => ({
+              value: s.id,
+              label: s.label,
+              leading: <PersonAvatar id={s.id} name={s.label} avatarUrl={s.avatarUrl} />,
+            })),
+          ]}
+        />
         <button
           type="button"
           aria-pressed={staleOnly}

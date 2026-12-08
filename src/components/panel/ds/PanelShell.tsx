@@ -24,10 +24,12 @@ import {
   Lightbulb,
   Megaphone,
   PenLine,
+  NotebookPen,
   Receipt,
   Settings,
   Users,
   X,
+  Server,
   type LucideIcon,
 } from "lucide-react";
 import { signOut } from "next-auth/react";
@@ -40,6 +42,7 @@ import {
 import { PeriodNavIndicator } from "../period-nav/PeriodNavUi";
 import HeaderQuote from "./HeaderQuote";
 import HeaderClock from "./HeaderClock";
+import HeaderTaskSummary from "./HeaderTaskSummary";
 import dynamic from "next/dynamic";
 
 /** Landing'deki 3B logo — yalnızca istemcide (three.js). */
@@ -55,7 +58,6 @@ const PERIOD_KEYS = ["period", "start", "end", "compare"] as const;
 const NAV_ICONS: Record<string, LucideIcon> = {
   "/": LayoutDashboard,
   "/budget": Receipt,
-  "/faturalar": Receipt,
   "/brands": Building2,
   "/board": ClipboardList,
   "/kampanyalar": Megaphone,
@@ -70,6 +72,8 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   "/audit": History,
   "/settings": Settings,
   "/oneriler": Lightbulb,
+  "/notlar": NotebookPen,
+  "/sunucular": Server,
 };
 
 function iconFor(href: string): LucideIcon {
@@ -200,6 +204,7 @@ export default function PanelShell({
           </button>
           <h1 className="sr-only">{pageTitle}</h1>
           <HeaderQuote className="mr-auto flex-1" />
+          {variant === "staff" ? <HeaderTaskSummary /> : null}
           <HeaderClock />
           {topBarExtra ? (
             <div className="hidden items-center gap-2 md:flex">{topBarExtra}</div>
@@ -321,8 +326,7 @@ function SidebarNav({ items }: { items: PanelNavLink[] }) {
           item.href === "/meta" ||
           item.href === "/google" ||
           item.href === "/ga4" ||
-          item.href === "/budget" ||
-          item.href === "/faturalar";
+          item.href === "/budget";
 
         const href = keepPeriod ? `${item.href}${periodQs}` : item.href;
         const brand = isBrandNavHref(item.href);

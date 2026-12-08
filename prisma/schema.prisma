@@ -152,7 +152,10 @@ enum BrandNoteKind {
 enum ContentPostStatus {
   draft
   design
+  /// Onay bekliyor.
   review
+  /// Onaylandı — otomatik paylaşım yalnızca bu durumda çalışır.
+  approved
   published
 }
 
@@ -268,6 +271,7 @@ model Tenant {
   adChangePackages     AdChangePackage[]
   metaOrphanCreatives  MetaOrphanCreative[]
   panelNotices         PanelNotice[]
+  socialAccounts    SocialAccount[]
 
   @@index([ownerId])
 }
@@ -383,44 +387,45 @@ model TenantMapping {
 }
 
 model User {
-  id            String   @id @default(cuid())
-  email         String   @unique
-  passwordHash  String
+  id             String   @id @default(cuid())
+  email          String   @unique
+  passwordHash   String
   /// Staff-only recoverable copy for agency settings (auth still uses passwordHash).
-  passwordPlain String?
-  name          String?
+  passwordPlain  String?
+  name           String?
   /// WhatsApp bildirimi için E.164 (ör. +905321234567).
-  phone         String?
+  phone          String?
   /// Profil fotoğrafı (/uploads/avatars/{id}.webp?v=…).
-  avatarUrl     String?
-  role          Role
+  avatarUrl      String?
+  role           Role
   /// Rol ve ekipten bağımsız: portalda yalnızca takvimi ve durum panosunu salt okunur görür (scripts/set-view-only.ts).
-  viewOnly      Boolean  @default(false)
+  viewOnly       Boolean  @default(false)
   /// ISO hafta günleri (1=Pazartesi … 7=Pazar). Kişinin düzenli ofis günleri; herkesinki ayrı.
-  officeWeekdays Int[]   @default([])
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  officeWeekdays Int[]    @default([])
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
-  memberships        Membership[]
-  assignedAlerts     Alert[]             @relation("AlertAssignee")
-  teamMemberships    TeamMember[]
-  cardAssignments    BoardCardAssignee[]
-  createdCards       BoardCard[]         @relation("CardCreator")
-  cardActivities     BoardCardActivity[]
-  ownedTenants       Tenant[]            @relation("TenantOwner")
-  auditLogs          AuditLog[]
-  brandNotes         BrandNote[]         @relation("NoteAuthor")
-  contentAssigned    ContentPost[]       @relation("ContentAssignee")
-  contentDesigned    ContentPost[]       @relation("ContentDesigner")
-  contentCreated     ContentPost[]       @relation("ContentCreator")
-  reportsCreated     BrandReport[]
-  meetingsCreated    Meeting[]           @relation("MeetingCreator")
-  meetingAttendances MeetingAttendee[]
+  memberships           Membership[]
+  assignedAlerts        Alert[]                     @relation("AlertAssignee")
+  teamMemberships       TeamMember[]
+  cardAssignments       BoardCardAssignee[]
+  createdCards          BoardCard[]                 @relation("CardCreator")
+  cardActivities        BoardCardActivity[]
+  ownedTenants          Tenant[]                    @relation("TenantOwner")
+  auditLogs             AuditLog[]
+  brandNotes            BrandNote[]                 @relation("NoteAuthor")
+  contentAssigned       ContentPost[]               @relation("ContentAssignee")
+  contentDesigned       ContentPost[]               @relation("ContentDesigner")
+  contentCreated        ContentPost[]               @relation("ContentCreator")
+  reportsCreated        BrandReport[]
+  meetingsCreated       Meeting[]                   @relation("MeetingCreator")
+  meetingAttendances    MeetingAttendee[]
   actionItemAssignments MeetingActionItemAssignee[]
-  suggestions        Suggestion[]
-  backups            Backup[]            @relation("BackupCreator")
-  officeShifts         OfficeShift[]
-  officeShiftsUpdated  OfficeShift[]     @relation("OfficeShiftEditor")
+  suggestions           Suggestion[]
+  staffNotes            StaffNote[]                 @relation("StaffNoteAuthor")
+  backups               Backup[]                    @relation("BackupCreator")
+  officeShifts          OfficeShift[]
+  officeShiftsUpdated   OfficeShift[]               @relation("OfficeShiftEditor")
   adChangePackagesCreated  AdChangePackage[]        @relation("AdChangePackageCreator")
   adChangeVersionsCreated  AdChangePackageVersion[] @relation("AdChangeVersionCreator")
   adChangeApprovals        AdChangeApproval[]
@@ -498,6 +503,8 @@ model BoardCard {
   labels        String[]          @default([])
   /// Referans görselleri (/uploads/board/…). İlki kart kapağı olarak gösterilir.
   images        String[]          @default([])
+  /// Dosya ekleri (PDF, Office…): [{ url, name, size, mime }] — /uploads/board-files/…
+  attachments   Json              @default("[]")
   sourceAlertId String?
   createdById   String?
   createdAt     DateTime          @default(now())
@@ -909,7 +916,7 @@ model Alert {
   resolved         Boolean        @default(false)
   history          Json           @default("[]")
   /// Şablon parametreleri (platform, tutar, gün sayısı…) — bildirim metni buradan kurulur.
-  details          Json          @default("{}")
+  details          Json           @default("{}")
   /// Son bildirim (WhatsApp / e-posta) — aynı seviyede tekrar gönderilmez.
   notifiedAt       DateTime?
   notifiedSeverity AlertSeverity?
@@ -1153,8 +1160,11 @@ model ContentPost {
   id          String            @id @default(cuid())
   tenantId    String
   title       String            @default("")
+  /// Birincil platform (= platforms[0]); eski kayıtlar ve kart ikonu için.
   /// instagram | facebook | tiktok | linkedin | x | youtube
   platform    String            @default("instagram")
+  /// Planlanan tüm platformlar. Otomatik paylaşım hedefleri bunlardan seçilir.
+  platforms   String[]          @default([])
   scheduledAt DateTime
   status      ContentPostStatus @default(draft)
   brief       String            @default("")
@@ -1169,14 +1179,129 @@ model ContentPost {
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt
 
-  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  assignee  User?      @relation("ContentAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
-  designer  User?      @relation("ContentDesigner", fields: [designerId], references: [id], onDelete: SetNull)
-  createdBy User?      @relation("ContentCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  boardCard BoardCard? @relation(fields: [boardCardId], references: [id], onDelete: SetNull)
+  tenant      Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  assignee    User?               @relation("ContentAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  designer    User?               @relation("ContentDesigner", fields: [designerId], references: [id], onDelete: SetNull)
+  createdBy   User?               @relation("ContentCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  boardCard   BoardCard?          @relation(fields: [boardCardId], references: [id], onDelete: SetNull)
+  /// true → `scheduledAt` geldiğinde hedef platformlara otomatik paylaşılır.
+  autoPublish Boolean             @default(false)
+  /// Paylaşımlar'da "Taslağa al": dolu → paylaşım arşivde bekler, zamanlayıcı
+  /// dokunmaz. Geri alınınca (null) kaldığı yerden sıraya döner.
+  socialDraftAt DateTime?
+  media       ContentMedia[]
+  targets     ContentPostTarget[]
 
   @@index([tenantId, scheduledAt])
   @@index([scheduledAt])
+}
+
+/// Otomatik paylaşım yapılabilen platformlar.
+enum SocialPlatform {
+  facebook
+  instagram
+  tiktok
+  youtube
+}
+
+enum PublishStatus {
+  pending
+  publishing
+  published
+  failed
+}
+
+/// Markanın bağlı sosyal hesabı (platform başına bir tane). Meta sayfaları ajans
+/// system user token'ıyla yönetilir (token saklanmaz); TikTok / YouTube OAuth
+/// token'ları AES-256-GCM ile şifreli tutulur (src/lib/social/crypto.ts).
+model SocialAccount {
+  id               String         @id @default(cuid())
+  tenantId         String
+  platform         SocialPlatform
+  /// FB sayfa id · IG kullanıcı id · TikTok open_id · YouTube kanal id
+  externalId       String
+  name             String
+  username         String?
+  pictureUrl       String?
+  /// meta_system_user | oauth
+  authSource       String         @default("oauth")
+  accessTokenEnc   String?
+  refreshTokenEnc  String?
+  tokenExpiresAt   DateTime?
+  scopes           String[]       @default([])
+  /// Instagram: bağlı Facebook sayfasının id'si (sayfa token'ı bununla alınır).
+  parentExternalId String?
+  /// active | error
+  status           String         @default("active")
+  lastError        String?
+  connectedById    String?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  tenant  Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  targets ContentPostTarget[]
+
+  @@unique([tenantId, platform])
+  @@index([platform, externalId])
+}
+
+/// Paylaşılacak görsel / video — depoda `social/<postId>/<dosya>`.
+model ContentMedia {
+  id           String   @id @default(cuid())
+  postId       String
+  /// image | video
+  kind         String
+  storageKey   String   @unique
+  mimeType     String
+  sizeBytes    Int
+  width        Int?
+  height       Int?
+  durationSec  Float?
+  position     Int      @default(0)
+  originalName String   @default("")
+  createdAt    DateTime @default(now())
+
+  post ContentPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([postId, position])
+}
+
+/// Bir içeriğin tek platformdaki paylaşımı (format, durum, canlı link).
+model ContentPostTarget {
+  id              String         @id @default(cuid())
+  postId          String
+  platform        SocialPlatform
+  socialAccountId String?
+  /// post | reel | story | video | short | photo (src/lib/social/formats.ts)
+  format          String
+  /// Boşsa içeriğin ana metni kullanılır.
+  captionOverride String?
+  /// YouTube video başlığı.
+  title           String?
+  /// TikTok / YouTube görünürlüğü (public | private | unlisted …).
+  privacy         String?
+  /// YouTube özel kapak görseli (depolama anahtarı, JPEG). Yalnızca "video" formatında.
+  thumbnailKey    String?
+  /// Platforma özel ayarlar (TikTok: yorum / düet / stitch izinleri, ticari içerik açıklaması).
+  options         Json?
+  status          PublishStatus  @default(pending)
+  attempts        Int            @default(0)
+  nextAttemptAt   DateTime?
+  lockedAt        DateTime?
+  /// Yarım kalan yükleme (IG container id vb.) — yeniden denemede kaldığı yerden.
+  progressRef     String?
+  externalId      String?
+  permalink       String?
+  lastError       String?
+  publishedAt     DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  post    ContentPost    @relation(fields: [postId], references: [id], onDelete: Cascade)
+  account SocialAccount? @relation(fields: [socialAccountId], references: [id], onDelete: SetNull)
+
+  @@unique([postId, platform])
+  @@index([status, nextAttemptAt])
 }
 
 /// Otomatik kurulum kontrolü (UTM, GA4 key event, Pixel/CAPI, Ads dönüşüm).
@@ -1428,6 +1553,26 @@ model Suggestion {
   @@index([status, createdAt])
 }
 
+/// Genel ajans notları (Notlar sayfası) — markadan bağımsız referans/not
+/// defteri. `private` → yalnızca yazarı görür; aksi halde tüm staff.
+model StaffNote {
+  id        String   @id @default(cuid())
+  title     String   @default("")
+  body      String   @default("")
+  /// Referans görselleri (/uploads/board/…) — Durum kartlarıyla aynı depo.
+  images    String[] @default([])
+  pinned    Boolean  @default(false)
+  private   Boolean  @default(false)
+  authorId  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  author User? @relation("StaffNoteAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([updatedAt])
+  @@index([authorId])
+}
+
 /// Panel içi verilerin (durum panosu, notlar, toplantılar, içerik takvimi,
 /// öneriler) JSON anlık görüntüsü. Dosya S3’te `backups/<id>.json`.
 model Backup {
@@ -1445,4 +1590,88 @@ model Backup {
   createdBy User? @relation("BackupCreator", fields: [createdById], references: [id], onDelete: SetNull)
 
   @@index([createdAt])
+}
+
+/// Sunucu yönetimi — Dokploy'un bilmediği, elle girilen bilgiler.
+/// key = "<kurulum>:<host | Dokploy serverId>" (bkz. lib/servers/config.ts).
+model ManagedServer {
+  key         String    @id
+  /// VPS'in sağlayıcıdan alındığı tarih (Dokploy yalnızca eklenme tarihini bilir).
+  purchasedAt DateTime? @db.Date
+  provider    String?
+  monthlyCost Decimal?  @db.Decimal(10, 2)
+  currency    String    @default("USD")
+  /// Ödemenin yenilendiği ay günü (1–31).
+  renewalDay  Int?
+  note        String?
+  updatedAt   DateTime  @updatedAt
+}
+
+/// Sunucu ölçümü — zamanlayıcı ~5 dakikada bir yazar, 30 gün tutulur.
+model ServerSample {
+  id          String   @id @default(cuid())
+  serverKey   String
+  at          DateTime @default(now())
+  /// Ölçüm alınabildi mi (false = sunucuya / metrik ajanına ulaşılamadı).
+  up          Boolean
+  cpuPct      Float?
+  memPct      Float?
+  memTotalGb  Float?
+  diskPct     Float?
+  diskTotalGb Float?
+  /// Açılıştan beri toplam MiB (sayaç) — hız, ardışık iki ölçümün farkıdır.
+  netInMb     Float?
+  netOutMb    Float?
+  uptimeSec   Int?
+
+  @@index([serverKey, at])
+}
+
+/// Proje domainine dışarıdan HTTP + SSL kontrolü. 14 gün tutulur.
+model ServerSiteCheck {
+  id           String    @id @default(cuid())
+  serverKey    String
+  host         String
+  at           DateTime  @default(now())
+  ok           Boolean
+  status       Int?
+  ms           Int?
+  sslExpiresAt DateTime?
+  error        String?
+
+  @@index([serverKey, host, at])
+}
+
+/// Olay akışı + uyarı tekilleştirme. Açık olay (resolvedAt = null) aynı
+/// serverKey + kind + subject için tektir; koşul düzelince kapatılır.
+model ServerEvent {
+  id         String    @id @default(cuid())
+  serverKey  String
+  /// server_down | disk_high | site_down | ssl_expiring | deploy_failed | cleanup | renewal
+  kind       String
+  /// Olayın konusu (domain, deployment id…); sunucu geneli için "".
+  subject    String    @default("")
+  /// info | warn | critical
+  severity   String    @default("info")
+  title      String
+  detail     String?
+  at         DateTime  @default(now())
+  resolvedAt DateTime?
+
+  @@index([serverKey, at])
+  @@index([serverKey, kind, subject, resolvedAt])
+}
+
+/// Hosting takibi — firma (Dokploy projesi) başına yıllık dönem.
+/// key = "<kurulum>:<projectId>". Dönem = paidUntil'den geriye 1 yıl.
+model HostingAccount {
+  key       String   @id
+  /// Dönemin bittiği gün; "Ödeme alındı" 1 yıl ileri alır.
+  paidUntil DateTime @db.Date
+  yearlyFee Decimal? @db.Decimal(10, 2)
+  currency  String   @default("TRY")
+  note      String?
+  /// Takip edilmeyen projeler (ajansın kendi siteleri vb.).
+  hidden    Boolean  @default(false)
+  updatedAt DateTime @updatedAt
 }

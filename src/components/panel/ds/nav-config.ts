@@ -1,10 +1,13 @@
 /** Shared nav paths — no React components (safe for RSC → client props). */
+import { can, type Permission } from "@/lib/panel/permissions";
 
 export type PanelNavLink = {
   href: string;
   label: string;
   /** Platform sayfası — markada bu entegrasyon kapalıysa menüde gizlenir. */
   integration?: string;
+  /** Yalnızca bu yetkiye sahip rollerde menüde görünür. */
+  permission?: Permission;
 };
 
 export const TENANT_NAV_LINKS: PanelNavLink[] = [
@@ -14,7 +17,6 @@ export const TENANT_NAV_LINKS: PanelNavLink[] = [
   { href: "/ga4", label: "GA4", integration: "ga4" },
   { href: "/gtm", label: "GTM", integration: "gtm" },
   { href: "/budget", label: "Bütçe" },
-  { href: "/faturalar", label: "Faturalar" },
   { href: "/search-console", label: "GSC", integration: "gsc" },
 ];
 
@@ -26,7 +28,9 @@ export const STAFF_NAV_LINKS: PanelNavLink[] = [
   { href: "/meta-sahipsiz", label: "Sahipsiz kreatif" },
   { href: "/google-analiz", label: "Google analiz" },
   { href: "/toplantilar", label: "Toplantılar" },
+  { href: "/notlar", label: "Notlar" },
   { href: "/takvim", label: "Takvim" },
+  { href: "/paylasimlar", label: "Paylaşımlar" },
   { href: "/ekip", label: "Ekip" },
   // /performans ve /brands/.../meta-analiz — prod şemasında Creative*/AdAnalysis*
   // yok; dağıtıma alınana kadar menüde tutma.
@@ -34,15 +38,32 @@ export const STAFF_NAV_LINKS: PanelNavLink[] = [
   { href: "/audit", label: "İşlem kaydı" },
   { href: "/oneriler", label: "Öneriler" },
   { href: "/yedekler", label: "Yedekler" },
+  { href: "/sunucular", label: "Sunucu Yönetimi", permission: "servers.manage" },
   { href: "/settings", label: "Ayarlar" },
   { href: "/vardiya", label: "Shift" },
 ];
 
-/** Markada kapatılan platformların sayfalarını menüden çıkarır. */
-export function tenantNavLinks(disabled: readonly string[]): PanelNavLink[] {
-  return TENANT_NAV_LINKS.filter(
+/** Role göre staff menüsü — yetki isteyen bağlantılar yetkisiz rolde hiç çıkmaz. */
+export function staffNavLinks(role: string | null | undefined): PanelNavLink[] {
+  return STAFF_NAV_LINKS.filter((l) => !l.permission || can(role, l.permission)).map(
+    ({ href, label }) => ({ href, label }),
+  );
+}
+
+const TENANT_CALENDAR_LINK: PanelNavLink = { href: "/takvim", label: "Paylaşım takvimi" };
+
+/**
+ * Markada kapatılan platformların sayfalarını menüden çıkarır; paylaşım
+ * takvimi olan markalarda "Paylaşım takvimi" bağlantısını ekler.
+ */
+export function tenantNavLinks(
+  disabled: readonly string[],
+  opts: { calendar?: boolean } = {},
+): PanelNavLink[] {
+  const links = TENANT_NAV_LINKS.filter(
     (l) => !l.integration || !disabled.includes(l.integration),
   );
+  return opts.calendar ? [...links, TENANT_CALENDAR_LINK] : links;
 }
 
 /** `/panel` rewrite önekini atar — tarayıcı yolu karşılaştırması için. */
@@ -63,7 +84,9 @@ export function staffPageTitle(rawPath: string): string {
   if (matches(path, "/meta-sahipsiz")) return "Sahipsiz kreatif";
   if (matches(path, "/google-analiz")) return "Google analiz";
   if (matches(path, "/toplantilar")) return "Toplantılar";
+  if (matches(path, "/notlar")) return "Notlar";
   if (matches(path, "/takvim")) return "İçerik takvimi";
+  if (matches(path, "/paylasimlar")) return "Paylaşımlar";
   if (matches(path, "/ekip")) return "Ekip";
   if (matches(path, "/vardiya")) return "Shift";
   if (matches(path, "/performans")) return "Performans";
@@ -72,6 +95,7 @@ export function staffPageTitle(rawPath: string): string {
   if (matches(path, "/oneriler")) return "Öneri kutusu";
   if (matches(path, "/audit")) return "İşlem kaydı";
   if (matches(path, "/yedekler")) return "Yedekler";
+  if (matches(path, "/sunucular")) return "Sunucu Yönetimi";
   if (matches(path, "/brands/sync")) return "Veri çekimi";
   if (path.startsWith("/brands/")) return "Marka detayı";
   return "Markalar";
@@ -83,8 +107,8 @@ const TENANT_PAGE_TITLES: Record<string, string> = {
   "/ga4": "GA4",
   "/gtm": "GTM",
   "/budget": "Bütçe",
-  "/faturalar": "Faturalar",
   "/search-console": "Search Console",
+  "/takvim": "Paylaşım takvimi",
 };
 
 export function tenantPageTitle(rawPath: string, brandName: string): string {

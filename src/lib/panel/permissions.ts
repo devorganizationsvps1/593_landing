@@ -37,10 +37,6 @@ export type Permission =
   | "backups.manage"
   /** WhatsApp anahtarı, şablon durumu, gönderim kaydı ve elle bildirim. */
   | "notifications.manage"
-  /** Tüm personelin aylık prim puanı. */
-  | "performance.view"
-  /** Kendi aylık prim puanı. */
-  | "performance.self"
   /** Meta/Google reklam analiz ekranı ve Claude çalıştırma. */
   | "ads.analyze"
   /** Meta değişiklik paketi taslağı oluşturma / düzenleme. */
@@ -48,7 +44,9 @@ export type Permission =
   /** Meta paketini Onayla ve Uygula. */
   | "ads.publish.approve"
   /** Kreatif sürüm onayı. */
-  | "ads.creative.approve";
+  | "ads.creative.approve"
+  /** Sunucu yönetimi: VPS/proje izleme, Docker temizliği. */
+  | "servers.manage";
 
 const ROLE_PERMISSIONS: Record<PanelRole, readonly Permission[]> = {
   admin: [
@@ -67,12 +65,11 @@ const ROLE_PERMISSIONS: Record<PanelRole, readonly Permission[]> = {
     "suggestions.view",
     "backups.manage",
     "notifications.manage",
-    "performance.view",
-    "performance.self",
     "ads.analyze",
     "ads.publish.edit",
     "ads.publish.approve",
     "ads.creative.approve",
+    "servers.manage",
   ],
   team: [
     "staff.access",
@@ -80,7 +77,6 @@ const ROLE_PERMISSIONS: Record<PanelRole, readonly Permission[]> = {
     "brands.viewPanelPassword",
     "board.deleteCards",
     "meetings.manage",
-    "performance.self",
     "ads.analyze",
     "ads.publish.edit",
     "ads.creative.approve",
@@ -110,12 +106,11 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   "suggestions.view": "Öneri kutusuna gelenleri görme",
   "backups.manage": "Yedek alma ve geri yükleme",
   "notifications.manage": "Bildirim yönetimi (WhatsApp, şablonlar, kayıtlar)",
-  "performance.view": "Tüm personelin performans puanı",
-  "performance.self": "Kendi performans puanı",
   "ads.analyze": "Meta reklam analizi (Claude)",
   "ads.publish.edit": "Meta yayın paketi düzenleme",
   "ads.publish.approve": "Meta paketini onayla ve uygula",
   "ads.creative.approve": "Kreatif sürüm onayı",
+  "servers.manage": "Sunucu yönetimi (izleme, Docker temizliği)",
 };
 
 export function isPanelRole(role: unknown): role is PanelRole {

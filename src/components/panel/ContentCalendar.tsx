@@ -1,8 +1,22 @@
 "use client";
 
+import FilterListbox from "@/components/panel/ds/FilterListbox";
+import { BrandLogo, PersonAvatar } from "@/components/panel/ds/ListboxVisuals";
+import DatePicker from "@/components/panel/ds/DatePicker";
+import { SPECIAL_DAY_DOT, SPECIAL_DAY_TEXT } from "@/lib/date/special-days";
 import {
+  SPECIAL_GROUPS,
+  specialLabel,
+  useSpecialDaysFilter,
+  type SpecialsOf,
+} from "@/components/panel/ds/useSpecialDaysFilter";
+
+import { confirmDialog } from "@/components/panel/ds/confirm";
+import {
+  createContext,
   memo,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -15,18 +29,27 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
+  Clock,
+  Loader2,
   PanelLeft,
   Plus,
   Search,
+  Send,
   Trash2,
   X,
 } from "lucide-react";
 import type { ContentPostStatus } from "@prisma/client";
 import { btnPrimary, btnSecondary, fieldClass } from "@/components/panel/ds/buttons";
+import { SocialIcon, isSocialIconKey } from "@/components/panel/ds/social-icons";
+import PublishPanel from "@/components/panel/PublishPanel";
+import { isSocialPlatform, PUBLISHER_READY } from "@/lib/social/formats";
+import type { PublishState } from "@/lib/social/state";
 import { RichText } from "@/components/panel/RichText";
 import { brandInitials, resolveBrandCover } from "@/lib/panel/brand-logos";
 import {
@@ -60,21 +83,16 @@ const BRAND_PALETTE = [
   "#00acc1", "#8d6e63", "#f09300", "#1e88e5", "#43a047", "#d81b60",
 ];
 
-const PLATFORM_DOT: Record<ContentPlatform, string> = {
-  instagram: "#E1306C",
-  facebook: "#0866FF",
-  tiktok: "#111111",
-  linkedin: "#0A66C2",
-  x: "#111111",
-  youtube: "#FF0000",
-};
-
 const STATUS_GLYPH: Record<ContentPostStatus, string> = {
   draft: "○",
   design: "◐",
   review: "◑",
+  approved: "◕",
   published: "●",
 };
+
+/** Marka paneli (tek marka, salt okunur) — çip ve rozet metinleri buna göre sadeleşir. */
+const ClientViewContext = createContext(false);
 
 type View = "month" | "week" | "day";
 const VIEW_LABEL: Record<View, string> = { month: "Ay", week: "Hafta", day: "Gün" };
@@ -89,15 +107,18 @@ type TenantOpt = {
   slug: string;
   visible?: boolean;
   coverUrl?: string | null;
+  /** Hiç içerik planlanmış mı — yoksa kenar çubuğunda gizlenir. */
+  hasContent?: boolean;
 };
 type BrandMedia = ReturnType<typeof resolveBrandCover>;
-type StaffOpt = { id: string; label: string; teams: string[] };
+type StaffOpt = { id: string; label: string; teams: string[]; avatarUrl?: string | null };
 
 type Draft = {
   id: string | null;
   tenantId: string;
   title: string;
-  platform: ContentPlatform;
+  /** Planlanan platformlar; ilki birincil. Otomatik paylaşım hedefleri bunlardan. */
+  platforms: ContentPlatform[];
   scheduledAt: string; // datetime-local
   status: ContentPostStatus;
   brief: string;
@@ -166,7 +187,7 @@ function emptyDraft(tenantId: string, date: Date): Draft {
     id: null,
     tenantId,
     title: "",
-    platform: "instagram",
+    platforms: ["instagram"],
     scheduledAt: toLocalInput(date.toISOString()),
     status: "draft",
     brief: "",
@@ -182,9 +203,12 @@ function draftFromPost(p: SerializedPost): Draft {
     id: p.id,
     tenantId: p.tenantId,
     title: p.title,
-    platform: (CONTENT_PLATFORMS as readonly string[]).includes(p.platform)
-      ? (p.platform as ContentPlatform)
-      : "instagram",
+    platforms: (() => {
+      const valid = p.platforms.filter((x): x is ContentPlatform =>
+        (CONTENT_PLATFORMS as readonly string[]).includes(x),
+      );
+      return valid.length ? valid : ["instagram"];
+    })(),
     scheduledAt: toLocalInput(p.scheduledAt),
     status: p.status,
     brief: p.brief,
@@ -202,7 +226,7 @@ function draftPayload(d: Draft) {
   return {
     tenantId: d.tenantId,
     title: d.title,
-    platform: d.platform,
+    platforms: d.platforms,
     scheduledAt: at.toISOString(),
     status: d.status,
     brief: d.brief,
@@ -212,6 +236,26 @@ function draftPayload(d: Draft) {
     designerId: d.designerId || null,
   };
 }
+
+/** Kayıtlı içeriği geri yazmak için gövde (geri al). */
+function postPayload(p: SerializedPost) {
+  return {
+    tenantId: p.tenantId,
+    title: p.title,
+    platforms: p.platforms,
+    scheduledAt: p.scheduledAt,
+    status: p.status,
+    brief: p.brief,
+    caption: p.caption,
+    mediaUrls: p.mediaUrls,
+    assigneeId: p.assigneeId,
+    designerId: p.designerId,
+  };
+}
+
+type UndoEntry = { label: string; run: () => Promise<boolean> };
+const UNDO_LIMIT = 30;
+const UNDO_TOAST_MS = 7000;
 
 const INVALID_DATE_ERROR = "Geçerli bir paylaşım tarihi girin";
 const NETWORK_ERROR = "Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.";
@@ -304,16 +348,26 @@ export default function ContentCalendar({
   tenants,
   staff,
   initialTenantId,
+  initialPostId = null,
   canEdit,
+  clientView = false,
 }: {
   month: string;
   initialPosts: SerializedPost[];
   tenants: TenantOpt[];
   staff: StaffOpt[];
   initialTenantId: string | null;
+  /** /paylasimlar bağlantısı: bu içeriğin detayı açık başlar. */
+  initialPostId?: string | null;
   canEdit: boolean;
+  /**
+   * Marka paneli: yalnızca `tenants[0]` markası, salt okunur. Veri marka
+   * API'sinden gelir; ajans içi alanlar (brief, sorumlu, tasarımcı) gösterilmez.
+   */
+  clientView?: boolean;
 }) {
   const router = useRouter();
+  const statusLabel = STATUS_LABEL;
   const todayKey = useTodayKey();
   const nowMin = useNowMinutes();
 
@@ -331,6 +385,20 @@ export default function ContentCalendar({
     () => new Set(initialTenantId ? [initialTenantId] : []),
   );
   const [selectedPlatforms, setSelectedPlatforms] = useState<Set<string>>(() => new Set());
+  const {
+    hidden: hiddenSpecials,
+    toggle: toggleSpecialGroup,
+    showAll: showAllSpecials,
+    specialsOf,
+  } = useSpecialDaysFilter();
+  // Kenar çubuğu: yalnızca içeriği olan markalar (+ bu oturumda içerik eklenen
+  // ya da seçili olanlar). Yeni içerik formundaki marka listesi tümünü gösterir.
+  const sidebarTenants = useMemo(() => {
+    const withPosts = new Set(posts.map((p) => p.tenantId));
+    return tenants.filter(
+      (t) => t.hasContent || withPosts.has(t.id) || selectedTenants.has(t.id),
+    );
+  }, [tenants, posts, selectedTenants]);
   const toggleIn = (prev: Set<string>, id: string) => {
     const n = new Set(prev);
     if (n.has(id)) n.delete(id);
@@ -346,7 +414,10 @@ export default function ContentCalendar({
     setSidebar((s) =>
       s === "auto" ? (window.innerWidth >= 1024 ? "closed" : "open") : s === "open" ? "closed" : "open",
     );
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(() => {
+    const linked = initialPostId ? initialPosts.find((p) => p.id === initialPostId) : undefined;
+    return linked ? draftFromPost(linked) : null;
+  });
   // Formun açılıştaki hali: kapatırken kaydedilmemiş değişikliği anlamak için.
   const draftBase = useRef("");
   // Metin seçerken fare pencere dışında bırakılırsa form kapanmasın.
@@ -355,11 +426,11 @@ export default function ContentCalendar({
     draftBase.current = JSON.stringify(d);
     setDraft(d);
   }, []);
-  const closeDraft = useCallback(() => {
+  const closeDraft = useCallback(async () => {
     if (
       draft &&
       JSON.stringify(draft) !== draftBase.current &&
-      !confirm("Kaydedilmemiş değişiklikler silinsin mi?")
+      !await confirmDialog("Kaydedilmemiş değişiklikler silinsin mi?")
     )
       return;
     setDraft(null);
@@ -367,6 +438,8 @@ export default function ContentCalendar({
   const [dayOpen, setDayOpen] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** PublishPanel kendi kaydetme işlevini buraya bağlar — tek "Kaydet" ikisini de kaydeder. */
+  const publishSave = useRef<(() => Promise<PublishState | null>) | null>(null);
   const [loading, setLoading] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropKey, setDropKey] = useState<string | null>(null);
@@ -417,7 +490,7 @@ export default function ContentCalendar({
     setError(null);
     try {
       const q = new URLSearchParams({ from: from.toISOString(), to: to.toISOString() });
-      const res = await fetch(`/api/panel/content-posts?${q}`);
+      const res = await fetch(`${clientView ? "/api/panel/client-calendar" : "/api/panel/content-posts"}?${q}`);
       const j = (await res.json().catch(() => null)) as { posts?: SerializedPost[] } | null;
       if (seq !== loadSeq.current) return;
       if (res.ok && j?.posts) setPosts(j.posts);
@@ -427,7 +500,7 @@ export default function ContentCalendar({
     } finally {
       if (seq === loadSeq.current) setLoading(false);
     }
-  }, []);
+  }, [clientView]);
 
   const navigate = useCallback(
     (nextView: View, nextAnchor: Date) => {
@@ -525,7 +598,7 @@ export default function ContentCalendar({
     return posts.filter(
       (p) =>
         (selectedTenants.size === 0 || selectedTenants.has(p.tenantId)) &&
-        (selectedPlatforms.size === 0 || selectedPlatforms.has(p.platform)) &&
+        (selectedPlatforms.size === 0 || p.platforms.some((x) => selectedPlatforms.has(x))) &&
         (!status || p.status === status) &&
         (!q ||
           p.title.toLocaleLowerCase("tr").includes(q) ||
@@ -547,6 +620,97 @@ export default function ContentCalendar({
   const defaultTenantId = selectedTenants.size === 1 ? [...selectedTenants][0]! : "";
   const designers = staff.filter((s) => s.teams.includes("grafik-tasarim"));
   const social = staff.filter((s) => s.teams.includes("sosyal-medya"));
+
+  /* ── geri al (⌘Z / Ctrl+Z) ── */
+  const undoStack = useRef<UndoEntry[]>([]);
+  // Silme geri alınınca içerik yeni kimlikle döner; eski kayıtlar onu bulsun.
+  const idAlias = useRef(new Map<string, string>());
+  const resolveId = (id: string) => {
+    let cur = id;
+    for (let i = 0; i < 50 && idAlias.current.has(cur); i++) cur = idAlias.current.get(cur)!;
+    return cur;
+  };
+  const [undoToast, setUndoToast] = useState<{ label: string; key: number; canUndo: boolean } | null>(null);
+  const [undoing, setUndoing] = useState(false);
+  const undoingRef = useRef(false);
+
+  function pushUndo(entry: UndoEntry) {
+    undoStack.current = [...undoStack.current.slice(-(UNDO_LIMIT - 1)), entry];
+    setUndoToast({ label: entry.label, key: Date.now(), canUndo: true });
+  }
+
+  useEffect(() => {
+    if (!undoToast) return;
+    const t = window.setTimeout(() => setUndoToast(null), UNDO_TOAST_MS);
+    return () => window.clearTimeout(t);
+  }, [undoToast]);
+
+  async function patchPost(id: string, body: Record<string, unknown>): Promise<boolean> {
+    try {
+      const res = await fetch(`/api/panel/content-posts/${resolveId(id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const j = (await res.json().catch(() => null)) as { post?: SerializedPost | null } | null;
+      if (!res.ok || !j?.post) return false;
+      const saved = j.post;
+      setPosts((prev) => prev.map((p) => (p.id === saved.id ? saved : p)));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  const runUndo = useCallback(async () => {
+    if (undoingRef.current) return;
+    const entry = undoStack.current.at(-1);
+    if (!entry) {
+      setUndoToast({ label: "Geri alınacak işlem yok", key: Date.now(), canUndo: false });
+      return;
+    }
+    undoingRef.current = true;
+    setUndoing(true);
+    setError(null);
+    try {
+      const ok = await entry.run();
+      if (ok) {
+        undoStack.current = undoStack.current.slice(0, -1);
+        setUndoToast({
+          label: `Geri alındı: ${entry.label}`,
+          key: Date.now(),
+          canUndo: undoStack.current.length > 0,
+        });
+        router.refresh();
+      } else {
+        setError("Geri alınamadı");
+      }
+    } finally {
+      undoingRef.current = false;
+      setUndoing(false);
+    }
+  }, [router]);
+
+  useEffect(() => {
+    if (!canEdit) return;
+    function onUndoKey(e: KeyboardEvent) {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
+      if (e.key.toLowerCase() !== "z") return;
+      // Form açıkken veya yazı alanındayken tarayıcının metin geri alması çalışsın.
+      if (draft || dayOpen) return;
+      const el = document.activeElement;
+      if (
+        (el instanceof HTMLInputElement && el.type !== "checkbox") ||
+        el instanceof HTMLTextAreaElement ||
+        (el instanceof HTMLElement && el.isContentEditable)
+      )
+        return;
+      e.preventDefault();
+      void runUndo();
+    }
+    window.addEventListener("keydown", onUndoKey);
+    return () => window.removeEventListener("keydown", onUndoKey);
+  }, [canEdit, draft, dayOpen, runUndo]);
 
   /* ── oluştur / kaydet / sil ── */
   function openNew(date: Date) {
@@ -584,12 +748,58 @@ export default function ContentCalendar({
         setError(j?.error || "Kaydedilemedi");
         return;
       }
-      const saved = j.post;
+      let saved = j.post;
+      const before = draft.id ? posts.find((p) => p.id === draft.id) : undefined;
+      // Paylaşım ayarları (hedef formatları, otomatik paylaşım) aynı Kaydet ile.
+      if (draft.id && publishSave.current) {
+        const st = await publishSave.current();
+        if (!st) {
+          setPosts((prev) => prev.map((p) => (p.id === saved.id ? saved : p)));
+          openDraft(draftFromPost(saved));
+          setError("İçerik kaydedildi, ancak paylaşım ayarları kaydedilemedi — aşağıdaki uyarıyı kontrol edin.");
+          return;
+        }
+        saved = {
+          ...saved,
+          autoPublish: st.autoPublish,
+          publish: st.targets.map((t) => ({ platform: t.platform, status: t.status, permalink: t.permalink })),
+        };
+      }
       setPosts((prev) =>
         prev.some((p) => p.id === saved.id)
           ? prev.map((p) => (p.id === saved.id ? saved : p))
           : [...prev, saved],
       );
+      if (!draft.id) {
+        pushUndo({
+          label: `“${saved.title || "İçerik"}” oluşturuldu`,
+          run: async () => {
+            const id = resolveId(saved.id);
+            try {
+              const res = await fetch(`/api/panel/content-posts/${id}`, { method: "DELETE" });
+              if (!res.ok) return false;
+            } catch {
+              return false;
+            }
+            setPosts((prev) => prev.filter((p) => p.id !== id));
+            return true;
+          },
+        });
+        // Otomatik paylaşılabilir platform seçildiyse pencere açık kalır: medya
+        // yükleme ve paylaşım ayarları ancak kayıtlı içerikte açılır.
+        if (draft.platforms.some((p) => isSocialPlatform(p) && PUBLISHER_READY[p])) {
+          openDraft(draftFromPost(saved));
+          router.refresh();
+          return;
+        }
+      } else if (before) {
+        const { tenantId: _t, ...prevBody } = postPayload(before);
+        void _t;
+        pushUndo({
+          label: `“${before.title || "İçerik"}” düzenlendi`,
+          run: () => patchPost(before.id, prevBody),
+        });
+      }
       setDraft(null);
       router.refresh();
     } catch {
@@ -633,18 +843,42 @@ export default function ContentCalendar({
   }
 
   async function remove() {
-    if (!draft?.id || !confirm("İçerik silinsin mi?")) return;
+    if (!draft?.id || !await confirmDialog("İçerik silinsin mi?")) return;
     try {
       const res = await fetch(`/api/panel/content-posts/${draft.id}`, { method: "DELETE" });
       if (!res.ok) {
-        setError("Silinemedi");
+        const j = (await res.json().catch(() => null)) as { error?: string } | null;
+        setError(j?.error || "Silinemedi");
         return;
       }
     } catch {
       setError(NETWORK_ERROR);
       return;
     }
+    const removed = posts.find((p) => p.id === draft.id);
     setPosts((prev) => prev.filter((p) => p.id !== draft.id));
+    if (removed) {
+      pushUndo({
+        label: `“${removed.title || "İçerik"}” silindi`,
+        run: async () => {
+          try {
+            const res = await fetch("/api/panel/content-posts", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(postPayload(removed)),
+            });
+            const j = (await res.json().catch(() => null)) as { post?: SerializedPost | null } | null;
+            if (!res.ok || !j?.post) return false;
+            const restored = j.post;
+            idAlias.current.set(removed.id, restored.id);
+            setPosts((prev) => [...prev, restored]);
+            return true;
+          } catch {
+            return false;
+          }
+        },
+      });
+    }
     setDraft(null);
     router.refresh();
   }
@@ -676,6 +910,10 @@ export default function ContentCalendar({
       }
       const saved = j.post;
       setPosts((prev) => prev.map((p) => (p.id === saved.id ? saved : p)));
+      pushUndo({
+        label: `“${post.title || "İçerik"}” taşındı`,
+        run: () => patchPost(postId, { scheduledAt: prevIso }),
+      });
     } catch {
       rollback(NETWORK_ERROR);
     }
@@ -712,6 +950,7 @@ export default function ContentCalendar({
     "inline-flex size-9 items-center justify-center rounded-full text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900";
 
   return (
+    <ClientViewContext.Provider value={clientView}>
     <div className="flex h-[calc(100dvh-var(--panel-header-h)-1.5rem)] min-h-[560px] flex-col overflow-clip rounded-2xl border border-zinc-200 bg-white sm:h-[calc(100dvh-var(--panel-header-h)-2rem)]">
       {/* ── araç çubuğu ── */}
       <div className="flex flex-wrap items-center gap-2 border-b border-zinc-200 px-3 py-2 sm:px-4">
@@ -814,6 +1053,7 @@ export default function ContentCalendar({
                 anchor={anchor}
                 view={view}
                 todayKey={todayKey}
+                specialsOf={specialsOf}
                 onMonthChange={setMiniMonth}
                 onPick={(d) => {
                   navigate(view === "month" ? "month" : view, d);
@@ -821,6 +1061,7 @@ export default function ContentCalendar({
                 }}
               />
 
+              {clientView ? null : (
               <SidebarSection
                 title="Markalar"
                 actions={
@@ -834,7 +1075,7 @@ export default function ContentCalendar({
                 }
               >
                 <ul className="space-y-0.5">
-                  {tenants.map((t) => {
+                  {sidebarTenants.map((t) => {
                     const all = selectedTenants.size === 0;
                     const on = all || selectedTenants.has(t.id);
                     const color = colorOf(t.id);
@@ -881,6 +1122,7 @@ export default function ContentCalendar({
                   })}
                 </ul>
               </SidebarSection>
+              )}
 
               <SidebarSection
                 title="Platformlar"
@@ -909,17 +1151,51 @@ export default function ContentCalendar({
                             checked={on}
                             onChange={() => setSelectedPlatforms((prev) => toggleIn(prev, p))}
                           />
+                          <SocialIcon
+                            platform={p}
+                            brand
+                            className={`size-4 transition ${on ? "" : "opacity-30 grayscale"}`}
+                          />
+                          {PLATFORM_LABEL[p]}
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </SidebarSection>
+
+              <SidebarSection
+                title="Özel günler"
+                actions={
+                  hiddenSpecials.size > 0 ? (
+                    <button type="button" className="hover:underline" onClick={showAllSpecials}>
+                      Tümünü göster
+                    </button>
+                  ) : null
+                }
+              >
+                <ul className="space-y-0.5">
+                  {SPECIAL_GROUPS.map((g) => {
+                    const on = !hiddenSpecials.has(g.id);
+                    return (
+                      <li key={g.id}>
+                        <label className="relative flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-sm text-zinc-800 hover:bg-zinc-100">
+                          <input
+                            type="checkbox"
+                            className="sr-only"
+                            checked={on}
+                            onChange={() => toggleSpecialGroup(g.id)}
+                          />
                           <span
-                            className="flex size-4 shrink-0 items-center justify-center rounded-[4px] border"
-                            style={{
-                              background: on ? PLATFORM_DOT[p] : "transparent",
-                              borderColor: PLATFORM_DOT[p],
-                            }}
+                            className={`flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-zinc-300 ${
+                              on ? "border-transparent bg-zinc-800" : ""
+                            }`}
                             aria-hidden
                           >
                             {on ? <Check className="size-3 text-white" strokeWidth={3} /> : null}
                           </span>
-                          {PLATFORM_LABEL[p]}
+                          <span className={on ? "" : "text-zinc-400"}>{g.label}</span>
+                          <span className={`ml-auto size-2 rounded-full ${g.dot} ${on ? "" : "opacity-30"}`} aria-hidden />
                         </label>
                       </li>
                     );
@@ -938,14 +1214,16 @@ export default function ContentCalendar({
                   </button>
                   {CONTENT_STATUSES.map((s) => (
                     <button key={s} type="button" className={miniChip(status === s)} onClick={() => setStatus(s)}>
-                      {STATUS_GLYPH[s]} {STATUS_LABEL[s]}
+                      {STATUS_GLYPH[s]} {statusLabel[s]}
                     </button>
                   ))}
                 </div>
                 <p className="mt-3 text-[11px] leading-relaxed text-zinc-400">
-                  Renk = marka · dolu = paylaşıldı · kesik = taslak
+                  {clientView ? "Dolu = paylaşıldı · kesik = taslak" : "Renk = marka · dolu = paylaşıldı · kesik = taslak"}
                   <br />
-                  Marka / platforma tıkla: yalnızca o · tekrar tıkla: tümü
+                  Saat ikonu = otomatik paylaşılacak · mavi = onay bekliyor
+                  <br />
+                  {clientView ? "Platforma" : "Marka / platforma"} tıkla: yalnızca o · tekrar tıkla: tümü
                   <br />
                   Kısayollar: T bugün · ← → gezin · M/W/D görünüm
                 </p>
@@ -962,6 +1240,7 @@ export default function ContentCalendar({
               month={anchor.getMonth()}
               byDay={byDay}
               todayKey={todayKey}
+              specialsOf={specialsOf}
               canEdit={canEdit}
               colorOf={colorOf}
               mediaOf={mediaOf}
@@ -988,6 +1267,7 @@ export default function ContentCalendar({
               days={range.days}
               byDay={byDay}
               todayKey={todayKey}
+              specialsOf={specialsOf}
               nowMin={nowMin}
               canEdit={canEdit}
               colorOf={colorOf}
@@ -1005,7 +1285,7 @@ export default function ContentCalendar({
           {/* Izgaranın üzerinde durur; akışta olsaydı filtre değişince ızgara ve kenar çubuğu zıplardı. */}
           {filtered.length === 0 && posts.length > 0 ? (
             <div className="absolute inset-x-0 bottom-0 z-40 flex items-center gap-3 border-t border-amber-100 bg-amber-50 px-4 py-2 text-xs text-amber-800">
-              Bu dönemde seçili marka / platform / durum filtrelerine uyan içerik yok.
+              Bu dönemde seçili {clientView ? "" : "marka / "}platform / durum filtrelerine uyan içerik yok.
               <button
                 type="button"
                 className="ml-auto font-semibold underline"
@@ -1023,6 +1303,35 @@ export default function ContentCalendar({
         </div>
       </div>
 
+      {undoToast && !draft ? (
+        <div
+          key={undoToast.key}
+          role="status"
+          className="fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-4 rounded-lg bg-zinc-900 px-4 py-2.5 text-sm text-white shadow-lg"
+        >
+          <span className="max-w-[60vw] truncate">{undoToast.label}</span>
+          {undoToast.canUndo ? (
+            <button
+              type="button"
+              disabled={undoing}
+              onClick={() => void runUndo()}
+              className="shrink-0 font-semibold text-sky-300 hover:text-sky-200 disabled:opacity-50"
+            >
+              {undoing ? "Geri alınıyor…" : "Geri al"}
+              <span className="ml-1.5 text-xs font-normal text-zinc-400">⌘Z</span>
+            </button>
+          ) : null}
+          <button
+            type="button"
+            aria-label="Kapat"
+            onClick={() => setUndoToast(null)}
+            className="shrink-0 text-zinc-400 hover:text-white"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+      ) : null}
+
       {error && !draft ? (
         <div className="flex items-center gap-3 border-t border-rose-100 bg-rose-50 px-4 py-2 text-xs text-rose-700">
           {error}
@@ -1035,7 +1344,7 @@ export default function ContentCalendar({
       {/* ── gün listesi ("+N daha") ── */}
       {dayOpen && !draft ? (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4"
+          className="fixed inset-0 m-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4"
           role="presentation"
           onClick={() => setDayOpen(null)}
         >
@@ -1109,7 +1418,7 @@ export default function ContentCalendar({
       {/* ── içerik detayı / yeni içerik ── */}
       {draft ? (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4"
+          className="fixed inset-0 m-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4"
           role="presentation"
           onMouseDown={(e) => {
             backdropPressed.current = e.target === e.currentTarget;
@@ -1165,93 +1474,147 @@ export default function ContentCalendar({
                     placeholder="Örn. Hafta sonu kampanya görseli"
                   />
                 </label>
+                {clientView ? null : (
                 <label className="text-xs text-zinc-600">
                   Marka
-                  <select
+                  <FilterListbox
+                    variant="field"
+                    label="Marka"
+                    emptyLabel="Seçin"
                     className={`${fieldClass} mt-1 w-full`}
                     value={draft.tenantId}
                     disabled={!canEdit || Boolean(draft.id)}
-                    onChange={(e) => setDraft({ ...draft, tenantId: e.target.value })}
-                  >
-                    <option value="">Seçin</option>
-                    {tenants.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {tenantLabel(t)}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(v) => setDraft({ ...draft, tenantId: v })}
+                    options={tenants.map((t) => ({
+                      value: t.id,
+                      label: tenantLabel(t),
+                      leading: <BrandLogo name={t.name} slug={t.slug} coverUrl={t.coverUrl} />,
+                    }))}
+                  />
                 </label>
-                <label className="text-xs text-zinc-600">
-                  Platform
-                  <select
-                    className={`${fieldClass} mt-1 w-full`}
-                    value={draft.platform}
-                    disabled={!canEdit}
-                    onChange={(e) => setDraft({ ...draft, platform: e.target.value as ContentPlatform })}
-                  >
-                    {CONTENT_PLATFORMS.map((p) => (
-                      <option key={p} value={p}>
-                        {PLATFORM_LABEL[p]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="text-xs text-zinc-600">
+                )}
+                <label className={`text-xs text-zinc-600 ${clientView ? "sm:col-span-2" : ""}`}>
                   Paylaşım tarihi ve saati
-                  <input
-                    type="datetime-local"
+                  <DatePicker
+                    mode="datetime"
                     className={`${fieldClass} mt-1 w-full`}
                     value={draft.scheduledAt}
                     disabled={!canEdit}
-                    onChange={(e) => setDraft({ ...draft, scheduledAt: e.target.value })}
+                    onChange={(v) => setDraft({ ...draft, scheduledAt: v })}
                   />
                 </label>
-                <label className="text-xs text-zinc-600">
-                  Durum
-                  <select
-                    className={`${fieldClass} mt-1 w-full`}
-                    value={draft.status}
-                    disabled={!canEdit}
-                    onChange={(e) => setDraft({ ...draft, status: e.target.value as ContentPostStatus })}
+
+                <div className="text-xs text-zinc-600 sm:col-span-2">
+                  <p>Platformlar</p>
+                  <div className="mt-1 flex flex-wrap gap-1.5" role="group" aria-label="Platformlar">
+                    {CONTENT_PLATFORMS.map((p) => {
+                      const on = draft.platforms.includes(p);
+                      const auto = isSocialPlatform(p) && PUBLISHER_READY[p];
+                      return (
+                        <button
+                          key={p}
+                          type="button"
+                          aria-pressed={on}
+                          disabled={!canEdit}
+                          title={auto ? "Otomatik paylaşılabilir" : "Yalnızca planlama — elle paylaşılır"}
+                          onClick={() => {
+                            const next = on
+                              ? draft.platforms.filter((x) => x !== p)
+                              : [...draft.platforms, p];
+                            if (next.length) setDraft({ ...draft, platforms: next });
+                          }}
+                          className={`inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition disabled:opacity-60 ${
+                            on
+                              ? "bg-[#141111] text-white"
+                              : "bg-zinc-100 text-zinc-700 hover:bg-zinc-200/70 hover:text-zinc-900"
+                          }`}
+                        >
+                          <span className={`flex size-5 items-center justify-center rounded-full ${on ? "bg-white" : ""}`}>
+                            <SocialIcon platform={p} brand className="size-3.5" />
+                          </span>
+                          {PLATFORM_LABEL[p]}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-1 text-[11px] text-zinc-400">
+                    Instagram ve Facebook otomatik paylaşılabilir; diğerleri planlama içindir.
+                  </p>
+                </div>
+
+                <div className="text-xs text-zinc-600 sm:col-span-2">
+                  <p>Durum</p>
+                  <div
+                    className="mt-1 flex w-full overflow-x-auto rounded-full bg-zinc-100 p-1"
+                    role="radiogroup"
+                    aria-label="Durum"
                   >
-                    {CONTENT_STATUSES.map((s) => (
-                      <option key={s} value={s}>
-                        {STATUS_LABEL[s]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    {CONTENT_STATUSES.map((st, i) => {
+                      const on = draft.status === st;
+                      const passed = CONTENT_STATUSES.indexOf(draft.status) > i;
+                      return (
+                        <button
+                          key={st}
+                          type="button"
+                          role="radio"
+                          aria-checked={on}
+                          disabled={!canEdit}
+                          onClick={() => setDraft({ ...draft, status: st })}
+                          className={`inline-flex h-8 min-w-0 flex-1 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium transition focus-visible:outline-offset-[-2px] ${
+                            on
+                              ? st === "approved"
+                                ? "bg-violet-600 text-white shadow-sm"
+                                : st === "published"
+                                  ? "bg-emerald-600 text-white shadow-sm"
+                                  : "bg-white text-zinc-900 shadow-sm"
+                              : passed
+                                ? "text-zinc-700 hover:text-zinc-900"
+                                : "text-zinc-400 hover:text-zinc-700"
+                          }`}
+                        >
+                          {passed ? <Check className="size-3" aria-hidden /> : null}
+                          {statusLabel[st]}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {clientView ? null : (
+                <>
                 <label className="text-xs text-zinc-600">
                   Sorumlu (Sosyal Medya)
-                  <select
+                  <FilterListbox
+                    variant="field"
+                    label="Sorumlu (Sosyal Medya)"
+                    emptyLabel="—"
                     className={`${fieldClass} mt-1 w-full`}
                     value={draft.assigneeId}
                     disabled={!canEdit}
-                    onChange={(e) => setDraft({ ...draft, assigneeId: e.target.value })}
-                  >
-                    <option value="">—</option>
-                    {(social.length ? social : staff).map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.label}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(v) => setDraft({ ...draft, assigneeId: v })}
+                    options={(social.length ? social : staff).map((s) => ({
+                      value: s.id,
+                      label: s.label,
+                      leading: <PersonAvatar id={s.id} name={s.label} avatarUrl={s.avatarUrl} />,
+                    }))}
+                  />
                 </label>
                 <label className="text-xs text-zinc-600">
                   Tasarımcı (Grafik Tasarım)
-                  <select
+                  <FilterListbox
+                    variant="field"
+                    label="Tasarımcı (Grafik Tasarım)"
+                    emptyLabel="—"
                     className={`${fieldClass} mt-1 w-full`}
                     value={draft.designerId}
                     disabled={!canEdit}
-                    onChange={(e) => setDraft({ ...draft, designerId: e.target.value })}
-                  >
-                    <option value="">—</option>
-                    {(designers.length ? designers : staff).map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.label}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(v) => setDraft({ ...draft, designerId: v })}
+                    options={(designers.length ? designers : staff).map((s) => ({
+                      value: s.id,
+                      label: s.label,
+                      leading: <PersonAvatar id={s.id} name={s.label} avatarUrl={s.avatarUrl} />,
+                    }))}
+                  />
                 </label>
                 <label className="text-xs text-zinc-600 sm:col-span-2">
                   Brief
@@ -1261,6 +1624,8 @@ export default function ContentCalendar({
                     onChange={(brief) => setDraft({ ...draft, brief })}
                   />
                 </label>
+                </>
+                )}
                 <label className="text-xs text-zinc-600 sm:col-span-2">
                   İçerik metni
                   <textarea
@@ -1271,8 +1636,9 @@ export default function ContentCalendar({
                     placeholder="Paylaşım metni / hashtag'ler"
                   />
                 </label>
+                {clientView ? null : (
                 <label className="text-xs text-zinc-600 sm:col-span-2">
-                  Görsel / video bağlantıları (her satıra bir URL)
+                  Tasarım dosyası bağlantıları (Drive vb., her satıra bir URL)
                   <textarea
                     className="mt-1 min-h-16 w-full rounded-xl border border-zinc-300 bg-white px-4 py-2 font-mono text-xs text-[#141111] focus:border-[#141111] focus:outline-none"
                     value={draft.mediaUrls}
@@ -1281,6 +1647,7 @@ export default function ContentCalendar({
                     placeholder="https://drive.google.com/…"
                   />
                 </label>
+                )}
               </div>
 
               {current?.mediaUrls.length ? (
@@ -1298,6 +1665,31 @@ export default function ContentCalendar({
                     ),
                   )}
                 </div>
+              ) : null}
+
+              {draft.id && current ? (
+                <PublishPanel
+                  key={current.id}
+                  postId={current.id}
+                  tenantSlug={current.tenantSlug}
+                  caption={draft.caption}
+                  scheduledAt={current.scheduledAt}
+                  platforms={draft.platforms.filter(isSocialPlatform)}
+                  status={draft.status}
+                  canEdit={canEdit}
+                  clientView={clientView}
+                  saveRef={publishSave}
+                  unsaved={
+                    draft.caption.trim() !== current.caption.trim() ||
+                    draft.scheduledAt !== toLocalInput(current.scheduledAt) ||
+                    draft.platforms.join() !== current.platforms.join() ||
+                    draft.status !== current.status
+                  }
+                />
+              ) : canEdit ? (
+                <p className="mt-4 rounded-xl border border-dashed border-zinc-300 px-4 py-3 text-xs text-zinc-500">
+                  Medya yükleme ve otomatik paylaşım içerik kaydedildikten sonra açılır.
+                </p>
               ) : null}
 
               {error ? <p className="mt-3 text-xs text-rose-600">{error}</p> : null}
@@ -1326,6 +1718,7 @@ export default function ContentCalendar({
         </div>
       ) : null}
     </div>
+    </ClientViewContext.Provider>
   );
 }
 
@@ -1463,6 +1856,7 @@ function MiniCalendar({
   anchor,
   view,
   todayKey,
+  specialsOf,
   onMonthChange,
   onPick,
 }: {
@@ -1470,6 +1864,7 @@ function MiniCalendar({
   anchor: Date;
   view: View;
   todayKey: string | null;
+  specialsOf: SpecialsOf;
   onMonthChange: (d: Date) => void;
   onPick: (d: Date) => void;
 }) {
@@ -1516,10 +1911,13 @@ function MiniCalendar({
           const isToday = k === todayKey;
           const isAnchor = view === "day" && k === anchorKey;
           const inWeek = weekStart && weekEnd ? k >= weekStart && k <= weekEnd : false;
+          const specials = specialsOf(k);
+          const special = specials[0];
           return (
             <button
               key={k}
               type="button"
+              title={special ? specialLabel(specials) : undefined}
               onClick={() => onPick(d)}
               className={`relative mx-auto my-0.5 flex size-7 items-center justify-center rounded-full text-[11px] transition ${
                 isToday
@@ -1534,6 +1932,12 @@ function MiniCalendar({
               }`}
             >
               {d.getDate()}
+              {special && !isToday && !isAnchor ? (
+                <span
+                  aria-hidden
+                  className={`absolute bottom-0.5 left-1/2 size-1 -translate-x-1/2 rounded-full ${SPECIAL_DAY_DOT[special.kind]} ${inMonth ? "" : "opacity-40"}`}
+                />
+              ) : null}
             </button>
           );
         })}
@@ -1569,9 +1973,13 @@ const EventChip = memo(function EventChip({
   style?: CSSProperties;
   className?: string;
 }) {
+  const clientView = useContext(ClientViewContext);
+  const statusLabel = STATUS_LABEL;
+  const brand = clientView ? "" : `${post.tenantName} · `;
   const published = post.status === "published";
   const draft = post.status === "draft";
-  const platform = PLATFORM_LABEL[post.platform as ContentPlatform] ?? post.platform;
+  const platform = post.platforms.map((p) => PLATFORM_LABEL[p as ContentPlatform] ?? p).join(", ");
+  const pub = publishBadge(post, clientView);
   const label = post.title || platform;
   const base: CSSProperties = published
     ? { background: color, color: "#fff", borderColor: color }
@@ -1582,9 +1990,9 @@ const EventChip = memo(function EventChip({
         borderStyle: draft ? "dashed" : "solid",
         boxShadow: `inset 3px 0 0 ${color}`,
       };
-  const titleAttr = `${post.tenantName} · ${platform} · ${STATUS_LABEL[post.status]} · ${fmtTime(post.scheduledAt)}${
-    post.title ? `\n${post.title}` : ""
-  }`;
+  const titleAttr = `${brand}${platform} · ${statusLabel[post.status]} · ${fmtTime(post.scheduledAt)}${
+    pub ? ` · ${pub.label}` : ""
+  }${post.title ? `\n${post.title}` : ""}`;
 
   return (
     <button
@@ -1627,11 +2035,20 @@ const EventChip = memo(function EventChip({
             {brandInitials(post.tenantName)}
           </span>
         )}
-        <span
-          className="absolute -bottom-px -right-px size-[7px] rounded-full ring-1 ring-white"
-          style={{ background: PLATFORM_DOT[post.platform as ContentPlatform] ?? "#71717a" }}
-        />
+        {isSocialIconKey(post.platform) ? (
+          <span className="absolute -bottom-[3px] -right-[3px] flex size-[11px] items-center justify-center rounded-full bg-white">
+            <SocialIcon platform={post.platform} brand className="size-[8px]" />
+          </span>
+        ) : null}
       </span>
+      {pub ? (
+        <span
+          className={`order-last shrink-0 ${size === "sm" ? "mt-[2px]" : "mt-0.5"} ${published ? "text-white" : pub.tone}`}
+          aria-label={pub.label}
+        >
+          <pub.Icon className={`${size === "lg" ? "size-4" : "size-3"} ${pub.spin ? "animate-spin" : ""}`} aria-hidden />
+        </span>
+      ) : null}
       <span className="min-w-0 flex-1">
         <span className={`block ${size === "lg" ? "whitespace-normal break-words font-semibold leading-snug" : "truncate font-medium"}`}>
           {size === "sm" ? (
@@ -1645,14 +2062,50 @@ const EventChip = memo(function EventChip({
         </span>
         {size !== "sm" ? (
           <span className={`block ${size === "lg" ? "mt-0.5 whitespace-normal break-words text-xs" : "truncate text-[10px]"} ${published ? "opacity-85" : "text-zinc-600"}`}>
-            {fmtTime(post.scheduledAt)} · {post.tenantName} · {platform}
-            {size === "lg" ? ` · ${STATUS_LABEL[post.status]}` : ""}
+            {fmtTime(post.scheduledAt)} · {brand}
+            {platform}
+            {size === "lg" ? ` · ${statusLabel[post.status]}` : ""}
           </span>
         ) : null}
       </span>
     </button>
   );
 });
+
+/** Otomatik paylaşım durumunun takvim kartındaki özeti (hedef yoksa null). */
+function publishBadge(
+  post: SerializedPost,
+  clientView = false,
+): { Icon: typeof Clock; tone: string; label: string; spin?: boolean } | null {
+  const t = post.publish;
+  if (!t.length) return null;
+  const names = (s: string) =>
+    t
+      .filter((x) => x.status === s)
+      .map((x) => PLATFORM_LABEL[x.platform as ContentPlatform] ?? x.platform)
+      .join(", ");
+  if (t.some((x) => x.status === "failed")) {
+    return {
+      Icon: AlertTriangle,
+      tone: "text-rose-600",
+      label: clientView ? `Paylaşımda sorun: ${names("failed")} — ekibimiz ilgileniyor` : `Paylaşım hatası: ${names("failed")}`,
+    };
+  }
+  if (t.some((x) => x.status === "publishing")) {
+    return { Icon: Loader2, tone: "text-amber-600", label: "Paylaşılıyor", spin: true };
+  }
+  if (t.every((x) => x.status === "published")) {
+    return { Icon: CheckCircle2, tone: "text-emerald-600", label: `Paylaşıldı: ${names("published")}` };
+  }
+  // Taslak / elle paylaşım ajans içi iş akışıdır; müşteriye rozet gösterilmez.
+  if (clientView && (post.socialDraft || !post.autoPublish)) return null;
+  if (post.socialDraft) return { Icon: Send, tone: "text-zinc-400", label: "Paylaşım taslakta" };
+  if (!post.autoPublish) return { Icon: Send, tone: "text-zinc-400", label: "Elle paylaşılacak" };
+  if (post.status !== "approved") {
+    return { Icon: Clock, tone: "text-sky-600", label: "Otomatik paylaşım onay bekliyor" };
+  }
+  return { Icon: Clock, tone: "text-violet-600", label: `Otomatik paylaşılacak: ${names("pending")}` };
+}
 
 /* ───────────────────────── ay görünümü ───────────────────────── */
 
@@ -1661,6 +2114,7 @@ function MonthView({
   month,
   byDay,
   todayKey,
+  specialsOf,
   canEdit,
   colorOf,
   mediaOf,
@@ -1679,6 +2133,7 @@ function MonthView({
   month: number;
   byDay: Map<string, SerializedPost[]>;
   todayKey: string | null;
+  specialsOf: SpecialsOf;
   canEdit: boolean;
   colorOf: (tenantId: string) => string;
   mediaOf: (tenantId: string) => BrandMedia;
@@ -1734,6 +2189,8 @@ function MonthView({
           const shown = overflow ? items.slice(0, Math.max(0, maxPerCell - 1)) : items;
           const hidden = items.length - shown.length;
           const isDrop = dropKey === k && dragId;
+          const specials = specialsOf(k);
+          const holiday = specials.some((s) => s.kind === "holiday");
           return (
             <div
               key={k}
@@ -1759,12 +2216,12 @@ function MonthView({
               className={[
                 "flex min-h-0 flex-col overflow-hidden border-b border-r border-zinc-100 px-1 pb-1 transition-colors",
                 i % 7 === 6 ? "border-r-0" : "",
-                inMonth ? "bg-white" : "bg-zinc-50/70",
+                inMonth ? (holiday ? "bg-rose-50/40" : "bg-white") : "bg-zinc-50/70",
                 canEdit ? "cursor-cell hover:bg-zinc-50" : "",
                 isDrop ? "bg-sky-50 ring-2 ring-inset ring-sky-300" : "",
               ].join(" ")}
             >
-              <div className="flex h-[30px] shrink-0 items-center justify-center">
+              <div className="flex h-[30px] min-w-0 shrink-0 items-center justify-center gap-1">
                 <button
                   type="button"
                   onClick={(e) => {
@@ -1782,6 +2239,15 @@ function MonthView({
                 >
                   {d.getDate() === 1 ? `${d.getDate()} ${TR_MONTHS_SHORT[d.getMonth()]}` : d.getDate()}
                 </button>
+                {specials[0] ? (
+                  <span
+                    title={specialLabel(specials)}
+                    className={`min-w-0 truncate text-[10px] font-semibold leading-none ${SPECIAL_DAY_TEXT[specials[0].kind]} ${inMonth ? "" : "opacity-50"}`}
+                  >
+                    {specials[0].name}
+                    {specials.length > 1 ? ` +${specials.length - 1}` : ""}
+                  </span>
+                ) : null}
               </div>
               <ul className="flex min-h-0 flex-col gap-[2px]">
                 {shown.map((p) => (
@@ -1828,6 +2294,7 @@ function TimeGridView({
   days,
   byDay,
   todayKey,
+  specialsOf,
   nowMin,
   canEdit,
   colorOf,
@@ -1843,6 +2310,7 @@ function TimeGridView({
   days: Date[];
   byDay: Map<string, SerializedPost[]>;
   todayKey: string | null;
+  specialsOf: SpecialsOf;
   nowMin: number | null;
   canEdit: boolean;
   colorOf: (tenantId: string) => string;
@@ -1885,8 +2353,9 @@ function TimeGridView({
           const k = dayKey(d);
           const isToday = k === todayKey;
           const count = (byDay.get(k) ?? []).length;
+          const specials = specialsOf(k);
           return (
-            <div key={k} className="flex flex-col items-center py-2">
+            <div key={k} className="flex min-w-0 flex-col items-center py-2">
               <span className={`text-[11px] font-semibold uppercase tracking-wide ${isToday ? "text-[#e91825]" : "text-zinc-500"}`}>
                 {WEEKDAYS[(d.getDay() + 6) % 7]}
               </span>
@@ -1900,6 +2369,15 @@ function TimeGridView({
               >
                 {d.getDate()}
               </button>
+              {specials[0] ? (
+                <span
+                  title={specialLabel(specials)}
+                  className={`mt-0.5 max-w-full truncate px-1 text-[10px] font-semibold ${SPECIAL_DAY_TEXT[specials[0].kind]}`}
+                >
+                  {single ? specialLabel(specials) : specials[0].name}
+                  {!single && specials.length > 1 ? ` +${specials.length - 1}` : ""}
+                </span>
+              ) : null}
               {single ? (
                 <span className="text-[11px] text-zinc-500">{count} içerik</span>
               ) : null}
