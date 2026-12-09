@@ -1,12 +1,13 @@
 "use client";
 
 import FilterListbox from "@/components/panel/ds/FilterListbox";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { fieldClass } from "@/components/panel/ds/buttons";
 import {
   parseTiktokOptions,
   PRIVACY_OPTIONS,
+  TIKTOK_DEFAULT_COVER_MS,
   type PublishFormat,
   type TiktokOptions,
 } from "@/lib/social/formats";
@@ -49,6 +50,7 @@ export default function TiktokPostSettings({
   privacy,
   options,
   videoDurationSec,
+  videoUrl,
   disabled,
   onChange,
 }: {
@@ -57,6 +59,8 @@ export default function TiktokPostSettings({
   privacy: string;
   options: unknown;
   videoDurationSec?: number | null;
+  /** Kapak karesi önizlemesi için video adresi (yerel blob ya da panel önizlemesi). */
+  videoUrl?: string | null;
   disabled?: boolean;
   onChange: (patch: { privacy?: string; options?: TiktokOptions }) => void;
 }) {
@@ -174,6 +178,16 @@ export default function TiktokPostSettings({
         ) : null}
       </div>
 
+      {format === "video" && videoUrl ? (
+        <CoverFrame
+          url={videoUrl}
+          durationSec={videoDurationSec ?? null}
+          valueMs={o.coverMs}
+          disabled={disabled}
+          onChange={(ms) => set({ coverMs: ms })}
+        />
+      ) : null}
+
       <div className="rounded-lg bg-white px-3 py-2 ring-1 ring-zinc-200">
         <label className="flex items-center justify-between gap-2 text-zinc-700">
           <span>
@@ -224,6 +238,95 @@ export default function TiktokPostSettings({
         </a>
         &apos;nı kabul etmiş olursunuz. Paylaşımın TikTok&apos;ta görünmesi birkaç dakika sürebilir.
       </p>
+    </div>
+  );
+}
+
+function fmtTime(ms: number): string {
+  const t = ms / 1000;
+  const m = Math.floor(t / 60);
+  const sec = (t - m * 60).toFixed(1).padStart(4, "0");
+  return `${m}:${sec}`;
+}
+
+/**
+ * TikTok kapak karesi: API özel görsel kabul etmez, videodan bir kare seçilir
+ * (`video_cover_timestamp_ms`). Kaydırıcı videoyu o kareye sarar.
+ */
+function CoverFrame({
+  url,
+  durationSec,
+  valueMs,
+  disabled,
+  onChange,
+}: {
+  url: string;
+  durationSec: number | null;
+  valueMs: number | null;
+  disabled?: boolean;
+  onChange: (ms: number) => void;
+}) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [metaDur, setMetaDur] = useState<number | null>(null);
+  const [failed, setFailed] = useState(false);
+  const dur = durationSec ?? metaDur;
+  const maxMs = dur ? Math.max(0, Math.floor(dur * 1000) - 100) : null;
+  const current = Math.min(valueMs ?? TIKTOK_DEFAULT_COVER_MS, maxMs ?? Number.MAX_SAFE_INTEGER);
+
+  const seek = (ms: number) => {
+    const v = video.current;
+    if (v && Number.isFinite(v.duration)) v.currentTime = ms / 1000;
+  };
+
+  return (
+    <div className="rounded-lg bg-white px-3 py-2 ring-1 ring-zinc-200">
+      <p className="text-zinc-700">
+        Kapak karesi <span className="text-zinc-400">· TikTok özel görsel almaz; videodan bir kare seçin</span>
+      </p>
+      <div className="mt-2 flex items-center gap-3">
+        <div className="aspect-[9/16] w-20 shrink-0 overflow-hidden rounded-md bg-zinc-900">
+          {failed ? (
+            <p className="p-1 text-[10px] leading-tight text-zinc-300">Önizleme açılamadı</p>
+          ) : (
+            <video
+              ref={video}
+              src={url}
+              muted
+              playsInline
+              preload="metadata"
+              className="h-full w-full object-cover"
+              onLoadedMetadata={(e) => {
+                const d = e.currentTarget.duration;
+                if (Number.isFinite(d)) setMetaDur(d);
+                seek(current);
+              }}
+              onError={() => setFailed(true)}
+            />
+          )}
+        </div>
+        <div className="min-w-0 flex-1">
+          <input
+            type="range"
+            aria-label="Kapak karesi zamanı"
+            className="w-full accent-[#141111]"
+            min={0}
+            max={maxMs ?? 0}
+            step={100}
+            value={current}
+            disabled={disabled || !maxMs}
+            onChange={(e) => {
+              const ms = Number(e.target.value);
+              seek(ms);
+              onChange(ms);
+            }}
+          />
+          <p className="mt-0.5 flex justify-between tabular-nums text-zinc-500">
+            <span>{fmtTime(current)}</span>
+            {maxMs ? <span>{fmtTime(maxMs + 100)}</span> : null}
+          </p>
+          {valueMs == null ? <p className="text-zinc-400">Seçilmezse 1. saniyedeki kare kullanılır.</p> : null}
+        </div>
+      </div>
     </div>
   );
 }

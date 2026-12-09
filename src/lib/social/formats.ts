@@ -77,7 +77,12 @@ export type TiktokOptions = {
   brandOrganic: boolean;
   /** "Markalı içerik" — üçüncü bir markayla ücretli iş birliği. */
   brandContent: boolean;
+  /** Videoda kapak olarak kullanılacak karenin zamanı (ms); null → 1. saniye. */
+  coverMs: number | null;
 };
+
+/** Kapak karesi seçilmemişse kullanılan zaman. */
+export const TIKTOK_DEFAULT_COVER_MS = 1000;
 
 export const DEFAULT_TIKTOK_OPTIONS: TiktokOptions = {
   allowComment: false,
@@ -86,6 +91,7 @@ export const DEFAULT_TIKTOK_OPTIONS: TiktokOptions = {
   commercial: false,
   brandOrganic: false,
   brandContent: false,
+  coverMs: null,
 };
 
 /** Veritabanındaki / istekteki serbest JSON'dan güvenli TikTok ayarı. */
@@ -100,6 +106,10 @@ export function parseTiktokOptions(v: unknown): TiktokOptions {
     commercial,
     brandOrganic: commercial && b("brandOrganic"),
     brandContent: commercial && b("brandContent"),
+    coverMs:
+      typeof o.coverMs === "number" && Number.isFinite(o.coverMs) && o.coverMs >= 0
+        ? Math.min(Math.round(o.coverMs), 4 * 3600_000)
+        : null,
   };
 }
 

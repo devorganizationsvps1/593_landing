@@ -636,6 +636,7 @@ export default function PublishPanel({
                         privacy={d.privacy}
                         options={d.options}
                         videoDurationSec={state.media.find((m) => m.kind === "video")?.durationSec}
+                        videoUrl={state.media.find((m) => m.kind === "video")?.url}
                         disabled={!canEdit}
                         onChange={(patch) => patchDraft(p, patch)}
                       />

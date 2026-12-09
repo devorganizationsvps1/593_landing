@@ -952,6 +952,7 @@ export default function SocialComposer({
                           privacy={drafts[p]?.privacy ?? defaultPrivacy(p)}
                           options={drafts[p]?.options}
                           videoDurationSec={items.find((m) => m.kind === "video")?.durationSec}
+                          videoUrl={items.find((m) => m.kind === "video")?.url}
                           disabled={working}
                           onChange={(patch) => patchDraft(p, patch)}
                         />
