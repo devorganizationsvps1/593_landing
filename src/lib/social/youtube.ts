@@ -258,8 +258,8 @@ async function setThumbnail(
   videoId: string,
   key: string,
   authed: (fn: (t: string) => Promise<Response>) => Promise<Response>,
+  prefix = "Video yüklendi ama kapak eklenemedi",
 ): Promise<string | undefined> {
-  const prefix = "Video yüklendi ama kapak eklenemedi";
   try {
     const img = await readMedia(key);
     if (!img) return `${prefix}: kapak dosyası bulunamadı.`;
@@ -289,6 +289,21 @@ async function setThumbnail(
   } catch (err) {
     return `${prefix}: ${(err as Error).message}`;
   }
+}
+
+/** Yayınlanmış videonun kapağını değiştirir; olmazsa açıklayıcı `PublishError`. */
+export async function updateYoutubeThumbnail(account: SocialAccount, videoId: string, key: string): Promise<void> {
+  let token = await accessTokenFor(account, youtubeOAuth);
+  const authed = async (fn: (t: string) => Promise<Response>): Promise<Response> => {
+    let res = await fn(token);
+    if (res.status === 401) {
+      token = await accessTokenFor(account, youtubeOAuth, { force: true });
+      res = await fn(token);
+    }
+    return res;
+  };
+  const warning = await setThumbnail(videoId, key, authed, "Kapak değiştirilemedi");
+  if (warning) throw new PublishError(warning);
 }
 
 type UploadStatus = { done: true; id: string } | { done: false; next: number } | { expired: true };

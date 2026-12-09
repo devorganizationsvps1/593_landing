@@ -25,6 +25,7 @@ import { SocialIcon } from "@/components/panel/ds/social-icons";
 import type { SerializedPost } from "@/lib/panel/content-posts";
 import {
   ACCEPTED_IMAGE_TYPES,
+  coverSupport,
   ACCEPTED_VIDEO_TYPES,
   CAPTION_LIMIT,
   defaultFormat,
@@ -47,6 +48,7 @@ import {
 } from "@/lib/social/formats";
 import type { AccountMatrixRow } from "@/lib/social/overview";
 import TiktokPostSettings from "@/components/panel/TiktokPostSettings";
+import { COVER_NOTE, CoverPicker, coverFileError, PublishedCoverEditor } from "@/components/panel/CoverPicker";
 import type { PublishState, SerializedMedia, SerializedTarget } from "@/lib/social/state";
 
 /** Paylaşımlar'dan paylaşılabilen platformlar (yayın motoru hazır olanlar). */
@@ -70,16 +72,13 @@ type PlatformDraft = {
   captionOverride: string;
   title: string;
   privacy: string;
-  /** YouTube kapak: kayıtlı anahtar ya da henüz yüklenmemiş dosya. */
+  /** Kapak: kayıtlı anahtar ya da henüz yüklenmemiş dosya. */
   thumbKey: string | null;
   thumbUrl: string | null;
   thumbFile: File | null;
   /** Platforma özel ayarlar (TikTok etkileşim izinleri / ticari içerik). */
   options: unknown;
 };
-
-/** Sunucu ham kapak dosyasını en çok bu boyutta kabul eder. */
-const THUMB_UPLOAD_MAX = 10 * 1024 * 1024;
 
 type Phase =
   | { kind: "loading" }
@@ -380,24 +379,15 @@ export default function SocialComposer({
     }));
   }
 
-  const [thumbError, setThumbError] = useState<string | null>(null);
-  const thumbInput = useRef<HTMLInputElement>(null);
+  const [thumbError, setThumbError] = useState<{ platform: SocialPlatformKey; message: string } | null>(null);
 
-  function pickThumb(file: File | undefined) {
-    setThumbError(null);
-    if (thumbInput.current) thumbInput.current.value = "";
-    if (!file) return;
-    if (!ACCEPTED_IMAGE_TYPES.includes(file.type)) {
-      setThumbError("Kapak JPG, PNG veya WebP olmalı.");
-      return;
-    }
-    if (file.size > THUMB_UPLOAD_MAX) {
-      setThumbError("Kapak dosyası en fazla 10 MB olabilir.");
-      return;
-    }
+  function pickThumb(p: SocialPlatformKey, file: File) {
+    const err = coverFileError(file);
+    setThumbError(err ? { platform: p, message: err } : null);
+    if (err) return;
     const url = URL.createObjectURL(file);
     blobUrls.current.push(url);
-    patchDraft("youtube", { thumbFile: file, thumbUrl: url, thumbKey: null });
+    patchDraft(p, { thumbFile: file, thumbUrl: url, thumbKey: null });
   }
 
   /** İçerik → medya (sil / yükle / sırala) → hedefler → (şimdi ise) paylaş. */
@@ -497,11 +487,12 @@ export default function SocialComposer({
         });
       }
 
-      // YouTube kapağı (yalnızca normal videoda kullanılır).
+      // Kapak görselleri (YouTube video, IG/FB Reels ve video).
+      const singleVideo = items.length === 1 && items[0]!.kind === "video";
       const thumbKeys: Partial<Record<SocialPlatformKey, string | null>> = {};
       for (const p of platforms) {
         const d = drafts[p];
-        if (p !== "youtube" || formatOf(p) !== "video" || !d) continue;
+        if (!coverSupport(p, formatOf(p), singleVideo) || !d) continue;
         if (d.thumbFile) {
           setPhase({ kind: "working", step: "Kapak görseli yükleniyor…" });
           const fd = new FormData();
@@ -584,7 +575,8 @@ export default function SocialComposer({
 
   /* ───────────── sonuç ekranları ───────────── */
 
-  const targetList = (targets: SerializedTarget[]) => (
+  /** `editCover`: yayınlanmış videonun kapağı buradan değiştirilebilir (Düzenle). */
+  const targetList = (targets: SerializedTarget[], editCover = false) => (
     <ul className="space-y-2">
       {targets.map((t) => (
         <li key={t.platform} className="flex flex-wrap items-start gap-2 rounded-xl bg-zinc-50 px-3 py-2.5 text-sm">
@@ -611,6 +603,19 @@ export default function SocialComposer({
           ) : (
             <span className="ml-auto text-zinc-500">Sırada</span>
           )}
+          {editCover && postId ? (
+            <div className="w-full">
+              <PublishedCoverEditor
+                postId={postId}
+                target={t}
+                singleVideo={items.length === 1 && items[0]!.kind === "video"}
+                onUpdated={(st) => {
+                  setLive(st.targets);
+                  onChanged();
+                }}
+              />
+            </div>
+          ) : null}
         </li>
       ))}
     </ul>
@@ -722,8 +727,11 @@ export default function SocialComposer({
             </p>
           ) : locked ? (
             <div className="space-y-3">
-              <p className="text-sm text-zinc-600">Bu paylaşım yayında — düzenlenemez. Kaldırmak için listedeki “Sil”i kullanın.</p>
-              {targetList(live)}
+              <p className="text-sm text-zinc-600">
+                Bu paylaşım yayında — metin ve medya düzenlenemez, video kapağı aşağıdan değiştirilebilir. Kaldırmak için
+                listedeki “Sil”i kullanın.
+              </p>
+              {targetList(live, true)}
             </div>
           ) : (
             <fieldset disabled={working} className="space-y-5">
@@ -917,48 +925,26 @@ export default function SocialComposer({
                               options={PRIVACY_OPTIONS.youtube!}
                             />
                           </label>
-                          {formatOf(p) === "video" ? (
-                            <div className="text-xs text-zinc-600 sm:col-span-2">
-                              <p>
-                                Kapak görseli <span className="text-zinc-400">· isteğe bağlı · 16:9, en az 640 px genişlik</span>
-                              </p>
-                              <input
-                                ref={thumbInput}
-                                type="file"
-                                accept={ACCEPTED_IMAGE_TYPES.join(",")}
-                                className="hidden"
-                                onChange={(e) => pickThumb(e.target.files?.[0])}
-                              />
-                              <div className="mt-1 flex items-center gap-2">
-                                {drafts[p]?.thumbUrl ? (
-                                  <div className="relative aspect-video w-40 overflow-hidden rounded-lg bg-zinc-100">
-                                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                                    <img src={drafts[p]!.thumbUrl!} alt="Kapak" className="h-full w-full object-cover" />
-                                    <button
-                                      type="button"
-                                      aria-label="Kapağı kaldır"
-                                      className="absolute right-1 top-1 rounded-full bg-white/90 p-0.5 text-rose-600"
-                                      onClick={() => patchDraft(p, { thumbKey: null, thumbUrl: null, thumbFile: null })}
-                                    >
-                                      <X className="size-3.5" />
-                                    </button>
-                                  </div>
-                                ) : null}
-                                <button
-                                  type="button"
-                                  onClick={() => thumbInput.current?.click()}
-                                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white px-3 text-xs font-medium text-zinc-700 ring-1 ring-zinc-200 hover:ring-zinc-400"
-                                >
-                                  <ImagePlus className="size-4" aria-hidden />
-                                  {drafts[p]?.thumbUrl ? "Değiştir" : "Kapak seç"}
-                                </button>
-                              </div>
-                              {thumbError ? <p className="mt-1 text-rose-700">{thumbError}</p> : null}
-                              <p className="mt-1 text-zinc-400">Kanal YouTube&apos;da telefonla doğrulanmış olmalı; değilse video kapaksız yüklenir.</p>
-                            </div>
-                          ) : null}
                         </div>
                       ) : null}
+                      {(() => {
+                        const cover = coverSupport(p, formatOf(p), items.length === 1 && items[0]!.kind === "video");
+                        if (!cover || p === "tiktok") return null;
+                        return (
+                          <div className="mt-2">
+                            <CoverPicker
+                              url={drafts[p]?.thumbUrl ?? null}
+                              aspect={cover.aspect}
+                              hint={cover.hint}
+                              note={COVER_NOTE[p]}
+                              error={thumbError?.platform === p ? thumbError.message : null}
+                              disabled={working}
+                              onPick={(f) => pickThumb(p, f)}
+                              onRemove={() => patchDraft(p, { thumbKey: null, thumbUrl: null, thumbFile: null })}
+                            />
+                          </div>
+                        );
+                      })()}
                       {p === "tiktok" ? (
                         <TiktokPostSettings
                           tenantId={tenantId}

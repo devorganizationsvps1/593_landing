@@ -186,22 +186,36 @@ export async function normalizeImage(
   };
 }
 
-/** YouTube kapak sınırı 2 MB; önerilen 1280×720, en az 640 px genişlik. */
+/**
+ * Kapak sınırı 2 MB (YouTube'un sınırı, diğerleri için de yeterli); en az
+ * 640 px genişlik. YouTube 16:9, Instagram / Facebook Reels 9:16 kapak bekler.
+ */
 export const THUMBNAIL_MAX_BYTES = 2 * 1024 * 1024;
 export const THUMBNAIL_MIN_WIDTH = 640;
 /** Panelden yüklenebilecek ham kapak dosyası (proxy gövde sınırının altında). */
 export const THUMBNAIL_UPLOAD_MAX_BYTES = 10 * 1024 * 1024;
 
 /**
- * Kapak görselini JPEG'e çevirip (en çok 1920×1080, 2 MB altı) depolar.
- * Geçersiz / küçük görselde açıklayıcı hata fırlatır.
+ * Kapak görselini JPEG'e çevirip (yatayda en çok 1920×1080, dikeyde
+ * 1080×1920; 2 MB altı) depolar. Geçersiz / küçük görselde açıklayıcı hata fırlatır.
  */
 export async function storeThumbnail(postId: string, input: Buffer): Promise<{ key: string; width: number; height: number }> {
   let base: Sharp;
   try {
+    const meta = await sharp(input, { failOn: "error" }).rotate().metadata();
+    // EXIF döndürmesi sonrası gerçek yön (5–8 → genişlik/yükseklik yer değiştirir).
+    const swap = (meta.orientation ?? 1) >= 5;
+    const w = (swap ? meta.height : meta.width) ?? 0;
+    const h = (swap ? meta.width : meta.height) ?? 0;
+    const portrait = h > w;
     base = sharp(input, { failOn: "error" })
       .rotate()
-      .resize({ width: 1920, height: 1080, fit: "inside", withoutEnlargement: true })
+      .resize({
+        width: portrait ? 1080 : 1920,
+        height: portrait ? 1920 : 1080,
+        fit: "inside",
+        withoutEnlargement: true,
+      })
       .flatten({ background: "#ffffff" });
     await base.clone().metadata();
   } catch {
@@ -214,7 +228,7 @@ export async function storeThumbnail(postId: string, input: Buffer): Promise<{ k
   }
   if (!out || out.data.length > THUMBNAIL_MAX_BYTES) throw new Error("Kapak 2 MB altına indirilemedi");
   if (out.info.width < THUMBNAIL_MIN_WIDTH) {
-    throw new Error(`Kapak en az ${THUMBNAIL_MIN_WIDTH} px genişliğinde olmalı (16:9 yatay görsel önerilir)`);
+    throw new Error(`Kapak en az ${THUMBNAIL_MIN_WIDTH} px genişliğinde olmalı`);
   }
   const key = newKey(postId, "image/jpeg");
   if (s3Enabled()) await s3Put(key, out.data, "image/jpeg");

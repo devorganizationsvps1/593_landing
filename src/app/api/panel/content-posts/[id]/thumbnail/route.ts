@@ -20,7 +20,7 @@ export const runtime = "nodejs";
 type Ctx = { params: Promise<{ id: string }> };
 
 /**
- * POST (multipart, `file`) — YouTube kapak görseli yükler: JPEG'e çevrilir,
+ * POST (multipart, `file`) — kapak görseli (YouTube, IG/FB Reels ve video) yükler: JPEG'e çevrilir,
  * { key, url } döner. Hedefe bağlanması paylaşım ayarları (PUT publish) ile olur.
  */
 export async function POST(request: Request, ctx: Ctx) {

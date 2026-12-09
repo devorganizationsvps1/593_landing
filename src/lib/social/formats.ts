@@ -118,6 +118,43 @@ export function youtubeTitleFrom(title: string | null | undefined, caption: stri
   return t ? t.slice(0, YOUTUBE_TITLE_LIMIT) : null;
 }
 
+/**
+ * Özel kapak görseli destekleniyor mu? Yalnızca videolu paylaşımlarda:
+ * YouTube normal video (Shorts'ta API kapağı kullanmıyor), Instagram ve
+ * Facebook Reels ya da tek videolu gönderi. TikTok API'si özel görsel kabul
+ * etmez (yalnızca videodan kare seçilir), hikâyelerde ve carousel'de kapak yoktur.
+ * `singleVideo`: medya tek bir video mu (gönderi biçiminde gerekli); bilinmiyorsa
+ * (sunucuda ayar kaydı) true verilir.
+ */
+export function coverSupport(
+  platform: SocialPlatformKey,
+  format: PublishFormat,
+  singleVideo: boolean,
+): { aspect: "16:9" | "9:16"; hint: string } | null {
+  if (platform === "youtube") {
+    return format === "video" ? { aspect: "16:9", hint: "16:9, en az 640 px genişlik (önerilen 1280×720)" } : null;
+  }
+  if (platform === "instagram" || platform === "facebook") {
+    if (format === "reel" || (format === "post" && singleVideo)) {
+      return { aspect: "9:16", hint: "dikey 9:16 önerilir (1080×1920), en az 640 px genişlik" };
+    }
+  }
+  return null;
+}
+
+/**
+ * Yayınlanmış paylaşımın kapağı sonradan değiştirilebilir mi? YouTube ve
+ * Facebook videolarında evet; Instagram API'si yayınlanmış gönderiyi
+ * düzenlemeye izin vermez.
+ */
+export function coverEditableAfterPublish(
+  platform: SocialPlatformKey,
+  format: PublishFormat,
+  singleVideo: boolean,
+): boolean {
+  return (platform === "youtube" || platform === "facebook") && coverSupport(platform, format, singleVideo) !== null;
+}
+
 /** Yükleme sınırları. */
 export const MAX_MEDIA_PER_POST = 35;
 export const MAX_IMAGE_BYTES = 30 * 1024 * 1024;
