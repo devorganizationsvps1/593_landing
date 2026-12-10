@@ -6,6 +6,7 @@ import {
   destinationFromType,
   destinationFromUrl,
   emptyTotals,
+  goalLabel,
   metaGoal,
   metricsOf,
   previousRange,
@@ -116,9 +117,11 @@ describe("previousRange", () => {
 describe("structure → goal", () => {
   it("maps Meta objectives and falls back to the campaign name", () => {
     expect(metaGoal("OUTCOME_TRAFFIC")).toBe("traffic");
+    expect(metaGoal("OUTCOME_TRAFFIC", "IG | Trafik | Profil")).toBe("profile");
     expect(metaGoal("OUTCOME_SALES")).toBe("sales");
     expect(metaGoal("OUTCOME_AWARENESS")).toBe("other");
     expect(metaGoal("", "TR | Trafik | Blog")).toBe("traffic");
+    expect(metaGoal("", "Instagram profil ziyaret")).toBe("profile");
     expect(metaGoal(null, "isimsiz")).toBe("sales");
   });
 
@@ -166,7 +169,7 @@ describe("assess by goal", () => {
     const cheap = t({ spend: 500, impressions: 100_000, reach: 60_000, clicks: 3200, linkClicks: 2500, lpv: 2200 });
     const a = assess({ cur: cheap, benchmark: trafficBench, kind: "ecommerce", minSpend: 100, goal: "traffic", destination: "website" });
     expect(a.verdict).toBe("good");
-    expect(a.reasons[0]).toContain("Ziyaret (LPV) maliyeti");
+    expect(a.reasons[0]).toContain("Web ziyaret (LPV) maliyeti");
 
     const asSales = assess({ cur: cheap, benchmark: trafficBench, kind: "ecommerce", minSpend: 100 });
     expect(asSales.verdict).toBe("bad");
@@ -179,13 +182,23 @@ describe("assess by goal", () => {
     expect(a.reasons.join(" ")).toContain("sayfaya ulaşıyor");
   });
 
-  it("profile destination ignores LPV: profile-visit cost on link clicks", () => {
+  it("Instagram traffic ignores LPV: visit cost on link clicks", () => {
     const profileBench = t({ spend: 1000, impressions: 200_000, reach: 100_000, clicks: 5000, linkClicks: 2000 });
     const cur = t({ spend: 300, impressions: 60_000, reach: 40_000, clicks: 1500, linkClicks: 900 });
     const a = assess({ cur, benchmark: profileBench, kind: "ecommerce", minSpend: 100, goal: "profile", destination: "profile" });
     expect(a.verdict).toBe("good");
-    expect(a.reasons[0]).toContain("Profil ziyareti maliyeti");
+    expect(a.reasons[0]).toContain("Instagram ziyaret maliyeti");
     expect(a.reasons.join(" ")).not.toContain("sayfaya ulaşıyor");
+  });
+
+  it("keeps website and Instagram traffic in separate structure goals", () => {
+    expect(goalLabel("traffic", "ecommerce")).toBe("Web sitesi trafik");
+    expect(goalLabel("profile", "ecommerce")).toBe("Instagram trafik");
+    const namedIg = resolveStructure({
+      objective: "OUTCOME_TRAFFIC",
+      name: "TR | IG Trafik | Profil",
+    });
+    expect(namedIg).toMatchObject({ goal: "profile", destination: "profile" });
   });
 
   it("trafficCost compares both sides on the same basis", () => {

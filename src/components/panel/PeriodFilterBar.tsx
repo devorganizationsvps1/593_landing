@@ -33,11 +33,15 @@ export default function PeriodFilterBar({
     navLabelText: string,
     custom?: { start: string; end: string },
   ) {
-    const href = buildPeriodHref(pathname || "/", {
-      period,
-      start: custom?.start,
-      end: custom?.end,
-    });
+    const href = buildPeriodHref(
+      pathname || "/",
+      {
+        period,
+        start: custom?.start,
+        end: custom?.end,
+      },
+      searchParams,
+    );
     navigate(href, { key: period, label: navLabelText });
   }
 

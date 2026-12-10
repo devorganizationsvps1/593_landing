@@ -262,15 +262,29 @@ export async function syncAdLevelLookbackRange(): Promise<{
   return { from: addDaysYmd(today, -SYNC_AD_LEVEL_DAYS), to: today };
 }
 
+/**
+ * Dönem URL'si üretir. Mevcut sorgu verilirse period/start/end dışındaki
+ * parametreler korunur (örn. Meta/Google kontrolde `brand`).
+ */
 export function buildPeriodHref(
   pathname: string,
   opts: { period: PanelPeriod; start?: string; end?: string },
+  currentSearch?: string | URLSearchParams | null,
 ): string {
-  const q = new URLSearchParams();
+  const q = currentSearch
+    ? new URLSearchParams(
+        typeof currentSearch === "string"
+          ? currentSearch
+          : currentSearch.toString(),
+      )
+    : new URLSearchParams();
   q.set("period", opts.period);
   if (opts.period === "custom") {
     if (opts.start) q.set("start", opts.start);
     if (opts.end) q.set("end", opts.end);
+  } else {
+    q.delete("start");
+    q.delete("end");
   }
   const qs = q.toString();
   return qs ? `${pathname}?${qs}` : pathname;

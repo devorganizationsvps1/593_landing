@@ -9,18 +9,19 @@ export type TenantKind = "ecommerce" | "lead";
  * Analiz hedefi — reklam setinin yapısından (optimizasyon hedefi + yönlendirme) ve
  * kampanya hedefinden çıkar. KPI'lar hedefe göre okunur:
  *  - sales:   dönüşüm hedefli → ROAS (e-ticaret) / CPA (lead), huni
- *  - traffic: web sitesine trafik → ziyaret (LPV) maliyeti, sayfaya ulaşma oranı
- *  - profile: Instagram / Facebook profiline yönlendirme → profil ziyareti maliyeti, etkileşim
+ *  - traffic: web sitesi trafik → ziyaret (LPV) maliyeti, sayfaya ulaşma, CTR
+ *  - profile: Instagram (profil) trafik → Instagram ziyaret maliyeti, CTR, etkileşim
  *  - other:   bilinirlik / etkileşim / video → CPM, kanca-tutma, etkileşim
  * Kreatif metrikleri (CTR, kanca, tutma, etkileşim) her hedefte ayrıca incelenir.
+ * Web sitesi ve Instagram trafik ayrı gruplardır; KPI ve gidişat birbirine karışmaz.
  */
 export type AdGoal = "sales" | "traffic" | "profile" | "other";
 export const AD_GOALS: readonly AdGoal[] = ["sales", "traffic", "profile", "other"];
 
 export function goalLabel(goal: AdGoal, kind: TenantKind): string {
   if (goal === "sales") return kind === "ecommerce" ? "Satış" : "Dönüşüm (lead)";
-  if (goal === "traffic") return "Web sitesi trafiği";
-  if (goal === "profile") return "Profil ziyareti";
+  if (goal === "traffic") return "Web sitesi trafik";
+  if (goal === "profile") return "Instagram trafik";
   return "Bilinirlik / etkileşim";
 }
 
@@ -31,9 +32,9 @@ export function goalKpiNote(goal: AdGoal, kind: TenantKind): string {
       ? "ROAS, CPA, dönüşüm oranı ve satın alma hunisiyle okunur."
       : "CPA (dönüşüm başına maliyet) ve dönüşüm oranıyla okunur.";
   if (goal === "traffic")
-    return "Ziyaret (LPV) maliyeti, tıklamanın sayfaya ulaşma oranı ve bağlantı CTR'ıyla okunur; satış beklenmez.";
+    return "Web sitesi trafik: ziyaret (LPV) maliyeti, tıklamanın sayfaya ulaşma oranı ve bağlantı CTR'ıyla okunur; Instagram KPI'larıyla karıştırılmaz.";
   if (goal === "profile")
-    return "Profil ziyareti (bağlantı tıklaması) maliyeti, bağlantı CTR'ı ve etkileşimle okunur; sitede ölçüm yoktur.";
+    return "Instagram trafik: profil ziyareti maliyeti, bağlantı CTR'ı ve etkileşimle okunur; LPV / site hunisi beklenmez.";
   return "CPM, kanca / tutma ve etkileşim oranıyla okunur; tıklama ve satış beklenmez.";
 }
 
@@ -49,7 +50,7 @@ export type AdDestination =
 
 export const DESTINATION_LABEL: Record<AdDestination, string> = {
   website: "Web sitesi",
-  profile: "Instagram / Facebook profili",
+  profile: "Instagram profili",
   messaging: "Mesajlaşma (WhatsApp / DM)",
   form: "Anlık form",
   onsite: "Gönderi / video",
@@ -136,15 +137,20 @@ export const destinationTypeLabel = (raw: string): string =>
   !raw ? "–" : (DESTINATION_TYPE_LABEL[raw.toUpperCase()] ?? pretty(raw));
 
 const TRAFFIC_NAME = /trafik|traffic|t[ıi]klama|\bclicks?\b|ziyaret/i;
+/** Instagram / profil trafiği — web sitesi trafiğinden ayrı okunur. */
+const PROFILE_NAME =
+  /instagram|\big\b|profil|profile|takip[çc]i|followers?/i;
 const OTHER_NAME =
-  /bilinirlik|awareness|eri[şs]im|\breach\b|etkile[şs]im|engagement|video\s*(g[öo]r[üu]nt[üu]lenme|views?)|be[ğg]eni|takip[çc]i/i;
+  /bilinirlik|awareness|eri[şs]im|\breach\b|etkile[şs]im|engagement|video\s*(g[öo]r[üu]nt[üu]lenme|views?)|be[ğg]eni/i;
 const SALES_NAME =
   /sat[ıi][şs]|sales|d[öo]n[üu][şs][üu]m|conversion|purchase|katalog|catalog|\bdpa\b|\basc\b|advantage|\blead\b|\bform\b/i;
 
 /** Hedef platformdan okunamadığında kampanya adından tahmin. Bulunamazsa null. */
-export function goalFromName(name: string): Exclude<AdGoal, "profile"> | null {
-  if (TRAFFIC_NAME.test(name)) return "traffic";
+export function goalFromName(name: string): AdGoal | null {
   if (SALES_NAME.test(name)) return "sales";
+  // "IG trafik" / "profil ziyaret" → Instagram; düz "trafik" → web sitesi.
+  if (PROFILE_NAME.test(name)) return "profile";
+  if (TRAFFIC_NAME.test(name)) return "traffic";
   if (OTHER_NAME.test(name)) return "other";
   return null;
 }
@@ -156,12 +162,18 @@ export function goalFromName(name: string): Exclude<AdGoal, "profile"> | null {
 export function metaGoal(
   objective: string | null | undefined,
   name = "",
-): Exclude<AdGoal, "profile"> {
+): AdGoal {
   const o = (objective ?? "").trim().toUpperCase();
-  if (META_TRAFFIC_OBJECTIVES.has(o)) return "traffic";
+  const fromName = goalFromName(name);
+  // Trafik objektifi tek başına web varsaymaz: isimde IG/profil varsa Instagram trafik.
+  if (META_TRAFFIC_OBJECTIVES.has(o)) {
+    if (fromName === "profile") return "profile";
+    return "traffic";
+  }
   if (META_SALES_OBJECTIVES.has(o)) return "sales";
+  if (fromName) return fromName;
   if (o && o !== "UNKNOWN") return "other";
-  return goalFromName(name) ?? "sales";
+  return "sales";
 }
 
 const CONVERSION_OPTIMIZATIONS = new Set([
@@ -265,6 +277,7 @@ export function resolveStructure(i: {
 
   let destination = destinationFromType(destType);
   if (!destination && PROFILE_OPTIMIZATIONS.has(opt)) destination = "profile";
+  if (!destination && PROFILE_NAME.test(i.name ?? "")) destination = "profile";
   if (!destination) {
     const votes = new Map<AdDestination, number>();
     for (const u of i.linkUrls ?? []) {
@@ -272,10 +285,16 @@ export function resolveStructure(i: {
       if (d) votes.set(d, (votes.get(d) ?? 0) + 1);
     }
     const top = [...votes.entries()].sort((x, y) => y[1] - x[1])[0]?.[0];
-    destination = top ?? ((i.lpv ?? 0) > 0 ? "website" : "unknown");
+    // LPV varsa web; aksi halde isim/objektif Instagram trafik diyorsa profil.
+    if (top) destination = top;
+    else if ((i.lpv ?? 0) > 0) destination = "website";
+    else if (PROFILE_NAME.test(i.name ?? "") || goalFromName(i.name ?? "") === "profile")
+      destination = "profile";
+    else destination = "unknown";
   }
 
   let goal: AdGoal;
+  // Instagram / profil yönlendirme her zaman kendi grubunda (web LPV KPI'larıyla karışmaz).
   if (destination === "profile" || PROFILE_OPTIMIZATIONS.has(opt)) goal = "profile";
   else if (CONVERSION_OPTIMIZATIONS.has(opt)) goal = "sales";
   else if (TRAFFIC_OPTIMIZATIONS.has(opt)) goal = "traffic";
@@ -285,6 +304,8 @@ export function resolveStructure(i: {
     // Etkileşim hedefli görünüp markanın dönüşümünü üretiyorsa (ör. mesajlaşma) dönüşüm KPI'larıyla okunur.
     if (goal === "other" && (i.conversions ?? 0) > 0) goal = "sales";
   }
+  // Trafik objektifi + web yönlendirme netse Instagram grubuna kaçmasın.
+  if (goal === "profile" && destination === "website") goal = "traffic";
   return { goal, destination, objective, optimizationGoal: opt, destinationType: destType, inferred };
 }
 
@@ -460,16 +481,18 @@ export const TRAFFIC_BASIS_LABEL: Record<TrafficBasis, string> = {
   click: "Tıklama maliyeti",
 };
 
-/** Ziyaret maliyetinin ekranda adı: profil hedefinde "profil ziyareti". */
+/** Ziyaret maliyetinin ekranda adı — web LPV vs Instagram profil ayrı. */
 export function visitCostLabel(goal: AdGoal, basis: TrafficBasis): string {
-  if (goal === "profile" && basis === "link") return "Profil ziyareti maliyeti";
+  if (goal === "profile" && basis === "link") return "Instagram ziyaret maliyeti";
+  if (goal === "traffic" && basis === "lpv") return "Web ziyaret (LPV) maliyeti";
+  if (goal === "traffic" && basis === "link") return "Web bağlantı tıklama maliyeti";
   return TRAFFIC_BASIS_LABEL[basis];
 }
 
 /** Kıyas grubunun cümle içindeki adı. */
 export function goalGroupName(goal: AdGoal): string {
-  if (goal === "traffic") return "trafik";
-  if (goal === "profile") return "profil ziyareti";
+  if (goal === "traffic") return "web sitesi trafik";
+  if (goal === "profile") return "Instagram trafik";
   if (goal === "other") return "grup";
   return "marka";
 }

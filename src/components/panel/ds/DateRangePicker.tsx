@@ -42,14 +42,15 @@ export function DateRangePicker({
     navLabelText: string,
     custom?: { start: string; end: string },
   ) {
-    let href = buildPeriodHref(pathname || "/", {
-      period,
-      start: custom?.start,
-      end: custom?.end,
-    });
-    if (compareOn) {
-      href += href.includes("?") ? "&compare=1" : "?compare=1";
-    }
+    const href = buildPeriodHref(
+      pathname || "/",
+      {
+        period,
+        start: custom?.start,
+        end: custom?.end,
+      },
+      searchParams,
+    );
     navigate(href, { key: period, label: navLabelText });
   }
 

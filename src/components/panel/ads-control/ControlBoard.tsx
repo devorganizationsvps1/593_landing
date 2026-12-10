@@ -15,7 +15,6 @@ import SyncButton from "@/components/panel/SyncButton";
 import {
   DESTINATION_LABEL,
   destinationTypeLabel,
-  goalKpiNote,
   goalLabel,
   objectiveLabel,
   optimizationLabel,
@@ -44,12 +43,13 @@ import type {
   ControlSnapshot,
   DayTotals,
 } from "@/lib/panel/ads-control/load";
+import { formatYmdTr } from "@/lib/date/tr";
 import { ShareCompareChart, type SharePoint } from "@/components/panel/ads-control/ControlCharts";
 import {
   Card,
-  CreativeCell,
   dash,
   Delta,
+  Findings,
   FindingsRow,
   Funnel,
   GOAL_COLOR,
@@ -63,7 +63,6 @@ import {
   SERIES_B,
   SEVERITY_DOT,
   ShareMeter,
-  Stat,
   Tabs,
   Td,
   Th,
@@ -157,7 +156,7 @@ function goalKpis(g: ControlGoalSummary, kind: TenantKind, cur: string): Kpi[] {
   if (g.goal === "traffic") {
     return [
       spend,
-      { label: "Ziyaret maliyeti", value: dash(visitCost(m), unit), delta: <Delta cur={visitCost(m)} prev={visitCost(pm)} inverse />, hint: m.cpLpv != null ? "harcama / LPV" : "harcama / bağlantı tıklaması" },
+      { label: "Web ziyaret maliyeti", value: dash(visitCost(m), unit), delta: <Delta cur={visitCost(m)} prev={visitCost(pm)} inverse />, hint: m.cpLpv != null ? "harcama / LPV" : "harcama / bağlantı tıklaması" },
       { label: "Sayfa ziyareti (LPV)", value: formatNumber(t.lpv), delta: <Delta cur={t.lpv} prev={p.lpv} /> },
       { label: "Sayfaya ulaşma", value: pct(m.lpvRate, 0), delta: <Delta cur={m.lpvRate} prev={pm.lpvRate} />, hint: `LPV / tıklama · eşik %${THRESHOLDS.lpvRateWeak}` },
       { label: "Bağlantı CTR", value: pct(m.ctrEff), delta: <Delta cur={m.ctrEff} prev={pm.ctrEff} /> },
@@ -166,8 +165,8 @@ function goalKpis(g: ControlGoalSummary, kind: TenantKind, cur: string): Kpi[] {
   if (g.goal === "profile") {
     return [
       spend,
-      { label: "Profil ziyareti maliyeti", value: dash(m.linkCpc, unit), delta: <Delta cur={m.linkCpc} prev={pm.linkCpc} inverse /> },
-      { label: "Profil ziyareti", value: formatNumber(t.linkClicks), delta: <Delta cur={t.linkClicks} prev={p.linkClicks} />, hint: "bağlantı tıklaması" },
+      { label: "Instagram ziyaret maliyeti", value: dash(m.linkCpc, unit), delta: <Delta cur={m.linkCpc} prev={pm.linkCpc} inverse />, hint: "harcama / profil bağlantı tıklaması" },
+      { label: "Instagram ziyareti", value: formatNumber(t.linkClicks), delta: <Delta cur={t.linkClicks} prev={p.linkClicks} />, hint: "bağlantı tıklaması (profil)" },
       { label: "Bağlantı CTR", value: pct(m.ctrEff), delta: <Delta cur={m.ctrEff} prev={pm.ctrEff} /> },
       { label: "Etkileşim oranı", value: pct(m.engagementRate), delta: <Delta cur={m.engagementRate} prev={pm.engagementRate} /> },
     ];
@@ -211,7 +210,7 @@ function goalColumns(goal: AdGoal, kind: TenantKind, cur: string): Col[] {
   }
   if (goal === "traffic") {
     return [
-      { head: "Ziyaret maliyeti", cell: (r) => <>{dash(visitCost(r.metrics), money)}<Delta cur={visitCost(r.metrics)} prev={r.prevMetrics ? visitCost(r.prevMetrics) : null} inverse /></> },
+      { head: "Web ziyaret mal.", cell: (r) => <>{dash(visitCost(r.metrics), money)}<Delta cur={visitCost(r.metrics)} prev={r.prevMetrics ? visitCost(r.prevMetrics) : null} inverse /></> },
       { head: "Ziyaret (LPV)", cell: (r) => formatNumber(r.totals.lpv) },
       { head: "Sayfaya ulaşma", cell: (r) => pct(r.metrics.lpvRate, 0) },
       { head: "Bağl. tıklama mal.", cell: (r) => dash(r.metrics.linkCpc, money) },
@@ -220,9 +219,10 @@ function goalColumns(goal: AdGoal, kind: TenantKind, cur: string): Col[] {
   }
   if (goal === "profile") {
     return [
-      { head: "Profil ziyareti mal.", cell: (r) => <>{dash(r.metrics.linkCpc, money)}<Delta cur={r.metrics.linkCpc} prev={r.prevMetrics?.linkCpc ?? null} inverse /></> },
-      { head: "Profil ziyareti", cell: (r) => formatNumber(r.totals.linkClicks) },
+      { head: "IG ziyaret mal.", cell: (r) => <>{dash(r.metrics.linkCpc, money)}<Delta cur={r.metrics.linkCpc} prev={r.prevMetrics?.linkCpc ?? null} inverse /></> },
+      { head: "IG ziyareti", cell: (r) => formatNumber(r.totals.linkClicks) },
       { head: "Bağlantı CTR", cell: (r) => pct(r.metrics.linkCtr) },
+      { head: "Etkileşim", cell: (r) => pct(r.metrics.engagementRate) },
       freq,
     ];
   }
@@ -233,7 +233,23 @@ function goalColumns(goal: AdGoal, kind: TenantKind, cur: string): Col[] {
   ];
 }
 
-function EntityTable({
+/** Ana KPI (satır kartında büyük gösterilir). */
+function leadMetric(r: Row, goal: AdGoal, kind: TenantKind, currency: string): { label: string; value: string } {
+  const money = (n: number) => unitMoney(n, currency);
+  if (goal === "sales" && kind === "ecommerce")
+    return { label: "ROAS", value: dash(r.metrics.roas, (n) => `${formatNumber(n, 2)}x`) };
+  if (goal === "sales") return { label: "CPA", value: dash(r.metrics.cpa, money) };
+  if (goal === "traffic")
+    return {
+      label: r.metrics.cpLpv != null ? "Web ziyaret mal." : "Bağl. tıklama mal.",
+      value: dash(r.metrics.cpLpv ?? r.metrics.linkCpc, money),
+    };
+  if (goal === "profile") return { label: "IG ziyaret mal.", value: dash(r.metrics.linkCpc, money) };
+  return { label: "CPM", value: dash(r.metrics.cpm, money) };
+}
+
+/** Geniş tablo yerine tarama dostu satır kartları. */
+function EntityList({
   rows,
   goal,
   level,
@@ -246,82 +262,97 @@ function EntityTable({
   kind: TenantKind;
   currency: string;
 }) {
-  const cols = goalColumns(goal, kind, currency);
+  const cols = goalColumns(goal, kind, currency).slice(0, 3);
   const total = rows.reduce((s, r) => s + r.totals.spend, 0);
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead className="border-b border-zinc-100">
-          <tr>
-            <Th>{level === "campaign" ? "Karar" : "Durum"}</Th>
-            <Th>{level === "campaign" ? "Kampanya" : level === "adset" ? "Reklam seti" : "Reklam"}</Th>
-            <Th right>Harcama</Th>
-            {cols.map((c) => (
-              <Th key={c.head} right>{c.head}</Th>
-            ))}
-            <Th>Kreatif</Th>
-          </tr>
-        </thead>
-        {rows.map((r) => (
-          <tbody key={r.id} className="border-t border-zinc-100">
-            <tr>
-              <Td>
-                {r.decision ? (
-                  <div className="w-[10.5rem]">
-                    <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ${DECISION_CLASS[r.decision]}`}>
-                      {DECISION_LABEL[r.decision]}
-                    </span>
-                    <p className="mt-1 text-[11px] text-zinc-500">{r.decisionReason}</p>
-                  </div>
-                ) : (
-                  <Badge a={r.assessment} />
-                )}
-              </Td>
-              <Td>
-                <div className="flex items-start gap-2">
-                  {level === "ad" ? (
-                    r.thumbnailUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={r.thumbnailUrl} alt="" loading="lazy" className="h-10 w-10 shrink-0 rounded object-cover" />
+    <ul className="divide-y divide-zinc-100">
+      {rows.map((r) => {
+        const lead = leadMetric(r, goal, kind, currency);
+        const findings = r.findings.filter((f) => f.severity === "critical" || f.severity === "warning");
+        return (
+          <li key={r.id} className="px-4 py-4 sm:px-5">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:gap-6">
+              <div className="flex min-w-0 flex-1 gap-3">
+                {level === "ad" ? (
+                  r.thumbnailUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={r.thumbnailUrl} alt="" loading="lazy" className="h-12 w-12 shrink-0 rounded-lg object-cover" />
+                  ) : (
+                    <span className="h-12 w-12 shrink-0 rounded-lg bg-zinc-100" />
+                  )
+                ) : null}
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {r.decision ? (
+                      <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ${DECISION_CLASS[r.decision]}`}>
+                        {DECISION_LABEL[r.decision]}
+                      </span>
                     ) : (
-                      <span className="h-10 w-10 shrink-0 rounded bg-zinc-100" />
-                    )
-                  ) : null}
-                  <div className="min-w-0">
-                    <p className="max-w-[210px] truncate font-medium" title={r.name}>{r.name}</p>
-                    {r.parent ? (
-                      <p className="max-w-[210px] truncate text-[11px] text-zinc-400" title={r.parent}>{r.parent}</p>
+                      <Badge a={r.assessment} />
+                    )}
+                    {r.changeWindow ? (
+                      <span className="rounded-full bg-[#e91825]/10 px-2 py-0.5 text-[11px] font-medium text-[#e91825]">
+                        {r.changeWindow.kind === "creative" ? "Kreatif" : "Yapı"} · {formatYmdTr(r.changeWindow.since)}+
+                      </span>
                     ) : null}
-                    <p className="max-w-[210px] text-[11px] text-zinc-500">{structureText(r)}</p>
+                  </div>
+                  <p className="mt-1 truncate text-sm font-semibold text-zinc-900" title={r.name}>{r.name}</p>
+                  {r.parent ? (
+                    <p className="truncate text-[11px] text-zinc-400" title={r.parent}>{r.parent}</p>
+                  ) : null}
+                  <p className="mt-0.5 line-clamp-1 text-[11px] text-zinc-500">{structureText(r)}</p>
+                  {r.decisionReason ? (
+                    <p className="mt-1 text-[11px] text-zinc-500">{r.decisionReason}</p>
+                  ) : null}
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {r.topAudience ? (
+                      <span className="rounded-md bg-zinc-100 px-2 py-0.5 text-[11px] text-zinc-700" title="En çok harcanan kitle">
+                        Kitle: {r.topAudience.summary}
+                      </span>
+                    ) : null}
+                    <span className="rounded-md bg-zinc-100 px-2 py-0.5 text-[11px] text-zinc-700">
+                      Kreatif: {r.creative.level === "high" ? "güçlü" : r.creative.level === "low" ? "zayıf" : r.creative.level === "medium" ? "orta" : "yetersiz"}
+                      {r.metrics.hookRate != null ? ` · kanca ${formatNumber(r.metrics.hookRate, 1)}%` : ""}
+                    </span>
                   </div>
                 </div>
-              </Td>
-              <Td right>
-                {formatTry(r.totals.spend, currency)}
-                <ShareMeter share={total > 0 ? (r.totals.spend / total) * 100 : 0} color={GOAL_COLOR[goal]} />
-              </Td>
-              {cols.map((c) => (
-                <Td key={c.head} right>{c.cell(r)}</Td>
-              ))}
-              <Td>
-                <CreativeCell
-                  level={r.creative.level}
-                  score={r.creative.score}
-                  parts={r.creative.parts}
-                  values={{
-                    ctr: r.metrics.ctrEff,
-                    hook: r.metrics.hookRate,
-                    hold: r.metrics.holdRate,
-                    engagement: r.metrics.engagementRate,
-                  }}
-                />
-              </Td>
-            </tr>
-            <FindingsRow colSpan={cols.length + 4} items={r.findings} fallback={r.assessment} />
-          </tbody>
-        ))}
-      </table>
-    </div>
+              </div>
+
+              <div className="flex shrink-0 flex-wrap items-end gap-4 lg:w-[22rem] lg:justify-end">
+                <div className="text-right">
+                  <p className="text-[10px] uppercase tracking-wide text-zinc-400">Harcama</p>
+                  <p className="text-sm font-semibold tabular-nums">{formatTry(r.totals.spend, currency)}</p>
+                  <ShareMeter share={total > 0 ? (r.totals.spend / total) * 100 : 0} color={GOAL_COLOR[goal]} />
+                </div>
+                <div className="text-right">
+                  <p className="text-[10px] uppercase tracking-wide text-zinc-400">{lead.label}</p>
+                  <p className="text-sm font-semibold tabular-nums">{lead.value}</p>
+                </div>
+                {cols.slice(0, 2).map((c) => (
+                  <div key={c.head} className="hidden text-right sm:block">
+                    <p className="text-[10px] uppercase tracking-wide text-zinc-400">{c.head}</p>
+                    <p className="text-sm tabular-nums text-zinc-800">{c.cell(r)}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {findings.length > 0 || r.assessment.reasons.length > 0 ? (
+              <details className="mt-3 rounded-lg bg-zinc-50">
+                <summary className="cursor-pointer list-none px-3 py-2 text-[11px] font-medium text-zinc-600 [&::-webkit-details-marker]:hidden">
+                  {findings.length > 0
+                    ? `${findings.length} teşhis — detayı aç`
+                    : r.assessment.reasons.slice(0, 1).join(" · ")}
+                </summary>
+                <div className="border-t border-zinc-100 px-3 py-2.5">
+                  <Findings items={r.findings} fallback={r.assessment} fluid />
+                </div>
+              </details>
+            ) : null}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -335,7 +366,7 @@ function primaryKpi(goal: AdGoal, kind: TenantKind, cur: string, bench: ControlG
   if (goal === "traffic") {
     const lpv = bench.cur.lpv > 0;
     return {
-      title: lpv ? "ziyaret (LPV) maliyeti" : "bağlantı tıklama maliyeti",
+      title: lpv ? "web ziyaret (LPV) maliyeti" : "web bağlantı tıklama maliyeti",
       pick: (m: Metrics) => (lpv ? m.cpLpv : m.linkCpc),
       ref: lpv ? bench.metrics.cpLpv : bench.metrics.linkCpc,
       format: money,
@@ -343,7 +374,7 @@ function primaryKpi(goal: AdGoal, kind: TenantKind, cur: string, bench: ControlG
     };
   }
   if (goal === "profile")
-    return { title: "profil ziyareti maliyeti", pick: (m: Metrics) => m.linkCpc, ref: bench.metrics.linkCpc, format: money, better: "Düşük daha iyi." };
+    return { title: "Instagram ziyaret maliyeti", pick: (m: Metrics) => m.linkCpc, ref: bench.metrics.linkCpc, format: money, better: "Düşük daha iyi." };
   return { title: "CPM", pick: (m: Metrics) => m.cpm, ref: bench.metrics.cpm, format: money, better: "Düşük daha iyi." };
 }
 
@@ -351,9 +382,13 @@ function primaryKpi(goal: AdGoal, kind: TenantKind, cur: string, bench: ControlG
 function resultOf(goal: AdGoal | undefined, rows: ControlBreakdownRow[]) {
   const sum = (f: (t: Totals) => number) => rows.reduce((s, r) => s + f(r.totals), 0);
   if (goal === "traffic" && sum((t) => t.lpv) > 0)
-    return { name: "Ziyaret", cost: "Ziyaret mal.", get: (t: Totals) => t.lpv };
+    return { name: "Web ziyaret", cost: "Web ziyaret mal.", get: (t: Totals) => t.lpv };
   if ((goal === "traffic" || goal === "profile") && sum((t) => t.linkClicks) > 0)
-    return { name: goal === "profile" ? "Profil ziyareti" : "Bağl. tıklama", cost: "Ziyaret mal.", get: (t: Totals) => t.linkClicks };
+    return {
+      name: goal === "profile" ? "IG ziyareti" : "Bağl. tıklama",
+      cost: goal === "profile" ? "IG ziyaret mal." : "Web ziyaret mal.",
+      get: (t: Totals) => t.linkClicks,
+    };
   if (goal === "other" || sum((t) => t.conversions) <= 0)
     return { name: "Tıklama", cost: "CPC", get: (t: Totals) => t.clicks };
   return { name: "Dönüşüm", cost: "CPA", get: (t: Totals) => t.conversions };
@@ -546,9 +581,9 @@ function GenderList({
 
 const TABS = [
   { id: "campaigns", label: "Kampanyalar" },
-  { id: "adsets", label: "Reklam setleri" },
-  { id: "creatives", label: "Reklamlar ve kreatif" },
-  { id: "breakdowns", label: "Kitle ve zaman" },
+  { id: "adsets", label: "Setler" },
+  { id: "creatives", label: "Reklamlar" },
+  { id: "breakdowns", label: "Kitle" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
@@ -594,22 +629,13 @@ export default function ControlBoard({
     router.push(`${pathname}?${next.toString()}`);
   }
 
-  const header = (
-    <div>
-      <h2 className="text-lg font-semibold tracking-tight">Meta kontrol</h2>
-      <p className="mt-1 max-w-3xl text-sm text-zinc-500">
-        Meta reklamlarının salt okunur analizi. Her kampanya, reklam setinin yapısına (optimizasyon
-        hedefi ve yönlendirme) göre kendi KPI&apos;larıyla okunur: satış ROAS/CPA ile, web trafiği
-        ziyaret maliyetiyle, profil yönlendirmesi profil ziyaretiyle. Kreatif metrikleri her satırda
-        ayrıca incelenir. Hiçbir reklam değişikliği yapılmaz.
-      </p>
-    </div>
-  );
-
   if (!brand || !summary) {
     return (
       <div className="space-y-6">
-        {header}
+        <div>
+          <h2 className="text-xl font-semibold tracking-tight text-zinc-900">Meta kontrol</h2>
+          <p className="mt-1 text-sm text-zinc-500">Salt okunur analiz · reklam değiştirmez</p>
+        </div>
         <EmptyState title="Meta verisi yok" description="Bağlı Meta reklam hesabı olan marka bulunamadı." />
       </div>
     );
@@ -639,10 +665,10 @@ export default function ControlBoard({
             ? "Günlük ciro (dönüşüm değeri)"
             : "Günlük dönüşüm"
           : g.goal === "profile"
-            ? "Günlük profil ziyareti"
+            ? "Günlük Instagram ziyareti"
             : useLpv
-              ? "Günlük sayfa ziyareti (LPV)"
-              : "Günlük bağlantı tıklaması";
+              ? "Günlük web sayfa ziyareti (LPV)"
+              : "Günlük web bağlantı tıklaması";
       const format: VizFormat = useValue ? "money" : g.goal === "sales" ? "count1" : "count";
       return { goal: g.goal, title: `${label(g.goal)} — ${title}`, format, ...series(snapshot.daily, snapshot.prevDaily, [g.goal], pick) };
     });
@@ -668,28 +694,24 @@ export default function ControlBoard({
       return (
         <Card
           key={g.goal}
-          title={`${label(g.goal)} · ${list.length} ${level === "campaign" ? "kampanya" : level === "adset" ? "reklam seti" : "reklam"}`}
-          note={goalKpiNote(g.goal, kind)}
-          right={<GoalTag goal={g.goal} label={formatTry(g.cur.spend, cur)} />}
+          title={`${label(g.goal)}`}
+          note={`${list.length} ${level === "campaign" ? "kampanya" : level === "adset" ? "set" : "reklam"} · ${formatTry(g.cur.spend, cur)}`}
           flush
         >
           {level === "campaign" && list.length > 1 ? (
             <div className="border-b border-zinc-100 px-5 py-4">
-              <p className="mb-3 text-xs font-medium text-zinc-700">
-                Kampanyalara göre {kpi.title}{" "}
-                <span className="font-normal text-zinc-500">· {kpi.better}</span>
-              </p>
+              <p className="mb-3 text-xs text-zinc-500">Sıralama: {kpi.title}</p>
               <RankedBars
                 items={list.slice(0, 8).map((r) => ({ key: r.id, label: r.name, value: kpi.pick(r.metrics) }))}
                 format={kpi.format}
                 color={GOAL_COLOR[g.goal]}
                 reference={kpi.ref}
-                referenceLabel={`${label(g.goal)} grubu ortalaması`}
+                referenceLabel="Grup ortalaması"
                 emptyText="Bu KPI için yeterli veri yok."
               />
             </div>
           ) : null}
-          <EntityTable rows={list} goal={g.goal} level={level} kind={kind} currency={cur} />
+          <EntityList rows={list} goal={g.goal} level={level} kind={kind} currency={cur} />
         </Card>
       );
     });
@@ -698,54 +720,38 @@ export default function ControlBoard({
   const matrixSets = snapshot.adsetBreakdowns.slice(0, 12);
 
   return (
-    <div className="space-y-6">
-      {header}
-
-      <div className="flex flex-wrap items-center gap-3">
-        <select
-          aria-label="Marka"
-          value={brand.slug}
-          onChange={(e) => pickBrand(e.target.value)}
-          className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm"
-        >
-          {snapshot.brands.map((b) => (
-            <option key={b.slug} value={b.slug}>{b.name}</option>
-          ))}
-        </select>
-        <Suspense fallback={null}>
-          <PeriodFilterBar label={rangeLabel} />
-        </Suspense>
-        {snapshot.goals.length > 1 ? (
-          <Pills
-            ariaLabel="Hedef filtresi"
-            active={activeFilter}
-            onChange={setGoalFilter}
-            options={[
-              { id: "all" as GoalFilter, label: "Tüm hedefler" },
-              ...snapshot.goals.map((g) => ({ id: g.goal as GoalFilter, label: label(g.goal), color: GOAL_COLOR[g.goal] })),
-            ]}
-          />
-        ) : null}
-        <div className="ml-auto">
-          <SyncButton provider="meta" tenantSlug={brand.slug} compact label="Meta verisini çek" />
+    <div className="space-y-5">
+      {/* Üst: başlık + marka + sync */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-semibold tracking-tight text-zinc-900">Meta kontrol</h2>
+          <p className="mt-0.5 text-sm text-zinc-500">
+            Salt okunur · {rangeLabel}
+            {snapshot.endClamped ? " · bugün hariç" : ""}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Marka"
+            value={brand.slug}
+            onChange={(e) => pickBrand(e.target.value)}
+            className="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm font-medium"
+          >
+            {snapshot.brands.map((b) => (
+              <option key={b.slug} value={b.slug}>{b.name}</option>
+            ))}
+          </select>
+          <SyncButton provider="meta" tenantSlug={brand.slug} compact label="Veriyi çek" />
         </div>
       </div>
 
-      <p className="text-xs text-zinc-500">
-        {snapshot.startDate} → {snapshot.endDate} (önceki dönem {snapshot.prevStart} → {snapshot.prevEnd}) ·{" "}
-        {cur} · değerlendirme eşiği en az {formatTry(brand.minSpend, cur)} harcama · her satır kendi hedef
-        grubunun ortalamasıyla kıyaslanır · sıklık günlük ortalamadır.
-      </p>
-      {snapshot.endClamped ? (
-        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          Bugünün verisi kullanılmaz (yarım gün, dönüşümler 24–72 saat gecikmeli): dönem dünle sınırlandı.
-        </p>
-      ) : null}
+      <Suspense fallback={null}>
+        <PeriodFilterBar />
+      </Suspense>
+
       {anyInferred ? (
-        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          Bazı reklam setlerinin yapısı (optimizasyon hedefi, yönlendirme) henüz senkronlanmadı; bu
-          satırlarda hedef kampanya hedefi, kreatif bağlantısı ve veriden tahmin edildi ve &quot;(tahmin)&quot;
-          ile işaretlendi. &quot;Meta verisini çek&quot; ile netleşir.
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          Bazı setlerin yapısı henüz senkron değil (tahmin). Veriyi çekince netleşir.
         </p>
       ) : null}
 
@@ -753,59 +759,83 @@ export default function ControlBoard({
         <EmptyState title="Bu dönemde harcama yok" description="Seçilen dönemde bu markanın Meta harcaması bulunmuyor." />
       ) : (
         <>
-          <Card
-            title="Harcama hangi hedefe gidiyor?"
-            note="Kampanyalar reklam setinin yapısına göre gruplanır; her grup aşağıda kendi KPI'larıyla okunur."
-          >
-            <SegmentedBar
-              ariaLabel="Harcamanın hedeflere dağılımı"
-              format={(v) => formatTry(v, cur)}
-              segments={snapshot.goals.map((g) => ({ key: g.goal, label: label(g.goal), value: g.cur.spend, color: GOAL_COLOR[g.goal] }))}
-            />
-          </Card>
+          {/* Hedef filtresi + harcama dağılımı */}
+          <section className="rounded-2xl border border-zinc-200 bg-white p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="text-sm font-semibold text-zinc-900">Özet</h3>
+              {snapshot.goals.length > 1 ? (
+                <Pills
+                  ariaLabel="Hedef filtresi"
+                  active={activeFilter}
+                  onChange={setGoalFilter}
+                  options={[
+                    { id: "all" as GoalFilter, label: "Tümü" },
+                    ...snapshot.goals.map((g) => ({
+                      id: g.goal as GoalFilter,
+                      label: label(g.goal),
+                      color: GOAL_COLOR[g.goal],
+                    })),
+                  ]}
+                />
+              ) : null}
+            </div>
+            <div className="mt-4">
+              <SegmentedBar
+                ariaLabel="Harcamanın hedeflere dağılımı"
+                format={(v) => formatTry(v, cur)}
+                segments={snapshot.goals.map((g) => ({
+                  key: g.goal,
+                  label: label(g.goal),
+                  value: g.cur.spend,
+                  color: GOAL_COLOR[g.goal],
+                }))}
+              />
+            </div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {visibleGoals.map((g) => {
+                const kpis = goalKpis(g, kind, cur).slice(0, 3);
+                return (
+                  <div
+                    key={g.goal}
+                    className="rounded-xl border border-zinc-100 bg-zinc-50/80 px-3.5 py-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <GoalTag goal={g.goal} label={label(g.goal)} />
+                      <span className="text-[11px] tabular-nums text-zinc-400">
+                        %{formatNumber(g.spendShare, 0)}
+                      </span>
+                    </div>
+                    <dl className="mt-2.5 space-y-1.5">
+                      {kpis.map((k) => (
+                        <div key={k.label} className="flex items-baseline justify-between gap-2">
+                          <dt className="text-[11px] text-zinc-500">{k.label}</dt>
+                          <dd className="text-sm font-semibold tabular-nums text-zinc-900">
+                            {k.value}
+                            {k.delta}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
 
-          <div className="grid gap-4 xl:grid-cols-2">
-            {visibleGoals.map((g) => (
-              <Card
-                key={g.goal}
-                title={label(g.goal)}
-                note={goalKpiNote(g.goal, kind)}
-                right={<GoalTag goal={g.goal} label={`${g.campaigns} kampanya · harcamanın %${formatNumber(g.spendShare, 0)}'i`} />}
-              >
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                  {goalKpis(g, kind, cur).map((k) => (
-                    <Stat key={k.label} label={k.label} value={k.value} delta={k.delta} hint={k.hint} />
-                  ))}
-                </div>
-                <p className="mt-3 text-[11px] text-zinc-500">
-                  <span className="font-medium text-zinc-700">Kreatif:</span> CTR {pct(g.metrics.ctrEff)}
-                  <Delta cur={g.metrics.ctrEff} prev={g.prevMetrics.ctrEff} /> · kanca {pct(g.metrics.hookRate, 1)}
-                  <Delta cur={g.metrics.hookRate} prev={g.prevMetrics.hookRate} /> · tutma {pct(g.metrics.holdRate, 1)}
-                  <Delta cur={g.metrics.holdRate} prev={g.prevMetrics.holdRate} /> · etkileşim {pct(g.metrics.engagementRate)}
-                  <Delta cur={g.metrics.engagementRate} prev={g.prevMetrics.engagementRate} /> · sıklık{" "}
-                  {dash(g.metrics.frequency, (n) => formatNumber(n, 2))}
-                  <Delta cur={g.metrics.frequency} prev={g.prevMetrics.frequency} inverse />
-                </p>
-              </Card>
-            ))}
-          </div>
-
-          <Card title="Öncelikli aksiyonlar (en fazla 5)">
-            {actions.length === 0 ? (
-              <p className="text-sm text-zinc-400">Bu dönemde kural kitabına göre öncelikli aksiyon yok.</p>
-            ) : (
-              <ol className="space-y-3">
+          {/* Aksiyonlar — yalnızca varsa */}
+          {actions.length > 0 ? (
+            <section className="rounded-2xl border border-zinc-200 bg-white p-4 sm:p-5">
+              <h3 className="text-sm font-semibold text-zinc-900">Önce bunlara bak</h3>
+              <ol className="mt-3 space-y-3">
                 {actions.map((a, i) => (
-                  <li key={`${a.level}-${a.name}-${i}`} className="flex gap-3 text-sm">
+                  <li key={`${a.level}-${a.name}-${i}`} className="flex gap-3">
                     <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${SEVERITY_DOT[a.severity]}`} />
-                    <div>
-                      <p className="flex flex-wrap items-baseline gap-x-2">
-                        <span className="text-[11px] uppercase tracking-wide text-zinc-400">
-                          {a.level === "campaign" ? "Kampanya" : a.level === "adset" ? "Set" : "Reklam"}
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-zinc-900">
+                        <span className="text-zinc-400">
+                          {a.level === "campaign" ? "Kampanya" : a.level === "adset" ? "Set" : "Reklam"} ·{" "}
                         </span>
-                        <span className="font-medium">{a.name}</span>
-                        <GoalTag goal={a.goal} label={label(a.goal)} />
-                        <span className="text-xs text-zinc-400">{formatTry(a.spend, cur)}</span>
+                        {a.name}
                       </p>
                       <p className="text-xs text-zinc-700">{a.title}</p>
                       <p className="text-xs text-zinc-500">→ {a.action}</p>
@@ -813,160 +843,134 @@ export default function ControlBoard({
                   </li>
                 ))}
               </ol>
-            )}
-          </Card>
-
-          <div className="grid gap-4 xl:grid-cols-2">
-            <CompareTrendChart
-              title={activeFilter === "all" ? "Günlük harcama (tüm hedefler)" : `${label(activeFilter)} — günlük harcama`}
-              data={spend.points}
-              format="money"
-              currency={cur}
-              total={spend.total}
-              delta={deltaPct(spend.total, spend.prevTotal)}
-              variant="light"
-            />
-            {outcomes.map((o) => (
-              <CompareBarChart
-                key={o.goal}
-                title={o.title}
-                data={o.points}
-                format={o.format}
-                currency={cur}
-                total={o.total}
-                delta={deltaPct(o.total, o.prevTotal)}
-                variant="light"
-                color={GOAL_COLOR[o.goal]}
-              />
-            ))}
-          </div>
-
-          {funnelSteps ? (
-            <Card
-              title="Satış hunisi"
-              note="Yalnızca satış hedefli kampanyalar. Her adımın yanında bir önceki adımdan geçiş oranı; ⚠ kural kitabındaki zayıf eşiğin altı."
-            >
-              <Funnel steps={funnelSteps} />
-            </Card>
+            </section>
           ) : null}
 
-          <Tabs tabs={TABS} active={tab} onChange={setTab} />
+          {/* Detay sekmeleri öne alındı */}
+          <div className="space-y-4">
+            <Tabs tabs={TABS} active={tab} onChange={setTab} />
 
-          {tab === "campaigns" && (
-            <div className="space-y-4">
-              {levelSections(snapshot.campaigns, "campaign")}
-              <p className="text-[11px] text-zinc-500">
-                Karar (Ölçekle / Koru / Düzelt / Kapat / Bekle) kampanyanın kendi hedef grubuna göredir:
-                satışta {kind === "ecommerce" ? "ROAS" : brand.targetCpa == null ? "CPA (marka ortalaması)" : "hedef CPA"},
-                trafikte ziyaret maliyeti, profilde profil ziyareti maliyeti. Grupta tek kampanya varsa kıyas
-                kendisiyledir; önceki döneme göre değişime bakın. &quot;Karma yapı&quot;: kampanyada farklı
-                hedef/yönlendirmede setler var, set sekmesinden okuyun.
-              </p>
-            </div>
-          )}
+            {tab === "campaigns" && (
+              <div className="space-y-4">{levelSections(snapshot.campaigns, "campaign")}</div>
+            )}
+            {tab === "adsets" && (
+              <div className="space-y-4">{levelSections(snapshot.adsets, "adset")}</div>
+            )}
+            {tab === "creatives" && (
+              <div className="space-y-4">{levelSections(snapshot.ads, "ad")}</div>
+            )}
+            {tab === "breakdowns" && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="text-xs font-medium text-zinc-700" htmlFor="adset-filter">
+                    Reklam seti
+                  </label>
+                  <select
+                    id="adset-filter"
+                    value={pickedSet?.adsetId ?? ""}
+                    onChange={(e) => setAdsetPick(e.target.value)}
+                    className="max-w-full rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm sm:max-w-md"
+                  >
+                    <option value="">Tüm hesap</option>
+                    {snapshot.adsetBreakdowns.map((s) => (
+                      <option key={s.adsetId} value={s.adsetId}>
+                        {s.name} — {label(s.goal)} · {formatTry(s.spend, cur)}
+                      </option>
+                    ))}
+                  </select>
+                  {pickedSet ? (
+                    <GoalTag goal={pickedSet.goal} label={`${label(pickedSet.goal)} · ${DESTINATION_LABEL[pickedSet.destination]}`} />
+                  ) : null}
+                </div>
 
-          {tab === "adsets" && <div className="space-y-4">{levelSections(snapshot.adsets, "adset")}</div>}
-
-          {tab === "creatives" && (
-            <div className="space-y-4">
-              {levelSections(snapshot.ads, "ad")}
-              <p className="text-[11px] text-zinc-500">
-                Kanca = video oynatma / gösterim. Tutma = ThruPlay / video oynatma. Kreatif ilgisi; CTR,
-                kanca ve etkileşimin hedef grubu ortalamasına oranıdır (≥1,15 ilgi çekiyor, &lt;0,8 zayıf);
-                çubuklarda orta çizgi grup ortalamasıdır. En az 1.000 gösterim gerekir.
-              </p>
-            </div>
-          )}
-
-          {tab === "breakdowns" && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center gap-3">
-                <label className="text-xs font-medium text-zinc-700" htmlFor="adset-filter">Reklam seti</label>
-                <select
-                  id="adset-filter"
-                  value={pickedSet?.adsetId ?? ""}
-                  onChange={(e) => setAdsetPick(e.target.value)}
-                  className="max-w-full rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm sm:max-w-md"
-                >
-                  <option value="">Tüm hesap</option>
-                  {snapshot.adsetBreakdowns.map((s) => (
-                    <option key={s.adsetId} value={s.adsetId}>
-                      {s.name} — {label(s.goal)} · {formatTry(s.spend, cur)}
-                    </option>
-                  ))}
-                </select>
-                {pickedSet ? (
-                  <span className="text-xs text-zinc-500">
-                    <GoalTag goal={pickedSet.goal} label={label(pickedSet.goal)} /> · {DESTINATION_LABEL[pickedSet.destination]} ·{" "}
-                    {pickedSet.campaign}
-                  </span>
-                ) : null}
-              </div>
-
-              {snapshot.adsetBreakdowns.length === 0 ? (
-                <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                  Reklam seti düzeyinde kırılım henüz çekilmedi; filtre veri gelince dolar. &quot;Meta verisini
-                  çek&quot; ile son 90 gün alınır (günlük otomatik çekim son 7 günü yeniler).
-                </p>
-              ) : null}
-
-              {pickedSet ? (
-                <>
-                  <p className="text-[11px] text-zinc-500">
-                    Bu setin segmentleri setin kendi hedefiyle okunur ({goalKpiNote(pickedSet.goal, kind)}) Bölge
-                    ve saat kırılımı yalnızca hesap genelinde tutulur.
+                {snapshot.adsetBreakdowns.length === 0 ? (
+                  <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    Set kırılımı henüz yok. &quot;Veriyi çek&quot; ile gelir.
                   </p>
+                ) : null}
+
+                {pickedSet ? (
                   <div className="grid gap-4 xl:grid-cols-2">
                     {ADSET_KINDS.map((k) => (
-                      <BreakdownCard key={k} kindKey={k} rows={pickedSet.breakdowns[k]} goal={pickedSet.goal} kind={kind} currency={cur} />
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <>
-                  {matrixSets.length > 0 ? (
-                    <div className="grid gap-4 xl:grid-cols-2">
-                      <Card
-                        title="Hangi reklam seti hangi yaşa gidiyor?"
-                        note="Her satır bir reklam setinin harcamasının yaş gruplarına dağılımı (satır toplamı %100). Koyu = daha fazla harcama. Ayrıntı için set adına tıklayın."
-                        flush
-                      >
-                        <div className="px-2 py-3">
-                          <AgeMatrix sets={matrixSets} onPick={setAdsetPick} />
-                        </div>
-                      </Card>
-                      <Card
-                        title="Hangi reklam seti hangi cinsiyete gidiyor?"
-                        note="Her çubuk bir reklam setinin harcamasının cinsiyete dağılımı. Ayrıntı için set adına tıklayın."
-                      >
-                        <GenderList sets={matrixSets} onPick={setAdsetPick} />
-                      </Card>
-                    </div>
-                  ) : null}
-                  <div className="grid gap-4 xl:grid-cols-2">
-                    {(Object.keys(BREAKDOWN_TITLE) as BreakdownKind[]).map((k) => (
                       <BreakdownCard
                         key={k}
                         kindKey={k}
-                        rows={snapshot.breakdowns[k]}
+                        rows={pickedSet.breakdowns[k]}
+                        goal={pickedSet.goal}
                         kind={kind}
                         currency={cur}
-                        note={
-                          k === "region" || k === "hour"
-                            ? "Hesap geneli. Meta bu kırılımda site dışı (piksel) dönüşümleri vermez; harcama ve tıklamayla okuyun."
-                            : undefined
-                        }
                       />
                     ))}
                   </div>
-                  <p className="text-[11px] text-zinc-500">
-                    Hesap geneli kırılımlar tüm hedefleri birlikte gösterir. Hedefe göre doğru okuma için
-                    yukarıdan bir reklam seti seçin.
-                  </p>
-                </>
-              )}
+                ) : (
+                  <>
+                    {matrixSets.length > 0 ? (
+                      <div className="grid gap-4 xl:grid-cols-2">
+                        <Card title="Yaş dağılımı (setler)" note="Satıra tıklayınca set detayı açılır." flush>
+                          <div className="px-2 py-3">
+                            <AgeMatrix sets={matrixSets} onPick={setAdsetPick} />
+                          </div>
+                        </Card>
+                        <Card title="Cinsiyet dağılımı (setler)" note="Satıra tıklayınca set detayı açılır.">
+                          <GenderList sets={matrixSets} onPick={setAdsetPick} />
+                        </Card>
+                      </div>
+                    ) : null}
+                    <div className="grid gap-4 xl:grid-cols-2">
+                      {(Object.keys(BREAKDOWN_TITLE) as BreakdownKind[]).map((k) => (
+                        <BreakdownCard
+                          key={k}
+                          kindKey={k}
+                          rows={snapshot.breakdowns[k]}
+                          kind={kind}
+                          currency={cur}
+                        />
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Grafikler — isteğe bağlı, aşağıda */}
+          <details className="rounded-2xl border border-zinc-200 bg-white open:pb-4">
+            <summary className="cursor-pointer px-5 py-3.5 text-sm font-semibold text-zinc-900 [&::-webkit-details-marker]:hidden">
+              Günlük gidişat ve huni
+              <span className="ml-2 font-normal text-zinc-400">grafikleri aç</span>
+            </summary>
+            <div className="space-y-4 border-t border-zinc-100 px-4 pt-4 sm:px-5">
+              <div className="grid gap-4 xl:grid-cols-2">
+                <CompareTrendChart
+                  title={activeFilter === "all" ? "Günlük harcama" : `${label(activeFilter)} — harcama`}
+                  data={spend.points}
+                  format="money"
+                  currency={cur}
+                  total={spend.total}
+                  delta={deltaPct(spend.total, spend.prevTotal)}
+                  variant="light"
+                />
+                {outcomes.map((o) => (
+                  <CompareBarChart
+                    key={o.goal}
+                    title={o.title}
+                    data={o.points}
+                    format={o.format}
+                    currency={cur}
+                    total={o.total}
+                    delta={deltaPct(o.total, o.prevTotal)}
+                    variant="light"
+                    color={GOAL_COLOR[o.goal]}
+                  />
+                ))}
+              </div>
+              {funnelSteps ? (
+                <Card title="Satış hunisi" note="Yalnızca satış hedefli · ⚠ zayıf geçiş eşiğinin altı">
+                  <Funnel steps={funnelSteps} />
+                </Card>
+              ) : null}
             </div>
-          )}
+          </details>
         </>
       )}
     </div>

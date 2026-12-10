@@ -27,6 +27,10 @@ export type MetaAdCreativeRow = {
   status: string;
   effectiveStatus: string;
   creativeId: string;
+  /** Medya değişim sinyali (image_hash). */
+  imageHash: string;
+  /** effective_object_story_id || object_story_id. */
+  effectiveObjectStoryId: string;
   thumbnailUrl: string | null;
   imageUrl: string | null;
   permalinkUrl: string | null;
@@ -332,6 +336,8 @@ export async function fetchMetaAdsWithCreatives(opts: {
       videoStill ||
       null;
     const thumbnailUrl = creative?.thumbnail_url || null;
+    const storyId =
+      creative?.effective_object_story_id || creative?.object_story_id || "";
     return {
       adId: ad.id!,
       adName: ad.name || "(unnamed)",
@@ -342,6 +348,8 @@ export async function fetchMetaAdsWithCreatives(opts: {
       status: ad.status || "",
       effectiveStatus: ad.effective_status || ad.status || "",
       creativeId,
+      imageHash: hash,
+      effectiveObjectStoryId: storyId,
       thumbnailUrl,
       imageUrl,
       permalinkUrl: extractPermalink(ad, creative),

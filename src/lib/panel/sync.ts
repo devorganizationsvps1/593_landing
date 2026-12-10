@@ -38,6 +38,14 @@ import {
 import { evaluateTenantAlerts } from "@/lib/panel/alerts-engine";
 import { runSetupChecks } from "@/lib/panel/setup-checks";
 import { hasBrandLogo } from "@/lib/panel/brand-logos";
+import {
+  hasAdSetStructureIdentity,
+  hasCreativeIdentity,
+  normalizeAdSetStructureIdentity,
+  normalizeCreativeIdentity,
+  planAdSetPeriodUpdate,
+  planCreativePeriodUpdate,
+} from "@/lib/panel/meta-creative-period";
 import { resolveAdsCustomerId, adsCustomerIdFromCodeMap } from "@/lib/panel/google-ads-customer-map";
 import {
   metaAccountIdFromCodeMap,
@@ -386,7 +394,25 @@ export async function runAgencySync(opts?: {
           });
 
           const adsets = await fetchMetaAdSetStructure({ metaAccountId });
+          const structureToday = istanbulYmd(syncedAt);
           for (const a of adsets) {
+            const prevSet = await prisma.metaAdSet.findUnique({
+              where: {
+                tenantId_adsetId: { tenantId: tenant.id, adsetId: a.adsetId },
+              },
+              select: {
+                optimizationGoal: true,
+                destinationType: true,
+                dailyBudgetMinor: true,
+                lifetimeBudgetMinor: true,
+              },
+            });
+            const nextStruct = normalizeAdSetStructureIdentity({
+              optimizationGoal: a.optimizationGoal,
+              destinationType: a.destinationType,
+              dailyBudgetMinor: a.dailyBudgetMinor,
+              lifetimeBudgetMinor: a.lifetimeBudgetMinor,
+            });
             await prisma.metaAdSet.upsert({
               where: {
                 tenantId_adsetId: { tenantId: tenant.id, adsetId: a.adsetId },
@@ -422,6 +448,103 @@ export async function runAgencySync(opts?: {
                 syncedAt,
               },
             });
+
+            if (!hasAdSetStructureIdentity(nextStruct)) continue;
+            const openSet = await prisma.metaAdSetPeriod.findFirst({
+              where: {
+                tenantId: tenant.id,
+                adsetId: a.adsetId,
+                validTo: null,
+              },
+              orderBy: { validFrom: "desc" },
+            });
+            const baseline = openSet
+              ? normalizeAdSetStructureIdentity({
+                  optimizationGoal: openSet.optimizationGoal,
+                  destinationType: openSet.destinationType,
+                  dailyBudgetMinor: openSet.dailyBudgetMinor,
+                  lifetimeBudgetMinor: openSet.lifetimeBudgetMinor,
+                })
+              : prevSet
+                ? normalizeAdSetStructureIdentity({
+                    optimizationGoal: prevSet.optimizationGoal,
+                    destinationType: prevSet.destinationType,
+                    dailyBudgetMinor: prevSet.dailyBudgetMinor,
+                    lifetimeBudgetMinor: prevSet.lifetimeBudgetMinor,
+                  })
+                : null;
+            const setPlan = planAdSetPeriodUpdate({
+              todayYmd: structureToday,
+              previous: baseline,
+              next: nextStruct,
+              hasOpenPeriod: Boolean(openSet),
+            });
+            if (openSet && !setPlan.openFrom) {
+              if (
+                openSet.optimizationGoal !== nextStruct.optimizationGoal ||
+                openSet.destinationType !== nextStruct.destinationType ||
+                openSet.dailyBudgetMinor !== nextStruct.dailyBudgetMinor ||
+                openSet.lifetimeBudgetMinor !== nextStruct.lifetimeBudgetMinor
+              ) {
+                await prisma.metaAdSetPeriod.update({
+                  where: { id: openSet.id },
+                  data: {
+                    optimizationGoal:
+                      nextStruct.optimizationGoal || openSet.optimizationGoal,
+                    destinationType:
+                      nextStruct.destinationType || openSet.destinationType,
+                    dailyBudgetMinor:
+                      nextStruct.dailyBudgetMinor || openSet.dailyBudgetMinor,
+                    lifetimeBudgetMinor:
+                      nextStruct.lifetimeBudgetMinor ||
+                      openSet.lifetimeBudgetMinor,
+                  },
+                });
+              }
+            }
+            if (setPlan.closeValidTo && openSet) {
+              const openFromYmd = openSet.validFrom.toISOString().slice(0, 10);
+              const validTo =
+                setPlan.closeValidTo < openFromYmd
+                  ? openFromYmd
+                  : setPlan.closeValidTo;
+              await prisma.metaAdSetPeriod.update({
+                where: { id: openSet.id },
+                data: { validTo: ymdToUtcDate(validTo) },
+              });
+            }
+            if (setPlan.openFrom && setPlan.openIdentity) {
+              await prisma.metaAdSetPeriod.upsert({
+                where: {
+                  tenantId_adsetId_validFrom: {
+                    tenantId: tenant.id,
+                    adsetId: a.adsetId,
+                    validFrom: ymdToUtcDate(setPlan.openFrom),
+                  },
+                },
+                create: {
+                  tenantId: tenant.id,
+                  adsetId: a.adsetId,
+                  optimizationGoal: setPlan.openIdentity.optimizationGoal,
+                  destinationType: setPlan.openIdentity.destinationType,
+                  dailyBudgetMinor: setPlan.openIdentity.dailyBudgetMinor,
+                  lifetimeBudgetMinor: setPlan.openIdentity.lifetimeBudgetMinor,
+                  validFrom: ymdToUtcDate(setPlan.openFrom),
+                  validTo: null,
+                  source: "sync",
+                  detectedAt: syncedAt,
+                },
+                update: {
+                  optimizationGoal: setPlan.openIdentity.optimizationGoal,
+                  destinationType: setPlan.openIdentity.destinationType,
+                  dailyBudgetMinor: setPlan.openIdentity.dailyBudgetMinor,
+                  lifetimeBudgetMinor: setPlan.openIdentity.lifetimeBudgetMinor,
+                  validTo: null,
+                  source: "sync",
+                  detectedAt: syncedAt,
+                },
+              });
+            }
           }
           await prisma.metaAdSet.updateMany({
             where: {
@@ -465,6 +588,7 @@ export async function runAgencySync(opts?: {
             metaAccountId,
           });
           const syncedAt = new Date();
+          const todayYmd = istanbulYmd(syncedAt);
           // META_AD_QUERY: ALL — sync yazar; okuyan ekranlar kendi filtresini uygular.
           for (const ad of creatives) {
             const prev = await prisma.metaAd.findUnique({
@@ -479,9 +603,21 @@ export async function runAgencySync(opts?: {
                 urlTags: true,
                 objectType: true,
                 creativeId: true,
+                imageHash: true,
+                effectiveObjectStoryId: true,
               },
             });
             const keepMedia = !(ad.thumbnailUrl || ad.imageUrl);
+            // PAUSED sync medya çekmezse boş sinyalle eski kimliği ezme.
+            const resolvedIdentity = normalizeCreativeIdentity({
+              creativeId: ad.creativeId || prev?.creativeId || "",
+              imageHash:
+                ad.imageHash || (keepMedia ? prev?.imageHash : "") || "",
+              effectiveObjectStoryId:
+                ad.effectiveObjectStoryId ||
+                (keepMedia ? prev?.effectiveObjectStoryId : "") ||
+                "",
+            });
             await prisma.metaAd.upsert({
               where: {
                 tenantId_adId: { tenantId: tenant.id, adId: ad.adId },
@@ -494,7 +630,9 @@ export async function runAgencySync(opts?: {
                 campaignName: ad.campaignName,
                 status: ad.status,
                 effectiveStatus: ad.effectiveStatus,
-                creativeId: ad.creativeId || prev?.creativeId || "",
+                creativeId: resolvedIdentity.creativeId,
+                imageHash: resolvedIdentity.imageHash,
+                effectiveObjectStoryId: resolvedIdentity.effectiveObjectStoryId,
                 thumbnailUrl: keepMedia
                   ? prev?.thumbnailUrl
                   : ad.thumbnailUrl,
@@ -515,7 +653,9 @@ export async function runAgencySync(opts?: {
                 campaignName: ad.campaignName,
                 status: ad.status,
                 effectiveStatus: ad.effectiveStatus,
-                creativeId: ad.creativeId,
+                creativeId: resolvedIdentity.creativeId,
+                imageHash: resolvedIdentity.imageHash,
+                effectiveObjectStoryId: resolvedIdentity.effectiveObjectStoryId,
                 thumbnailUrl: ad.thumbnailUrl,
                 imageUrl: ad.imageUrl,
                 permalinkUrl: ad.permalinkUrl,
@@ -525,6 +665,92 @@ export async function runAgencySync(opts?: {
                 syncedAt,
               },
             });
+
+            if (!hasCreativeIdentity(resolvedIdentity)) continue;
+
+            const open = await prisma.metaAdCreativePeriod.findFirst({
+              where: { tenantId: tenant.id, adId: ad.adId, validTo: null },
+              orderBy: { validFrom: "desc" },
+            });
+            const baseline = open
+              ? normalizeCreativeIdentity({
+                  creativeId: open.creativeId,
+                  imageHash: open.imageHash,
+                  effectiveObjectStoryId: open.effectiveObjectStoryId,
+                })
+              : null;
+            const plan = planCreativePeriodUpdate({
+              todayYmd,
+              previous: baseline,
+              next: resolvedIdentity,
+              hasOpenPeriod: Boolean(open),
+            });
+
+            if (open && !plan.openFrom) {
+              // Aynı sürüm: boş kalan sinyal alanlarını doldur.
+              if (
+                open.creativeId !== resolvedIdentity.creativeId ||
+                open.imageHash !== resolvedIdentity.imageHash ||
+                open.effectiveObjectStoryId !==
+                  resolvedIdentity.effectiveObjectStoryId
+              ) {
+                await prisma.metaAdCreativePeriod.update({
+                  where: { id: open.id },
+                  data: {
+                    creativeId: resolvedIdentity.creativeId || open.creativeId,
+                    imageHash: resolvedIdentity.imageHash || open.imageHash,
+                    effectiveObjectStoryId:
+                      resolvedIdentity.effectiveObjectStoryId ||
+                      open.effectiveObjectStoryId,
+                  },
+                });
+              }
+            }
+
+            if (plan.closeValidTo && open) {
+              const openFromYmd = open.validFrom.toISOString().slice(0, 10);
+              const validTo =
+                plan.closeValidTo < openFromYmd
+                  ? openFromYmd
+                  : plan.closeValidTo;
+              await prisma.metaAdCreativePeriod.update({
+                where: { id: open.id },
+                data: { validTo: ymdToUtcDate(validTo) },
+              });
+            }
+
+            if (plan.openFrom && plan.openIdentity) {
+              await prisma.metaAdCreativePeriod.upsert({
+                where: {
+                  tenantId_adId_validFrom: {
+                    tenantId: tenant.id,
+                    adId: ad.adId,
+                    validFrom: ymdToUtcDate(plan.openFrom),
+                  },
+                },
+                create: {
+                  tenantId: tenant.id,
+                  adId: ad.adId,
+                  creativeId: plan.openIdentity.creativeId,
+                  imageHash: plan.openIdentity.imageHash,
+                  effectiveObjectStoryId:
+                    plan.openIdentity.effectiveObjectStoryId,
+                  validFrom: ymdToUtcDate(plan.openFrom),
+                  validTo: null,
+                  source: "sync",
+                  detectedAt: syncedAt,
+                },
+                update: {
+                  creativeId: plan.openIdentity.creativeId,
+                  imageHash: plan.openIdentity.imageHash,
+                  effectiveObjectStoryId:
+                    plan.openIdentity.effectiveObjectStoryId,
+                  validTo: null,
+                  source: "sync",
+                  detectedAt: syncedAt,
+                },
+              });
+            }
           }
           // Yaş kesmesi PAUSED’ı getirmez; yalnızca önce ACTIVE olanlar tombstone.
           await prisma.metaAd.updateMany({

@@ -155,7 +155,7 @@ function cpcCpa(cpc: Dir, cpa: Dir): Finding | null {
 const SALES_OBJECTIVE = /SALES|LEADS|CONVERSIONS|CATALOG/;
 
 /**
- * Ziyaret hedefli satır (web sitesi trafiği veya profil ziyareti): amaç nitelikli ziyaret.
+ * Ziyaret hedefli satır (web sitesi trafik veya Instagram trafik): amaç nitelikli ziyaret.
  * Ziyaret maliyeti kendi hedef grubunun ortalamasıyla kıyaslanır. Web sitesinde tıklamanın
  * sayfaya ulaşma oranı da okunur; profil yönlendirmesinde sitede ölçüm yoktur.
  * "Dönüşüm yok → kapat" kuralları bilinçli olarak uygulanmaz.
@@ -196,8 +196,8 @@ function evaluateVisits(i: EvalInput, already: Finding[]): Finding[] {
         title: `${label} ${group} ortalamasının %${f1((1 - r) * 100)} altında: verimli ziyaret`,
         action:
           goal === "profile"
-            ? "Bütçe kademeli artırılır; profilde takip ve mesaj artışı ayrıca doğrulanır."
-            : "Bütçe kademeli artırılır; ziyaret kalitesi (GA4 etkileşim süresi, hemen çıkma) doğrulanır.",
+            ? "Bütçe kademeli artırılır; Instagram'da takip ve mesaj artışı ayrıca doğrulanır."
+            : "Bütçe kademeli artırılır; web ziyaret kalitesi (GA4 etkileşim süresi, hemen çıkma) doğrulanır.",
       });
     }
   }
@@ -212,7 +212,12 @@ function evaluateVisits(i: EvalInput, already: Finding[]): Finding[] {
   }
 
   if (goal === "traffic" && i.cur.conversions > 0) {
-    out.push({ code: "traffic-converts", severity: "info", title: `Trafik hedefli ama ${f1(i.cur.conversions)} dönüşüm getirdi`, action: "Dönüşüm hedefli kampanyada test edilebilir; bu kampanya satış KPI'larıyla yargılanmaz." });
+    out.push({
+      code: "traffic-converts",
+      severity: "info",
+      title: `Web sitesi trafik hedefli ama ${f1(i.cur.conversions)} dönüşüm getirdi`,
+      action: "Dönüşüm hedefli kampanyada test edilebilir; bu kampanya satış KPI'larıyla yargılanmaz.",
+    });
   }
   return out;
 }
@@ -518,7 +523,7 @@ export type SegmentInput = { key: string; label: string; totals: Totals };
 
 /**
  * Kırılım kuralları (sayfa 14–15). Segmentler setin hedefine göre okunur: satışta
- * dönüşüm ve CPA, trafikte ziyaret (LPV) ve ziyaret maliyeti, profilde profil ziyareti.
+ * dönüşüm ve CPA; web sitesi trafikte LPV maliyeti; Instagram trafikte profil ziyareti.
  * Bilinirlik hedefinde sonuç tabanlı kural uygulanmaz.
  */
 export function evaluateBreakdown(opts: {
@@ -542,8 +547,9 @@ export function evaluateBreakdown(opts: {
   const useLink = sum((t) => t.linkClicks) > 0;
   const result = (t: Totals): number =>
     goal === "sales" ? t.conversions : useLpv ? t.lpv : useLink ? t.linkClicks : t.clicks;
-  const noun = goal === "sales" ? "dönüşüm" : goal === "profile" ? "profil ziyareti" : "ziyaret";
-  const costName = goal === "sales" ? "CPA" : goal === "profile" ? "Profil ziyareti maliyeti" : "Ziyaret maliyeti";
+  const noun = goal === "sales" ? "dönüşüm" : goal === "profile" ? "Instagram ziyareti" : "web ziyaret";
+  const costName =
+    goal === "sales" ? "CPA" : goal === "profile" ? "Instagram ziyaret maliyeti" : "Web ziyaret maliyeti";
   // Ziyaret hacmi dönüşümden çok daha büyük: segment yorumu için daha yüksek taban.
   const minResults = goal === "sales" ? T.segmentMinConversions : THRESHOLDS.trafficMinLinkClicks;
   const minTotal = goal === "sales" ? 10 : THRESHOLDS.trafficMinLinkClicks * 2;

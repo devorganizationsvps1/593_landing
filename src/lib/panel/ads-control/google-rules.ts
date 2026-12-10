@@ -111,7 +111,10 @@ export function googleGoal(opts: {
   if (CLICK_BIDDING.has(b)) return "traffic";
   if (CONVERSION_BIDDING.has(b)) return "sales";
   if (AWARENESS_BIDDING.has(b)) return "other";
-  return goalFromName(opts.name) ?? "sales";
+  const fromName = goalFromName(opts.name);
+  // Google'da Instagram profil hedefi yok; isimden gelen profile → trafik.
+  if (fromName === "profile") return "traffic";
+  return fromName ?? "sales";
 }
 
 const BIDDING_LABEL: Record<string, string> = {

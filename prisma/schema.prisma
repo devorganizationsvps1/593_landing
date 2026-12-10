@@ -249,6 +249,8 @@ model Tenant {
   metaAdsetInsights MetaAdsetInsight[]
   metaBreakdowns    MetaBreakdownInsight[]
   metaAdsetBreakdowns MetaAdsetBreakdownInsight[]
+  metaAdCreativePeriods MetaAdCreativePeriod[]
+  metaAdSetPeriods      MetaAdSetPeriod[]
   googleAdsMetrics  GoogleAdsMetric[]
   billingCharges    BillingCharge[]
   ga4Metrics        Ga4Metric[]
@@ -684,6 +686,10 @@ model MetaAd {
   status          String   @default("")
   effectiveStatus String   @default("")
   creativeId      String   @default("")
+  /// Kreatif kimliği değişmese de medya değişimini yakalamak için.
+  imageHash       String   @default("")
+  /// effective_object_story_id || object_story_id — post/medya kayması sinyali.
+  effectiveObjectStoryId String @default("")
   thumbnailUrl    String?
   imageUrl        String?
   /// Ad preview / post permalink when available
@@ -704,6 +710,55 @@ model MetaAd {
   @@index([tenantId, adsetId])
   @@index([tenantId, effectiveStatus])
   @@index([tenantId, status])
+}
+
+/// Aynı Meta reklamında kreatif değişim dönemleri.
+/// Insight satırları hâlâ adId+date; okuma tarafı validFrom/validTo ile metrikleri böler.
+model MetaAdCreativePeriod {
+  id                     String    @id @default(cuid())
+  tenantId               String
+  adId                   String
+  creativeId             String    @default("")
+  imageHash              String    @default("")
+  effectiveObjectStoryId String    @default("")
+  /// Bu kreatif sürümünün geçerli olduğu ilk gün (İstanbul YMD → @db.Date).
+  validFrom              DateTime  @db.Date
+  /// Son gün (dahil); null = hâlâ güncel.
+  validTo                DateTime? @db.Date
+  detectedAt             DateTime  @default(now())
+  /// sync | publish
+  source                 String    @default("sync")
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, adId, validFrom])
+  @@index([tenantId, adId])
+  @@index([tenantId, adId, validTo])
+}
+
+/// Reklam seti yapı değişim dönemleri (optimizasyon / yönlendirme / bütçe).
+model MetaAdSetPeriod {
+  id                 String    @id @default(cuid())
+  tenantId           String
+  adsetId            String
+  optimizationGoal   String    @default("")
+  destinationType    String    @default("")
+  dailyBudgetMinor   String    @default("")
+  lifetimeBudgetMinor String   @default("")
+  validFrom          DateTime  @db.Date
+  validTo            DateTime? @db.Date
+  detectedAt         DateTime  @default(now())
+  source             String    @default("sync")
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, adsetId, validFrom])
+  @@index([tenantId, adsetId])
+  @@index([tenantId, adsetId, validTo])
 }
 
 /// Meta ad-level daily insights (paid). Joined with MetaAd for creative UI.
