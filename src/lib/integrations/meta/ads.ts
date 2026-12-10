@@ -709,6 +709,20 @@ export type MetaBreakdownRow = {
 
 type BreakdownKind = MetaBreakdownRow["breakdown"];
 
+/** Reklam seti düzeyinde kırılım satırı (kontrol ekranındaki reklam seti filtresi). */
+export type MetaAdsetBreakdownRow = MetaBreakdownRow & {
+  adsetId: string;
+  linkClicks: number;
+  lpv: number;
+};
+
+/**
+ * Reklam seti düzeyinde çekilen kırılımlar. Bölge ve saat bilinçli olarak yok:
+ * set × bölge / saat satır sayısı çok büyür ve Meta bu ikisinde site dışı dönüşüm vermez.
+ */
+export const ADSET_BREAKDOWN_KINDS = ["age", "gender", "placement", "device"] as const;
+export type AdsetBreakdownKind = (typeof ADSET_BREAKDOWN_KINDS)[number];
+
 const BREAKDOWN_PARAM: Record<BreakdownKind, string> = {
   placement: "publisher_platform",
   device: "impression_device",
@@ -767,16 +781,64 @@ export async function fetchMetaBreakdownInsights(opts: {
   return out;
 }
 
+/**
+ * Yaş / cinsiyet / yerleşim / cihaz kırılımını reklam seti düzeyinde çeker.
+ * `okKinds`: tüm aralıkları hatasız dönen kırılımlar — yazan taraf yalnızca bunların
+ * penceresini yeniler (yarım çekim mevcut veriyi silmesin).
+ */
+export async function fetchMetaAdsetBreakdownInsights(opts: {
+  metaAccountId: string;
+  from: string;
+  to: string;
+  tenantType: TenantType;
+}): Promise<{ rows: MetaAdsetBreakdownRow[]; okKinds: AdsetBreakdownKind[] }> {
+  const rows: MetaAdsetBreakdownRow[] = [];
+  const okKinds: AdsetBreakdownKind[] = [];
+  for (const kind of ADSET_BREAKDOWN_KINDS) {
+    const part: MetaAdsetBreakdownRow[] = [];
+    let failed = false;
+    for (const range of iterateYmdRanges(opts.from, opts.to, META_AD_INSIGHTS_CHUNK_DAYS)) {
+      try {
+        part.push(
+          ...(await fetchMetaBreakdownChunk({
+            metaAccountId: opts.metaAccountId,
+            from: range.from,
+            to: range.to,
+            tenantType: opts.tenantType,
+            kind,
+            level: "adset",
+          })),
+        );
+      } catch (err) {
+        failed = true;
+        console.warn(
+          `Meta adset breakdown ${kind} ${range.from}…${range.to}:`,
+          err instanceof Error ? err.message : err,
+        );
+      }
+    }
+    if (!failed) {
+      okKinds.push(kind);
+      rows.push(...part);
+    }
+  }
+  return { rows, okKinds };
+}
+
 async function fetchMetaBreakdownChunk(opts: {
   metaAccountId: string;
   from: string;
   to: string;
   tenantType: TenantType;
   kind: BreakdownKind;
-}): Promise<MetaBreakdownRow[]> {
+  /** Varsayılan hesap geneli; "adset" → satırlar reklam seti kimliğiyle gelir. */
+  level?: "account" | "adset";
+}): Promise<MetaAdsetBreakdownRow[]> {
   const token = getMetaSystemUserToken();
   const account = actId(opts.metaAccountId);
+  const level = opts.level ?? "account";
   const fields = [
+    ...(level === "adset" ? ["adset_id"] : []),
     "spend",
     "impressions",
     "reach",
@@ -787,7 +849,7 @@ async function fetchMetaBreakdownChunk(opts: {
 
   const params = new URLSearchParams({
     access_token: token,
-    level: "account",
+    level,
     time_increment: "1",
     // Ads Manager ile aynı: reklam setinin kendi atıf ayarı (varsayılan 7g tık / 1g görüntüleme değil)
     use_unified_attribution_setting: "true",
@@ -797,7 +859,7 @@ async function fetchMetaBreakdownChunk(opts: {
     limit: "500",
   });
 
-  const rows: MetaBreakdownRow[] = [];
+  const rows: MetaAdsetBreakdownRow[] = [];
   let url: string | null = `${GRAPH}/${account}/insights?${params}`;
 
   while (url) {
@@ -805,6 +867,7 @@ async function fetchMetaBreakdownChunk(opts: {
     const json = rawJson as {
       data?: Array<{
         date_start?: string;
+        adset_id?: string;
         publisher_platform?: string;
         impression_device?: string;
         age?: string;
@@ -850,10 +913,13 @@ async function fetchMetaBreakdownChunk(opts: {
         date: row.date_start || opts.from,
         breakdown: opts.kind,
         key,
+        adsetId: row.adset_id || "",
         spend,
         impressions: Number(row.impressions ?? 0),
         reach: Number(row.reach ?? 0),
         clicks: Number(row.clicks ?? 0),
+        linkClicks: Number(actions.link_click ?? 0),
+        lpv: Number(actions.landing_page_view ?? 0),
         conversions: kpis.conversions,
         convValue: kpis.convValue,
       });

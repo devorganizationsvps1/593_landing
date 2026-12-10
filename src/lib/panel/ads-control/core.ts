@@ -5,6 +5,296 @@
 
 export type TenantKind = "ecommerce" | "lead";
 
+/**
+ * Analiz hedefi — reklam setinin yapısından (optimizasyon hedefi + yönlendirme) ve
+ * kampanya hedefinden çıkar. KPI'lar hedefe göre okunur:
+ *  - sales:   dönüşüm hedefli → ROAS (e-ticaret) / CPA (lead), huni
+ *  - traffic: web sitesine trafik → ziyaret (LPV) maliyeti, sayfaya ulaşma oranı
+ *  - profile: Instagram / Facebook profiline yönlendirme → profil ziyareti maliyeti, etkileşim
+ *  - other:   bilinirlik / etkileşim / video → CPM, kanca-tutma, etkileşim
+ * Kreatif metrikleri (CTR, kanca, tutma, etkileşim) her hedefte ayrıca incelenir.
+ */
+export type AdGoal = "sales" | "traffic" | "profile" | "other";
+export const AD_GOALS: readonly AdGoal[] = ["sales", "traffic", "profile", "other"];
+
+export function goalLabel(goal: AdGoal, kind: TenantKind): string {
+  if (goal === "sales") return kind === "ecommerce" ? "Satış" : "Dönüşüm (lead)";
+  if (goal === "traffic") return "Web sitesi trafiği";
+  if (goal === "profile") return "Profil ziyareti";
+  return "Bilinirlik / etkileşim";
+}
+
+/** Bu hedef grubunun hangi KPI'larla okunduğu (ekran açıklaması). */
+export function goalKpiNote(goal: AdGoal, kind: TenantKind): string {
+  if (goal === "sales")
+    return kind === "ecommerce"
+      ? "ROAS, CPA, dönüşüm oranı ve satın alma hunisiyle okunur."
+      : "CPA (dönüşüm başına maliyet) ve dönüşüm oranıyla okunur.";
+  if (goal === "traffic")
+    return "Ziyaret (LPV) maliyeti, tıklamanın sayfaya ulaşma oranı ve bağlantı CTR'ıyla okunur; satış beklenmez.";
+  if (goal === "profile")
+    return "Profil ziyareti (bağlantı tıklaması) maliyeti, bağlantı CTR'ı ve etkileşimle okunur; sitede ölçüm yoktur.";
+  return "CPM, kanca / tutma ve etkileşim oranıyla okunur; tıklama ve satış beklenmez.";
+}
+
+/** Reklamın kullanıcıyı götürdüğü yer. */
+export type AdDestination =
+  | "website"
+  | "profile"
+  | "messaging"
+  | "form"
+  | "onsite"
+  | "app"
+  | "unknown";
+
+export const DESTINATION_LABEL: Record<AdDestination, string> = {
+  website: "Web sitesi",
+  profile: "Instagram / Facebook profili",
+  messaging: "Mesajlaşma (WhatsApp / DM)",
+  form: "Anlık form",
+  onsite: "Gönderi / video",
+  app: "Uygulama",
+  unknown: "Bilinmiyor",
+};
+
+const META_TRAFFIC_OBJECTIVES = new Set(["OUTCOME_TRAFFIC", "LINK_CLICKS"]);
+const META_SALES_OBJECTIVES = new Set([
+  "OUTCOME_SALES",
+  "OUTCOME_LEADS",
+  "CONVERSIONS",
+  "PRODUCT_CATALOG_SALES",
+  "LEAD_GENERATION",
+  "MESSAGES",
+  "STORE_VISITS",
+]);
+
+const OBJECTIVE_LABEL: Record<string, string> = {
+  OUTCOME_SALES: "Satış",
+  OUTCOME_LEADS: "Potansiyel müşteri",
+  OUTCOME_TRAFFIC: "Trafik",
+  OUTCOME_ENGAGEMENT: "Etkileşim",
+  OUTCOME_AWARENESS: "Bilinirlik",
+  OUTCOME_APP_PROMOTION: "Uygulama",
+  CONVERSIONS: "Dönüşüm",
+  PRODUCT_CATALOG_SALES: "Katalog satışı",
+  LEAD_GENERATION: "Potansiyel müşteri",
+  LINK_CLICKS: "Trafik",
+  MESSAGES: "Mesaj",
+  POST_ENGAGEMENT: "Etkileşim",
+  VIDEO_VIEWS: "Video görüntüleme",
+  REACH: "Erişim",
+  BRAND_AWARENESS: "Bilinirlik",
+};
+
+const OPTIMIZATION_LABEL: Record<string, string> = {
+  LINK_CLICKS: "Bağlantı tıklaması",
+  LANDING_PAGE_VIEWS: "Açılış sayfası görüntüleme",
+  ENGAGED_PAGE_VIEWS: "Etkileşimli sayfa görüntüleme",
+  OFFSITE_CONVERSIONS: "Dönüşüm",
+  VALUE: "Dönüşüm değeri",
+  LEAD_GENERATION: "Anlık form",
+  QUALITY_LEAD: "Nitelikli potansiyel müşteri",
+  CONVERSATIONS: "Mesajlaşma",
+  PROFILE_VISIT: "Profil ziyareti",
+  VISIT_INSTAGRAM_PROFILE: "Instagram profil ziyareti",
+  PROFILE_AND_PAGE_ENGAGEMENT: "Profil ve sayfa etkileşimi",
+  PAGE_LIKES: "Sayfa beğenisi",
+  POST_ENGAGEMENT: "Gönderi etkileşimi",
+  THRUPLAY: "ThruPlay",
+  REACH: "Erişim",
+  IMPRESSIONS: "Gösterim",
+  AD_RECALL_LIFT: "Reklam hatırlanırlığı",
+  APP_INSTALLS: "Uygulama yükleme",
+  QUALITY_CALL: "Arama",
+};
+
+const DESTINATION_TYPE_LABEL: Record<string, string> = {
+  WEBSITE: "Web sitesi",
+  SHOP_AUTOMATIC: "Web sitesi ve mağaza",
+  INSTAGRAM_PROFILE: "Instagram profili",
+  FACEBOOK_PAGE: "Facebook sayfası",
+  FACEBOOK: "Facebook sayfası",
+  INSTAGRAM_PROFILE_AND_FACEBOOK_PAGE: "Instagram profili ve Facebook sayfası",
+  WHATSAPP: "WhatsApp",
+  MESSENGER: "Messenger",
+  INSTAGRAM_DIRECT: "Instagram DM",
+  ON_AD: "Anlık form",
+  ON_POST: "Gönderi",
+  ON_VIDEO: "Video",
+  ON_PAGE: "Sayfa",
+  APP: "Uygulama",
+};
+
+const pretty = (raw: string): string =>
+  raw.replace(/^OUTCOME_/, "").replace(/_/g, " ").toLocaleLowerCase("tr");
+
+export const objectiveLabel = (raw: string): string =>
+  !raw || raw === "unknown" ? "–" : (OBJECTIVE_LABEL[raw.toUpperCase()] ?? pretty(raw));
+export const optimizationLabel = (raw: string): string =>
+  !raw ? "–" : (OPTIMIZATION_LABEL[raw.toUpperCase()] ?? pretty(raw));
+export const destinationTypeLabel = (raw: string): string =>
+  !raw ? "–" : (DESTINATION_TYPE_LABEL[raw.toUpperCase()] ?? pretty(raw));
+
+const TRAFFIC_NAME = /trafik|traffic|t[ıi]klama|\bclicks?\b|ziyaret/i;
+const OTHER_NAME =
+  /bilinirlik|awareness|eri[şs]im|\breach\b|etkile[şs]im|engagement|video\s*(g[öo]r[üu]nt[üu]lenme|views?)|be[ğg]eni|takip[çc]i/i;
+const SALES_NAME =
+  /sat[ıi][şs]|sales|d[öo]n[üu][şs][üu]m|conversion|purchase|katalog|catalog|\bdpa\b|\basc\b|advantage|\blead\b|\bform\b/i;
+
+/** Hedef platformdan okunamadığında kampanya adından tahmin. Bulunamazsa null. */
+export function goalFromName(name: string): Exclude<AdGoal, "profile"> | null {
+  if (TRAFFIC_NAME.test(name)) return "traffic";
+  if (SALES_NAME.test(name)) return "sales";
+  if (OTHER_NAME.test(name)) return "other";
+  return null;
+}
+
+/**
+ * Meta kampanya hedefi (objective) → analiz hedefi. Hedef bilinmiyorsa ada bakılır;
+ * o da yoksa kampanya dönüşüm hedefli sayılır (önceki davranış).
+ */
+export function metaGoal(
+  objective: string | null | undefined,
+  name = "",
+): Exclude<AdGoal, "profile"> {
+  const o = (objective ?? "").trim().toUpperCase();
+  if (META_TRAFFIC_OBJECTIVES.has(o)) return "traffic";
+  if (META_SALES_OBJECTIVES.has(o)) return "sales";
+  if (o && o !== "UNKNOWN") return "other";
+  return goalFromName(name) ?? "sales";
+}
+
+const CONVERSION_OPTIMIZATIONS = new Set([
+  "OFFSITE_CONVERSIONS",
+  "VALUE",
+  "LEAD_GENERATION",
+  "QUALITY_LEAD",
+  "QUALITY_CALL",
+  "CONVERSATIONS",
+  "IN_APP_VALUE",
+  "APP_INSTALLS",
+  "APP_INSTALLS_AND_OFFSITE_CONVERSIONS",
+  "MESSAGING_PURCHASE_CONVERSION",
+  "MESSAGING_APPOINTMENT_CONVERSION",
+  "MESSAGING_DEEP_CONVERSATION_AND_FOLLOW",
+  "MEANINGFUL_CALL_ATTEMPT",
+  "SUBSCRIBERS",
+  "ADVERTISER_SILOED_VALUE",
+  "DERIVED_EVENTS",
+]);
+const PROFILE_OPTIMIZATIONS = new Set([
+  "PROFILE_VISIT",
+  "VISIT_INSTAGRAM_PROFILE",
+  "PROFILE_AND_PAGE_ENGAGEMENT",
+  "PAGE_LIKES",
+]);
+const TRAFFIC_OPTIMIZATIONS = new Set(["LINK_CLICKS", "LANDING_PAGE_VIEWS", "ENGAGED_PAGE_VIEWS"]);
+const AWARENESS_OPTIMIZATIONS = new Set([
+  "REACH",
+  "IMPRESSIONS",
+  "AD_RECALL_LIFT",
+  "THRUPLAY",
+  "POST_ENGAGEMENT",
+  "EVENT_RESPONSES",
+  "ENGAGED_USERS",
+  "REMINDERS_SET",
+]);
+
+/** Meta destination_type → yönlendirme sınıfı. Boş / tanımsızsa null. */
+export function destinationFromType(destinationType: string | null | undefined): AdDestination | null {
+  const d = (destinationType ?? "").trim().toUpperCase();
+  if (!d || d === "UNDEFINED") return null;
+  if (d === "WEBSITE" || d === "SHOP_AUTOMATIC") return "website";
+  if (d.includes("PROFILE") || d === "FACEBOOK" || d === "FACEBOOK_PAGE") return "profile";
+  if (d.startsWith("MESSAGING") || d === "MESSENGER" || d === "WHATSAPP" || d === "INSTAGRAM_DIRECT")
+    return "messaging";
+  if (d === "ON_AD") return "form";
+  if (d.startsWith("ON_") || d.endsWith("_LIVE")) return "onsite";
+  if (d === "APP" || d === "APPLINKS_AUTOMATIC") return "app";
+  return null;
+}
+
+/** Kreatif bağlantısından yönlendirme tahmini (yapı alanı yoksa). */
+export function destinationFromUrl(url: string | null | undefined): AdDestination | null {
+  if (!url) return null;
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+  if (host === "instagram.com" || host === "instagr.am") return "profile";
+  if (host === "facebook.com" || host === "fb.com" || host === "fb.me" || host === "m.facebook.com")
+    return "profile";
+  if (host === "wa.me" || host.endsWith("whatsapp.com") || host === "m.me" || host === "t.me")
+    return "messaging";
+  return "website";
+}
+
+/** Reklam setinin (ve ona bağlı reklamların) yorumlanacağı yapı. */
+export type AdStructure = {
+  goal: AdGoal;
+  destination: AdDestination;
+  /** Ham Meta değerleri (ekranda etiketlenir). */
+  objective: string;
+  optimizationGoal: string;
+  destinationType: string;
+  /** Yapı alanları henüz senkronlanmadı: hedef/yönlendirme kreatif bağlantısı ve veriden tahmin edildi. */
+  inferred: boolean;
+};
+
+/**
+ * Reklam setinin yapısından analiz hedefini çıkarır. Öncelik: optimizasyon hedefi →
+ * yönlendirme → kampanya hedefi → ad. Yapı alanları boşsa kreatif bağlantısı ve
+ * veriye (LPV, dönüşüm) bakılır.
+ */
+export function resolveStructure(i: {
+  objective?: string | null;
+  optimizationGoal?: string | null;
+  destinationType?: string | null;
+  /** Setteki reklamların kreatif bağlantıları. */
+  linkUrls?: Array<string | null | undefined>;
+  name?: string;
+  lpv?: number;
+  conversions?: number;
+}): AdStructure {
+  const objective = (i.objective ?? "").trim().toUpperCase();
+  const opt = (i.optimizationGoal ?? "").trim().toUpperCase();
+  const destType = (i.destinationType ?? "").trim().toUpperCase();
+  const inferred = !opt && !destinationFromType(destType);
+
+  let destination = destinationFromType(destType);
+  if (!destination && PROFILE_OPTIMIZATIONS.has(opt)) destination = "profile";
+  if (!destination) {
+    const votes = new Map<AdDestination, number>();
+    for (const u of i.linkUrls ?? []) {
+      const d = destinationFromUrl(u);
+      if (d) votes.set(d, (votes.get(d) ?? 0) + 1);
+    }
+    const top = [...votes.entries()].sort((x, y) => y[1] - x[1])[0]?.[0];
+    destination = top ?? ((i.lpv ?? 0) > 0 ? "website" : "unknown");
+  }
+
+  let goal: AdGoal;
+  if (destination === "profile" || PROFILE_OPTIMIZATIONS.has(opt)) goal = "profile";
+  else if (CONVERSION_OPTIMIZATIONS.has(opt)) goal = "sales";
+  else if (TRAFFIC_OPTIMIZATIONS.has(opt)) goal = "traffic";
+  else if (AWARENESS_OPTIMIZATIONS.has(opt)) goal = "other";
+  else {
+    goal = metaGoal(objective, i.name);
+    // Etkileşim hedefli görünüp markanın dönüşümünü üretiyorsa (ör. mesajlaşma) dönüşüm KPI'larıyla okunur.
+    if (goal === "other" && (i.conversions ?? 0) > 0) goal = "sales";
+  }
+  return { goal, destination, objective, optimizationGoal: opt, destinationType: destType, inferred };
+}
+
+/** Bu yapıda açılış sayfası görüntüleme (LPV) ölçülür mü? */
+export function tracksLpv(goal: AdGoal, destination: AdDestination, lpv: number): boolean {
+  if (goal === "profile") return false;
+  if (destination === "website") return true;
+  return destination === "unknown" && lpv > 0;
+}
+
 export type Totals = {
   spend: number;
   impressions: number;
@@ -81,6 +371,8 @@ export type Metrics = {
   cpc: number | null;
   /** Harcama / bağlantı tıklaması. */
   linkCpc: number | null;
+  /** Harcama / açılış sayfası görüntüleme (ziyaret maliyeti). */
+  cpLpv: number | null;
   /** LPV / bağlantı tıklaması (%). */
   lpvRate: number | null;
   /** Sepete ekleme / LPV (%). */
@@ -115,6 +407,7 @@ export function metricsOf(t: Totals): Metrics {
     linkCtr,
     ctrEff: linkCtr ?? ctr,
     linkCpc: div(t.spend, t.linkClicks),
+    cpLpv: div(t.spend, t.lpv),
     lpvRate: div(t.lpv * 100, t.linkClicks),
     atcRate: div(t.addToCart * 100, t.lpv),
     icRate: div(t.checkout * 100, t.addToCart),
@@ -153,7 +446,50 @@ export const THRESHOLDS = {
   trendMinImpressions: 1000,
   /** Kreatif ilgi kıyası için gereken en az gösterim. */
   creativeMinImpressions: 1000,
+  /** Trafik: LPV / bağlantı tıklaması bu oranın altındaysa tıklamalar sayfaya ulaşmıyor (%). */
+  lpvRateWeak: 70,
+  /** Trafik: LPV oranı yorumu için gereken en az bağlantı tıklaması. */
+  trafficMinLinkClicks: 50,
 } as const;
+
+export type TrafficBasis = "lpv" | "link" | "click";
+
+export const TRAFFIC_BASIS_LABEL: Record<TrafficBasis, string> = {
+  lpv: "Ziyaret (LPV) maliyeti",
+  link: "Bağlantı tıklama maliyeti",
+  click: "Tıklama maliyeti",
+};
+
+/** Ziyaret maliyetinin ekranda adı: profil hedefinde "profil ziyareti". */
+export function visitCostLabel(goal: AdGoal, basis: TrafficBasis): string {
+  if (goal === "profile" && basis === "link") return "Profil ziyareti maliyeti";
+  return TRAFFIC_BASIS_LABEL[basis];
+}
+
+/** Kıyas grubunun cümle içindeki adı. */
+export function goalGroupName(goal: AdGoal): string {
+  if (goal === "traffic") return "trafik";
+  if (goal === "profile") return "profil ziyareti";
+  if (goal === "other") return "grup";
+  return "marka";
+}
+
+/**
+ * Ziyaret başına maliyet. LPV ölçülen yapıda (web sitesi) ve iki tarafta da LPV varsa
+ * LPV maliyeti; yoksa bağlantı tıklama maliyeti, o da yoksa tüm tıklama maliyeti.
+ * İki taraf her zaman aynı tabanla kıyaslanır. `lpv: false` → profil / mesaj yönlendirmesi.
+ */
+export function trafficCost(
+  cur: Totals,
+  ref: Totals,
+  opts: { lpv?: boolean } = {},
+): { cur: number | null; ref: number | null; basis: TrafficBasis } {
+  if (opts.lpv !== false && cur.lpv > 0 && ref.lpv > 0)
+    return { cur: cur.spend / cur.lpv, ref: ref.spend / ref.lpv, basis: "lpv" };
+  if (cur.linkClicks > 0 && ref.linkClicks > 0)
+    return { cur: cur.spend / cur.linkClicks, ref: ref.spend / ref.linkClicks, basis: "link" };
+  return { cur: div(cur.spend, cur.clicks), ref: div(ref.spend, ref.clicks), basis: "click" };
+}
 
 export type Assessment = { verdict: Verdict; reasons: string[] };
 
@@ -169,8 +505,10 @@ const fmt = (n: number, d = 1) =>
   }).format(n);
 
 /**
- * Bir satırı (kampanya / reklam seti / reklam / kırılım) marka ortalamasına göre
- * değerlendirir. `prev` verilirse CTR, sıklık, ROAS/CPA trendleri uyarı üretir.
+ * Bir satırı (kampanya / reklam seti / reklam / kırılım) kendi hedef grubunun
+ * ortalamasına göre değerlendirir. Satış: ROAS (e-ticaret) / CPA (lead).
+ * Trafik: ziyaret maliyeti + sayfaya ulaşma oranı. Diğer: CPM.
+ * `prev` verilirse CTR, sıklık ve ana KPI trendleri uyarı üretir.
  */
 export function assess(opts: {
   cur: Totals;
@@ -178,16 +516,58 @@ export function assess(opts: {
   benchmark: Totals;
   kind: TenantKind;
   minSpend: number;
+  /** Varsayılan "sales" (dönüşüm hedefli). */
+  goal?: AdGoal;
+  /** Yönlendirme — LPV kuralları yalnızca sayfa ölçülen yapıda uygulanır. */
+  destination?: AdDestination;
 }): Assessment {
   const { cur, prev, benchmark, kind, minSpend } = opts;
+  const goal = opts.goal ?? "sales";
+  const lpv = tracksLpv(goal, opts.destination ?? "unknown", cur.lpv);
   const reasons: string[] = [];
   if (cur.spend < minSpend) return { verdict: "insufficient", reasons };
 
   const m = metricsOf(cur);
   const b = metricsOf(benchmark);
   let verdict: Verdict = "watch";
+  const warnings: string[] = [];
 
-  if (cur.conversions <= 0 && cur.spend >= minSpend * 2) {
+  /** Maliyet metriği: oran = ortalama / satır (yüksek = daha ucuz). */
+  const judgeCost = (ratio: number | null, label: string, group: string) => {
+    if (ratio == null) return;
+    if (ratio >= THRESHOLDS.goodRatio) {
+      verdict = "good";
+      reasons.push(`${label} ${group} ortalamasının %${fmt((1 - 1 / ratio) * 100, 0)} altında`);
+    } else if (ratio < THRESHOLDS.badRatio) {
+      verdict = "bad";
+      reasons.push(`${label} ${group} ortalamasının %${fmt((1 / ratio - 1) * 100, 0)} üstünde`);
+    }
+  };
+
+  if (goal === "traffic" || goal === "profile") {
+    const tc = trafficCost(cur, benchmark, { lpv });
+    if (cur.clicks <= 0 && cur.spend >= minSpend * 2) {
+      verdict = "bad";
+      reasons.push("Harcama var, tıklama yok");
+    } else {
+      judgeCost(
+        tc.cur != null && tc.ref != null && tc.cur > 0 ? tc.ref / tc.cur : null,
+        visitCostLabel(goal, tc.basis),
+        goalGroupName(goal),
+      );
+    }
+    if (
+      lpv &&
+      cur.lpv > 0 &&
+      cur.linkClicks >= THRESHOLDS.trafficMinLinkClicks &&
+      m.lpvRate != null &&
+      m.lpvRate < THRESHOLDS.lpvRateWeak
+    ) {
+      warnings.push(`Tıklamaların yalnızca %${fmt(m.lpvRate, 0)}'i sayfaya ulaşıyor`);
+    }
+  } else if (goal === "other") {
+    judgeCost(m.cpm != null && b.cpm != null && m.cpm > 0 ? b.cpm / m.cpm : null, "CPM", "grup");
+  } else if (cur.conversions <= 0 && cur.spend >= minSpend * 2) {
     verdict = "bad";
     reasons.push("Harcama var, dönüşüm yok");
   } else {
@@ -218,7 +598,6 @@ export function assess(opts: {
     }
   }
 
-  const warnings: string[] = [];
   if (m.frequency != null && m.frequency >= THRESHOLDS.highFrequency) {
     warnings.push(`Sıklık yüksek (${fmt(m.frequency)})`);
   }
@@ -232,7 +611,18 @@ export function assess(opts: {
     if (freqCh != null && freqCh >= THRESHOLDS.trendDropPct) {
       warnings.push(`Sıklık %${fmt(freqCh, 0)} arttı`);
     }
-    if (kind === "ecommerce") {
+    if (goal === "traffic" || goal === "profile") {
+      const tc = trafficCost(cur, prev, { lpv });
+      const ch = pctChange(tc.cur, tc.ref);
+      if (ch != null && ch >= THRESHOLDS.trendDropPct) {
+        warnings.push(`${visitCostLabel(goal, tc.basis)} %${fmt(ch, 0)} arttı`);
+      }
+    } else if (goal === "other") {
+      const ch = pctChange(m.cpm, p.cpm);
+      if (ch != null && ch >= THRESHOLDS.trendDropPct) {
+        warnings.push(`CPM %${fmt(ch, 0)} arttı`);
+      }
+    } else if (kind === "ecommerce") {
       const ch = pctChange(m.roas, p.roas);
       if (ch != null && ch <= -THRESHOLDS.trendDropPct) {
         warnings.push(`ROAS %${fmt(Math.abs(ch), 0)} düştü`);
@@ -257,30 +647,57 @@ export const CREATIVE_INTEREST_LABEL: Record<CreativeInterest, string> = {
   insufficient: "Veri az",
 };
 
+export type CreativePart = "ctr" | "hook" | "engagement";
+
+export const CREATIVE_PART_LABEL: Record<CreativePart, string> = {
+  ctr: "CTR",
+  hook: "Kanca",
+  engagement: "Etkileşim",
+};
+
+export type CreativeRead = {
+  level: CreativeInterest;
+  /** Mevcut oranların ortalaması (1 = grup ortalaması). */
+  score: number | null;
+  /** Her bileşenin grup ortalamasına oranı; veri yoksa null. */
+  parts: Record<CreativePart, number | null>;
+  /** Ortalamanın en altında kalan bileşen. */
+  weakest: CreativePart | null;
+};
+
 /**
  * Kreatif ilgisi: CTR, kanca oranı (video oynatma/gösterim) ve etkileşim oranını
- * marka ortalamasına böler; mevcut oranların ortalamasına göre sınıflar.
+ * hedef grubunun ortalamasına böler; mevcut oranların ortalamasına göre sınıflar.
+ * Her kampanya, set ve reklam için hesaplanır.
  */
-export function creativeInterest(opts: {
-  cur: Totals;
-  benchmark: Totals;
-}): { level: CreativeInterest; score: number | null } {
+export function creativeInterest(opts: { cur: Totals; benchmark: Totals }): CreativeRead {
   const { cur, benchmark } = opts;
+  const parts: Record<CreativePart, number | null> = { ctr: null, hook: null, engagement: null };
   if (cur.impressions < THRESHOLDS.creativeMinImpressions) {
-    return { level: "insufficient", score: null };
+    return { level: "insufficient", score: null, parts, weakest: null };
   }
   const m = metricsOf(cur);
   const b = metricsOf(benchmark);
+  const pairs: Array<[CreativePart, number | null, number | null]> = [
+    ["ctr", m.ctrEff, b.ctrEff],
+    ["hook", m.hookRate, b.hookRate],
+    ["engagement", m.engagementRate, b.engagementRate],
+  ];
   const ratios: number[] = [];
-  for (const k of ["ctrEff", "hookRate", "engagementRate"] as const) {
-    const cv = m[k];
-    const bv = b[k];
-    if (cv != null && bv != null && bv > 0) ratios.push(cv / bv);
+  let weakest: CreativePart | null = null;
+  for (const [k, cv, bv] of pairs) {
+    if (cv == null || bv == null || bv <= 0) continue;
+    const r = cv / bv;
+    parts[k] = r;
+    ratios.push(r);
+    if (weakest == null || r < (parts[weakest] ?? Infinity)) weakest = k;
   }
-  if (ratios.length === 0) return { level: "insufficient", score: null };
+  if (ratios.length === 0) return { level: "insufficient", score: null, parts, weakest: null };
   const score = ratios.reduce((a, c) => a + c, 0) / ratios.length;
   return {
     score,
+    parts,
+    weakest,
     level: score >= 1.15 ? "high" : score < 0.8 ? "low" : "medium",
   };
 }

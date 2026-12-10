@@ -3,6 +3,7 @@ import { emptyTotals, type Totals } from "./core";
 import {
   adsetSpendDistribution,
   campaignDecision,
+  creativeFindings,
   direction,
   evaluateBreakdown,
   evaluateEntity,
@@ -172,5 +173,114 @@ describe("helpers", () => {
     expect(r).toHaveLength(5);
     expect(r[0].severity).toBe("critical");
     expect(r.some((x) => x.severity === "info")).toBe(false);
+  });
+});
+
+describe("goal-aware rules (traffic / profile / creative)", () => {
+  const trafficBench = t({ spend: 1000, impressions: 200_000, reach: 100_000, clicks: 6000, linkClicks: 4000, lpv: 3200, videoPlay: 40_000, engagement: 6000 });
+  const base = { benchmark: trafficBench, kind: "ecommerce" as const, targetCpa: 100, remarketing: false, learning: false, level: "adset" as const };
+
+  it("traffic: never recommends closing for missing sales, flags clicks that do not reach the page", () => {
+    const cur = t({ spend: 600, impressions: 100_000, reach: 60_000, clicks: 3500, linkClicks: 3000, lpv: 1500, videoPlay: 20_000, engagement: 3000 });
+    const c = codes(evaluateEntity({ ...base, goal: "traffic", destination: "website", cur, prev: null }));
+    expect(c).toContain("traffic-lpv-leak");
+    expect(c).not.toContain("close-no-sales");
+    expect(c).not.toContain("funnel-leak");
+    // Aynı satır satış hedefli okunsaydı kapatma önerilirdi.
+    expect(codes(evaluateEntity({ ...base, goal: "sales", cur, prev: null }))).toContain("close-no-sales");
+  });
+
+  it("traffic: expensive vs efficient visits against the traffic average", () => {
+    const pricey = t({ spend: 900, impressions: 100_000, reach: 60_000, clicks: 2000, linkClicks: 1500, lpv: 1300, videoPlay: 20_000, engagement: 3000 });
+    expect(codes(evaluateEntity({ ...base, goal: "traffic", destination: "website", cur: pricey, prev: null }))).toContain("traffic-cost-high");
+    const cheap = t({ spend: 300, impressions: 100_000, reach: 60_000, clicks: 3000, linkClicks: 2400, lpv: 2100, videoPlay: 20_000, engagement: 3000 });
+    expect(codes(evaluateEntity({ ...base, goal: "traffic", destination: "website", cur: cheap, prev: null }))).toContain("traffic-cost-good");
+  });
+
+  it("traffic to a website with no LPV at all points to missing measurement", () => {
+    const cur = t({ spend: 400, impressions: 100_000, reach: 60_000, clicks: 2500, linkClicks: 2000, videoPlay: 20_000, engagement: 3000 });
+    const c = codes(evaluateEntity({ ...base, goal: "traffic", destination: "website", cur, prev: null }));
+    expect(c).toContain("traffic-no-lpv");
+    expect(c).not.toContain("traffic-lpv-leak");
+  });
+
+  it("profile destination: no LPV rules, flags a sales objective pointed at the profile", () => {
+    const profileBench = t({ spend: 1000, impressions: 200_000, reach: 100_000, clicks: 5000, linkClicks: 2000, videoPlay: 40_000, engagement: 6000 });
+    const cur = t({ spend: 500, impressions: 100_000, reach: 60_000, clicks: 2500, linkClicks: 1000, videoPlay: 20_000, engagement: 3000 });
+    const c = codes(evaluateEntity({ ...base, benchmark: profileBench, goal: "profile", destination: "profile", objective: "OUTCOME_SALES", cur, prev: null }));
+    expect(c).toContain("structure-sales-to-profile");
+    expect(c).not.toContain("traffic-lpv-leak");
+    expect(c).not.toContain("traffic-no-lpv");
+    expect(c).not.toContain("close-no-sales");
+  });
+
+  it("awareness goal skips click and sales rules but still reads the creative", () => {
+    const cur = t({ spend: 500, impressions: 100_000, reach: 60_000, clicks: 300, linkClicks: 100, videoPlay: 5000, thruplay: 500, engagement: 500 });
+    const c = codes(evaluateEntity({ ...base, goal: "other", cur, prev: null }));
+    expect(c).not.toContain("link-ctr-weak");
+    expect(c).not.toContain("ctr-half-of-avg");
+    expect(c).not.toContain("close-no-sales");
+    expect(c).toContain("hook-weak");
+    expect(c).toContain("creative-weak");
+  });
+
+  it("creative read runs for every goal and names the weakest part", () => {
+    const weak = t({ impressions: 50_000, clicks: 1500, linkClicks: 1000, videoPlay: 2000, engagement: 1500 });
+    const f = creativeFindings({ cur: weak, benchmark: trafficBench });
+    expect(codes(f)).toEqual(["creative-weak"]);
+    expect(f[0].title).toContain("Kanca");
+    const strong = t({ impressions: 50_000, clicks: 2500, linkClicks: 1800, videoPlay: 16_000, engagement: 2600 });
+    expect(codes(creativeFindings({ cur: strong, benchmark: trafficBench }))).toEqual(["creative-strong"]);
+    expect(creativeFindings({ cur: t({ impressions: 200 }), benchmark: trafficBench })).toEqual([]);
+    for (const goal of ["sales", "traffic", "profile", "other"] as const) {
+      expect(codes(evaluateEntity({ ...base, goal, cur: { ...weak, spend: 300, reach: 30_000 }, prev: null }))).toContain("creative-weak");
+    }
+  });
+
+  it("campaign decision for traffic uses visit cost and blocks scaling when clicks leak", () => {
+    const d = { benchmark: trafficBench, kind: "ecommerce" as const, targetCpa: null, learning: false, prev: null, goal: "traffic" as const, destination: "website" as const };
+    const cheap = t({ spend: 300, impressions: 100_000, reach: 60_000, clicks: 3000, linkClicks: 2400, lpv: 2100 });
+    expect(campaignDecision({ ...d, cur: cheap }).decision).toBe("scale");
+    const leaky = t({ spend: 300, impressions: 100_000, reach: 60_000, clicks: 3000, linkClicks: 2400, lpv: 1000 });
+    expect(campaignDecision({ ...d, cur: leaky }).decision).toBe("fix");
+    const pricey = t({ spend: 900, impressions: 100_000, reach: 60_000, clicks: 1500, linkClicks: 1100, lpv: 1000 });
+    expect(campaignDecision({ ...d, cur: pricey }).decision).toBe("close");
+    // Satış yok diye kapatılmaz: trafik kampanyası ziyaretle yargılanır.
+    expect(campaignDecision({ ...d, cur: { ...cheap, conversions: 0 } }).decision).not.toBe("close");
+  });
+
+  it("set spend distribution judges a traffic set by visit cost", () => {
+    const ads = [
+      { id: "a", name: "A", totals: t({ spend: 900, linkClicks: 1000, lpv: 900 }) },
+      { id: "b", name: "B", totals: t({ spend: 100, linkClicks: 300, lpv: 280 }) },
+    ];
+    const f = adsetSpendDistribution({ ads, targetCpa: null, benchmark: trafficBench, goal: "traffic" });
+    expect(codes(f)).toEqual(["dominant-bad"]);
+    expect(f[0].title).toContain("ziyaret (lpv) maliyeti");
+  });
+});
+
+describe("evaluateBreakdown by goal", () => {
+  it("reads a traffic ad set's segments by visits, not conversions", () => {
+    const rows = [
+      { key: "18-24", label: "18-24", totals: t({ spend: 600, clicks: 900, linkClicks: 700, lpv: 300 }) },
+      { key: "25-34", label: "25-34", totals: t({ spend: 400, clicks: 1400, linkClicks: 1100, lpv: 900 }) },
+    ];
+    const f = evaluateBreakdown({ breakdown: "age", rows, tenantKind: "ecommerce", daysOfData: 30, goal: "traffic" });
+    expect(codes(f.get("18-24") ?? [])).toEqual(["demo-mismatch"]);
+    expect(f.get("18-24")?.[0].title).toContain("ziyaret payı");
+    // Aynı satırlar satış hedefiyle: dönüşüm yok, kural üretmez.
+    expect(evaluateBreakdown({ breakdown: "age", rows, tenantKind: "ecommerce", daysOfData: 30 }).size).toBe(0);
+    // Bilinirlik hedefinde sonuç tabanlı kural yok.
+    expect(evaluateBreakdown({ breakdown: "age", rows, tenantKind: "ecommerce", daysOfData: 30, goal: "other" }).size).toBe(0);
+  });
+
+  it("flags Audience Network for traffic sets with a traffic-specific reason", () => {
+    const rows = [
+      { key: "instagram", label: "Instagram", totals: t({ spend: 800, linkClicks: 900, lpv: 800 }) },
+      { key: "audience_network", label: "Audience Network", totals: t({ spend: 200, linkClicks: 900, lpv: 100 }) },
+    ];
+    const f = evaluateBreakdown({ breakdown: "placement", rows, tenantKind: "lead", daysOfData: 30, goal: "traffic" });
+    expect(f.get("audience_network")?.[0].title).toContain("sayfaya ulaşmayan");
   });
 });

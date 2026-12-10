@@ -3,7 +3,7 @@
  * EĞER (metrik hareketleri) → TEŞHİS → AKSİYON. Yalnızca öneri üretir.
  * Eşikler başlangıç değerleridir (kitabın kendi ifadesiyle).
  */
-import type { TenantKind } from "./core";
+import { goalFromName, type AdGoal, type TenantKind } from "./core";
 import { direction, type Dir, type Finding } from "./rules";
 
 export type GTotals = {
@@ -80,6 +80,71 @@ export const isPmaxCampaign = (name: string): boolean => /pmax|performance\s*max
 export const isNonSearchCampaign = (name: string): boolean =>
   /display|görüntülü|goruntulu|youtube|demand|video|discover/i.test(name);
 
+const CLICK_BIDDING = new Set(["TARGET_SPEND", "TARGET_CPC"]);
+const CONVERSION_BIDDING = new Set([
+  "MAXIMIZE_CONVERSIONS",
+  "MAXIMIZE_CONVERSION_VALUE",
+  "TARGET_CPA",
+  "TARGET_ROAS",
+  "MANUAL_CPA",
+  "COMMISSION",
+]);
+const AWARENESS_BIDDING = new Set([
+  "TARGET_IMPRESSION_SHARE",
+  "MANUAL_CPM",
+  "TARGET_CPM",
+  "FIXED_CPM",
+  "MANUAL_CPV",
+  "TARGET_CPV",
+]);
+
+/**
+ * Google kampanyasının analiz hedefi — teklif stratejisinden (kampanya yapısı):
+ * tıklama odaklı teklif = trafik, dönüşüm/değer odaklı = satış, gösterim/izlenme = bilinirlik.
+ * Elle TBM veya strateji okunamadıysa ada bakılır; o da yoksa dönüşüm hedefli sayılır.
+ */
+export function googleGoal(opts: {
+  biddingStrategyType?: string | null;
+  name: string;
+}): Exclude<AdGoal, "profile"> {
+  const b = (opts.biddingStrategyType ?? "").toUpperCase();
+  if (CLICK_BIDDING.has(b)) return "traffic";
+  if (CONVERSION_BIDDING.has(b)) return "sales";
+  if (AWARENESS_BIDDING.has(b)) return "other";
+  return goalFromName(opts.name) ?? "sales";
+}
+
+const BIDDING_LABEL: Record<string, string> = {
+  TARGET_SPEND: "Tıklamaları en üst düzeye çıkar",
+  TARGET_CPC: "Hedef TBM",
+  MANUAL_CPC: "Elle TBM",
+  ENHANCED_CPC: "Geliştirilmiş TBM",
+  MAXIMIZE_CONVERSIONS: "Dönüşümleri en üst düzeye çıkar",
+  MAXIMIZE_CONVERSION_VALUE: "Dönüşüm değerini en üst düzeye çıkar",
+  TARGET_CPA: "Hedef EBM",
+  TARGET_ROAS: "Hedef ROAS",
+  TARGET_IMPRESSION_SHARE: "Hedef gösterim payı",
+  MANUAL_CPM: "Elle BGBM",
+  TARGET_CPM: "Hedef BGBM",
+  MANUAL_CPV: "Elle GBM",
+};
+const CHANNEL_LABEL: Record<string, string> = {
+  SEARCH: "Arama",
+  PERFORMANCE_MAX: "Performance Max",
+  DISPLAY: "Görüntülü",
+  VIDEO: "Video",
+  SHOPPING: "Alışveriş",
+  DEMAND_GEN: "Demand Gen",
+  MULTI_CHANNEL: "Uygulama",
+  LOCAL: "Yerel",
+  SMART: "Akıllı",
+};
+const prettyEnum = (raw: string) => raw.replace(/_/g, " ").toLocaleLowerCase("tr");
+export const biddingLabel = (raw: string | null): string =>
+  !raw ? "–" : (BIDDING_LABEL[raw.toUpperCase()] ?? prettyEnum(raw));
+export const channelLabel = (raw: string | null): string =>
+  !raw ? "–" : (CHANNEL_LABEL[raw.toUpperCase()] ?? prettyEnum(raw));
+
 const f1 = (n: number) =>
   new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1 }).format(n);
 const f0 = (n: number) =>
@@ -137,7 +202,17 @@ export type GCampaignEval = {
   targetCpa: number | null;
   name: string;
   shares: ShareInput | null;
+  /** Analiz hedefi (teklif stratejisinden) — varsayılan "sales". */
+  goal?: AdGoal;
+  /** campaign.advertising_channel_type — varsa ad tahmininin yerine geçer. */
+  channelType?: string | null;
 };
+
+/** Arama CTR eşikleri yalnızca Arama ağında anlamlıdır. */
+function isSearchLike(name: string, channelType?: string | null): boolean {
+  if (channelType) return channelType.toUpperCase() === "SEARCH";
+  return !isPmaxCampaign(name) && !isNonSearchCampaign(name);
+}
 
 export function evaluateGoogleCampaign(i: GCampaignEval): Finding[] {
   const T = G_THRESHOLDS;
@@ -145,7 +220,9 @@ export function evaluateGoogleCampaign(i: GCampaignEval): Finding[] {
   const brand = isBrandCampaign(i.name);
   const m = gMetrics(i.cur);
   const b = gMetrics(i.benchmark);
-  const searchLike = !isPmaxCampaign(i.name) && !isNonSearchCampaign(i.name);
+  const goal = i.goal ?? "sales";
+  const sales = goal === "sales";
+  const searchLike = isSearchLike(i.name, i.channelType);
 
   if (i.cur.impr < T.minImprCtr) {
     return [{ code: "g-min-data", severity: "info", title: `Veri az (${f0(i.cur.impr)} gösterim; CTR yorumu için en az ${T.minImprCtr})`, action: "Karar verilmez; veri biriktirilir." }];
@@ -157,11 +234,23 @@ export function evaluateGoogleCampaign(i: GCampaignEval): Finding[] {
     if (!brand && m.ctr < T.ctrWeakNonBrand)
       out.push({ code: "g-ctr-weak", severity: "info", title: `Marka dışı CTR %${f1(m.ctr)} (zayıf eşik %${T.ctrWeakNonBrand})`, action: "Reklam metni/teklif yenilenir; alakasız terimler için arama terimleri raporuna bakılır." });
   }
-  if (b.cpc != null && m.cpc != null && m.cpc > b.cpc * (1 + T.cpcAboveAvgPct / 100) && i.cur.clicks >= 30) {
-    out.push({ code: "g-cpc-high", severity: "info", title: `CPC (${f1(m.cpc)}) hesap ortalamasının %${f0((m.cpc / b.cpc - 1) * 100)} üstünde`, action: "Kalite Puanı ve açık artırma analizi; marka dışıysa eşleme türü kontrol edilir." });
+  if (goal !== "other" && b.cpc != null && m.cpc != null && m.cpc > b.cpc * (1 + T.cpcAboveAvgPct / 100) && i.cur.clicks >= 30) {
+    out.push({
+      code: "g-cpc-high",
+      // Trafik hedefinde tıklama maliyeti ana KPI'dır: uyarı düzeyi.
+      severity: goal === "traffic" ? "warning" : "info",
+      title: `CPC (${f1(m.cpc)}) ${goal === "traffic" ? "trafik" : "hesap"} ortalamasının %${f0((m.cpc / b.cpc - 1) * 100)} üstünde`,
+      action: "Kalite Puanı ve açık artırma analizi; marka dışıysa eşleme türü kontrol edilir.",
+    });
+  }
+  if (goal === "traffic" && b.cpc != null && m.cpc != null && i.cur.clicks >= 30 && m.cpc <= b.cpc * 0.8) {
+    out.push({ code: "g-traffic-cheap", severity: "positive", title: `CPC trafik ortalamasının %${f0((1 - m.cpc / b.cpc) * 100)} altında: verimli tıklama`, action: "Bütçe kademeli artırılır; ziyaret kalitesi (GA4 etkileşim süresi) doğrulanır." });
+  }
+  if (goal === "traffic" && i.cur.conv > 0) {
+    out.push({ code: "g-traffic-converts", severity: "info", title: `Tıklama hedefli ama ${f1(i.cur.conv)} dönüşüm getirdi`, action: "Dönüşüm tabanlı teklif stratejisiyle test edilebilir; bu kampanya satış KPI'larıyla yargılanmaz." });
   }
   const cvrWeak = i.kind === "ecommerce" ? T.cvrWeakEcom : T.cvrWeakLead;
-  if (i.cur.clicks >= T.minClicksCvr && m.cvr != null && m.cvr < cvrWeak && !brand) {
+  if (sales && i.cur.clicks >= T.minClicksCvr && m.cvr != null && m.cvr < cvrWeak && !brand) {
     out.push({ code: "g-cvr-weak", severity: "warning", title: `CVR %${f1(m.cvr)} (zayıf eşik %${cvrWeak})`, action: "Açılış sayfası, fiyat/teklif ve arama terimi kalitesi kontrol edilir." });
   }
 
@@ -170,19 +259,24 @@ export function evaluateGoogleCampaign(i: GCampaignEval): Finding[] {
     const cpcD = direction(m.cpc, p.cpc);
     const cvrD = i.cur.clicks >= T.minClicksCvr && i.prev.clicks >= T.minClicksCvr ? direction(m.cvr, p.cvr) : null;
     const cpaD = direction(m.cpa, p.cpa);
-    if (cpcD && cvrD && cpaD) {
-      const f = cpcCvrCpa(cpcD, cvrD, cpaD);
-      if (f) out.push(f);
+    if (sales) {
+      if (cpcD && cvrD && cpaD) {
+        const f = cpcCvrCpa(cpcD, cvrD, cpaD);
+        if (f) out.push(f);
+      }
+      out.push(
+        ...trendCombos(
+          direction(i.cur.impr, i.prev.impr),
+          direction(m.ctr, p.ctr),
+          cvrD,
+          direction(i.cur.clicks, i.prev.clicks),
+          direction(i.cur.conv, i.prev.conv),
+        ),
+      );
+    } else if (goal === "traffic" && cpcD === "up" && direction(m.ctr, p.ctr) === "down") {
+      // Dönüşüm tabloları trafik kampanyasına uygulanmaz; tıklama maliyeti ve alaka okunur.
+      out.push({ code: "g-traffic-cost-up", severity: "warning", title: "CPC artıyor, CTR düşüyor: reklam alakası / Kalite Puanı zayıflıyor", action: "Reklam metni ve arama terimleri yenilenir; rekabet için açık artırma analizine bakılır." });
     }
-    out.push(
-      ...trendCombos(
-        direction(i.cur.impr, i.prev.impr),
-        direction(m.ctr, p.ctr),
-        cvrD,
-        direction(i.cur.clicks, i.prev.clicks),
-        direction(i.cur.conv, i.prev.conv),
-      ),
-    );
   }
 
   if (i.shares) {
@@ -195,7 +289,7 @@ export function evaluateGoogleCampaign(i: GCampaignEval): Finding[] {
   }
 
   const refCpa = i.targetCpa ?? b.cpa;
-  if (refCpa != null && i.cur.conv <= 0 && i.cur.cost >= refCpa * T.closeCpaMultiple && !brand) {
+  if (sales && refCpa != null && i.cur.conv <= 0 && i.cur.cost >= refCpa * T.closeCpaMultiple && !brand) {
     out.push({ code: "g-no-conv", severity: "critical", title: `Maliyet ${i.targetCpa != null ? "hedef" : "ortalama"} CPA'nın ${T.closeCpaMultiple} katını geçti, dönüşüm yok`, action: "Önce dönüşüm takibi kontrol edilir; sorun yoksa kampanya/anahtar kelime duraklatılır." });
   }
   return out;
@@ -215,12 +309,33 @@ export function googleCampaignDecision(opts: {
   daysOfData: number;
   budgetLost: number | null;
   name: string;
+  /** Analiz hedefi — varsayılan "sales". */
+  goal?: AdGoal;
 }): { decision: GDecision; reason: string } {
   const T = G_THRESHOLDS;
   const m = gMetrics(opts.cur);
   const b = gMetrics(opts.benchmark);
+  const goal = opts.goal ?? "sales";
   if (opts.daysOfData < T.minDaysDecision) {
     return { decision: "wait", reason: `Karar en az ${T.minDaysDecision} günlük (dönüşüm gecikmesi tamamlanmış) veriyle verilir` };
+  }
+  if (goal === "other") {
+    return { decision: "keep", reason: "Bilinirlik hedefi: dönüşüm KPI'larıyla yargılanmaz; gösterim payı ve maliyet izlenir" };
+  }
+  if (goal === "traffic") {
+    // Tıklama hedefli kampanya tıklama maliyetiyle yargılanır; dönüşüm beklenmez.
+    if (m.cpc == null || b.cpc == null || m.cpc <= 0) {
+      return { decision: "wait", reason: "Karar için yeterli tıklama verisi yok" };
+    }
+    const r = b.cpc / m.cpc;
+    const lost = opts.budgetLost ?? 0;
+    if (r >= T.scaleRatio && lost >= T.budgetLostHigh)
+      return { decision: "scale", reason: `CPC trafik ortalamasının %${f0((1 - 1 / r) * 100)} altında ve bütçeden %${f0(lost * 100)} kayıp: bütçe %20 artırılır, 1 hafta beklenir` };
+    if (r >= 1) return { decision: "keep", reason: "CPC trafik ortalamasında/altında: reklam metni ve negatif kelime iyileştirmeleri" };
+    if (r >= 0.7) return { decision: "fix", reason: `CPC trafik ortalamasının %${f0((1 / r - 1) * 100)} üstünde: Kalite Puanı, eşleme türü ve teklif gözden geçirilir` };
+    if (opts.daysOfData >= T.minDaysCloseCampaign)
+      return { decision: "close", reason: `CPC trafik ortalamasının %${f0((1 / r - 1) * 100)} üstünde ve ${T.minDaysCloseCampaign}+ gün: bütçe verimli kampanyalara kaydırılır` };
+    return { decision: "fix", reason: `CPC trafik ortalamasının %${f0((1 / r - 1) * 100)} üstünde: düzeltmelere rağmen sürerse (4+ hafta) kapat/yeniden kur` };
   }
   const refCpa = opts.targetCpa ?? b.cpa;
   if (opts.cur.conv <= 0 && refCpa != null && opts.cur.cost >= refCpa * T.closeCpaMultiple) {
@@ -244,7 +359,14 @@ export function googleCampaignDecision(opts: {
   return { decision: "fix", reason: `${basis} %${f0((1 - ratio) * 100)} altta: düzeltmelere rağmen sürerse (4+ hafta) kapat/yeniden kur` };
 }
 
-export type TermRow = { term: string; campaign: string; adGroup: string; totals: GTotals };
+export type TermRow = {
+  term: string;
+  campaign: string;
+  adGroup: string;
+  totals: GTotals;
+  /** Kampanyanın hedefi — trafik kampanyasında dönüşüm kuralları uygulanmaz. */
+  goal?: AdGoal;
+};
 
 /** Arama terimi kuralları (kitap s.5–6). */
 export function evaluateSearchTerms(opts: {
@@ -266,15 +388,16 @@ export function evaluateSearchTerms(opts: {
     } else if (PRICE_INTENT.test(r.term)) {
       add(key, { code: "g-term-price", severity: "info", title: "Fiyat odaklı terim (ucuz/en ucuz): düşük kaliteli lead/sipariş getirebilir", action: "Markanın konumuna göre negatif düşünülür." });
     }
-    if (refCpa != null && r.totals.conv <= 0 && r.totals.cost >= refCpa) {
+    const sales = (r.goal ?? "sales") === "sales";
+    if (sales && refCpa != null && r.totals.conv <= 0 && r.totals.cost >= refCpa) {
       const twice = r.totals.cost >= refCpa * 2;
       add(key, { code: "g-term-no-conv", severity: twice ? "critical" : "warning", title: `Harcama hedef CPA'yı ${twice ? "2 katı " : ""}geçti, dönüşüm yok`, action: twice ? "Negatif eklenir (kısmen alakalıysa 2 kat CPA'dan sonra)." : "Kesin alakasızsa hemen negatif; kısmen alakalıysa 2 kat CPA'ya kadar izlenir." });
     }
     if (r.totals.conv > 0 && !opts.keywordTexts.has(r.term.toLowerCase())) {
       add(key, { code: "g-term-winner", severity: "positive", title: "Dönüşüm getiren terim anahtar kelime olarak yok", action: "Tam/sıralı eşleme olarak eklenir; teklif ve reklam metni terime özelleştirilir." });
     }
-    // CTR × CVR (terim düzeyi)
-    if (r.totals.impr >= T.minImprCtr && r.totals.clicks >= T.minClicksCvr && m.ctr != null && m.cvr != null && avg.ctr != null && avg.cvr != null) {
+    // CTR × CVR (terim düzeyi) — yalnızca dönüşüm hedefli kampanyada
+    if (sales && r.totals.impr >= T.minImprCtr && r.totals.clicks >= T.minClicksCvr && m.ctr != null && m.cvr != null && avg.ctr != null && avg.cvr != null) {
       const hiCtr = m.ctr >= avg.ctr, hiCvr = m.cvr >= avg.cvr;
       if (hiCtr && hiCvr) add(key, { code: "g-term-win2", severity: "positive", title: "CTR ve CVR yüksek: kazanan terim", action: "Tam eşleme olarak ayrı eklenir; teklif/bütçe korunur." });
       else if (hiCtr && !hiCvr) add(key, { code: "g-term-curious", severity: "warning", title: "CTR yüksek, CVR düşük: merak var, satın alma niyeti yok ya da sayfa vaadi karşılamıyor", action: "Negatif veya ayrı açılış sayfası." });
@@ -295,7 +418,14 @@ export function irrelevantSpendShare(rows: TermRow[]): { sharePct: number; total
   return { sharePct: (bad / total) * 100, total };
 }
 
-export type KeywordRow = { keyword: string; matchType: string; campaign: string; adGroup: string; totals: GTotals };
+export type KeywordRow = {
+  keyword: string;
+  matchType: string;
+  campaign: string;
+  adGroup: string;
+  totals: GTotals;
+  goal?: AdGoal;
+};
 
 /** Anahtar kelime kuralları (kitap s.7). */
 export function evaluateKeywords(opts: { rows: KeywordRow[]; targetCpa: number | null; benchmark: GTotals }): {
@@ -310,7 +440,7 @@ export function evaluateKeywords(opts: { rows: KeywordRow[]; targetCpa: number |
   const keyOf = (r: KeywordRow) => `${r.campaign}~${r.adGroup}~${r.keyword}~${r.matchType}`;
 
   for (const r of opts.rows) {
-    if (refCpa != null && r.totals.conv <= 0 && r.totals.cost >= refCpa * T.closeCpaMultiple) {
+    if ((r.goal ?? "sales") === "sales" && refCpa != null && r.totals.conv <= 0 && r.totals.cost >= refCpa * T.closeCpaMultiple) {
       add(keyOf(r), { code: "g-kw-no-conv", severity: "critical", title: `Gösterim alıyor, harcama ${T.closeCpaMultiple}× CPA'yı geçti, 0 dönüşüm`, action: "Duraklatılır veya eşleme daraltılır (önce dönüşüm takibi kontrol edilir)." });
     }
   }

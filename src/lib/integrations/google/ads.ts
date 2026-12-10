@@ -658,6 +658,10 @@ export type AdsCampaignShareRow = {
   budgetLostIs: number | null;
   budgetLostTopIs: number | null;
   budgetLostAbsTopIs: number | null;
+  /** campaign.advertising_channel_type — SEARCH, PERFORMANCE_MAX, DISPLAY, VIDEO … */
+  channelType: string | null;
+  /** campaign.bidding_strategy_type — TARGET_SPEND (tıklama), TARGET_ROAS, MAXIMIZE_CONVERSIONS … */
+  biddingStrategyType: string | null;
 };
 
 function parseShare(v: unknown): number | null {
@@ -681,6 +685,8 @@ export async function fetchAdsCampaignLostShare(opts: {
     SELECT
       campaign.id,
       campaign.name,
+      campaign.advertising_channel_type,
+      campaign.bidding_strategy_type,
       metrics.search_rank_lost_impression_share,
       metrics.search_rank_lost_top_impression_share,
       metrics.search_rank_lost_absolute_top_impression_share,
@@ -697,7 +703,12 @@ export async function fetchAdsCampaignLostShare(opts: {
   const { json } = await adsSearch({ customerId, query });
 
   return ((json.results ?? []) as Array<{
-    campaign?: { id?: string; name?: string };
+    campaign?: {
+      id?: string;
+      name?: string;
+      advertisingChannelType?: string;
+      biddingStrategyType?: string;
+    };
     metrics?: {
       searchRankLostImpressionShare?: number | string;
       searchRankLostTopImpressionShare?: number | string;
@@ -720,6 +731,8 @@ export async function fetchAdsCampaignLostShare(opts: {
       budgetLostAbsTopIs: parseShare(
         m?.searchBudgetLostAbsoluteTopImpressionShare,
       ),
+      channelType: row.campaign?.advertisingChannelType || null,
+      biddingStrategyType: row.campaign?.biddingStrategyType || null,
     };
   });
 }

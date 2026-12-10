@@ -68,7 +68,6 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   "/google-kontrol": LineChart,
   "/meta-yayin": PenLine,
   "/meta-sahipsiz": PenLine,
-  "/google-analiz": LineChart,
   "/takvim": CalendarDays,
   "/ekip": Users,
   "/vardiya": CalendarCheck,

@@ -27,7 +27,7 @@ export const STAFF_NAV_LINKS: PanelNavLink[] = [
   { href: "/kontrol", label: "Meta kontrol" },
   { href: "/google-kontrol", label: "Google kontrol" },
   // Meta yayın ve sahipsiz kreatif şimdilik kapalı (/meta-yayin, /meta-sahipsiz menüde yok).
-  { href: "/google-analiz", label: "Google analiz" },
+  // "Google analiz" Google kontrol ile birleşti (/google-analiz oraya yönlenir).
   { href: "/toplantilar", label: "Toplantılar" },
   { href: "/notlar", label: "Notlar" },
   { href: "/takvim", label: "Takvim" },
@@ -85,7 +85,6 @@ export function staffPageTitle(rawPath: string): string {
   if (matches(path, "/kontrol")) return "Meta kontrol";
   if (matches(path, "/meta-yayin")) return "Meta yayın";
   if (matches(path, "/meta-sahipsiz")) return "Sahipsiz kreatif";
-  if (matches(path, "/google-analiz")) return "Google analiz";
   if (matches(path, "/toplantilar")) return "Toplantılar";
   if (matches(path, "/notlar")) return "Notlar";
   if (matches(path, "/takvim")) return "İçerik takvimi";

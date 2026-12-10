@@ -248,6 +248,7 @@ model Tenant {
   metaAdInsights    MetaAdInsight[]
   metaAdsetInsights MetaAdsetInsight[]
   metaBreakdowns    MetaBreakdownInsight[]
+  metaAdsetBreakdowns MetaAdsetBreakdownInsight[]
   googleAdsMetrics  GoogleAdsMetric[]
   billingCharges    BillingCharge[]
   ga4Metrics        Ga4Metric[]
@@ -653,6 +654,10 @@ model MetaAdSet {
   lifetimeBudgetMinor String?
   /// daily | lifetime | none (kampanya bütçeliyse genelde none)
   budgetKind          String   @default("none")
+  /// Meta optimization_goal (LINK_CLICKS, LANDING_PAGE_VIEWS, PROFILE_VISIT, OFFSITE_CONVERSIONS …). Boş = henüz senkronlanmadı.
+  optimizationGoal    String   @default("")
+  /// Meta destination_type (WEBSITE, INSTAGRAM_PROFILE, WHATSAPP, ON_AD …). Boş = henüz senkronlanmadı / tanımsız.
+  destinationType     String   @default("")
   syncedAt            DateTime @default(now())
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
@@ -766,6 +771,35 @@ model MetaAdsetInsight {
 }
 
 /// Meta account insights broken down (placement / device / age).
+/// Reklam seti düzeyinde kırılım (yaş, cinsiyet, yerleşim, cihaz) — kontrol ekranındaki
+/// reklam seti filtresi için. Hesap geneli kırılım MetaBreakdownInsight'ta kalır.
+model MetaAdsetBreakdownInsight {
+  id          String   @id @default(cuid())
+  tenantId    String
+  date        DateTime @db.Date
+  adsetId     String
+  /// age | gender | placement | device
+  breakdown   String
+  key         String
+  spend       Decimal  @default(0) @db.Decimal(14, 2)
+  impressions Int      @default(0)
+  reach       Int      @default(0)
+  clicks      Int      @default(0)
+  /// Bağlantı tıklaması ve açılış sayfası görüntüleme — trafik / profil setleri bunlarla okunur.
+  linkClicks  Int      @default(0)
+  lpv         Int      @default(0)
+  conversions Decimal? @db.Decimal(14, 4)
+  convValue   Decimal? @db.Decimal(14, 2)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, date, adsetId, breakdown, key])
+  @@index([tenantId, date])
+  @@index([tenantId, adsetId])
+}
+
 model MetaBreakdownInsight {
   id          String   @id @default(cuid())
   tenantId    String

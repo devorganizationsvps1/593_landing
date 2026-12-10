@@ -3,15 +3,21 @@ import {
   addRow,
   assess,
   creativeInterest,
+  destinationFromType,
+  destinationFromUrl,
   emptyTotals,
+  metaGoal,
   metricsOf,
   previousRange,
+  resolveStructure,
+  trafficCost,
   type Totals,
 } from "./core";
 
 function totals(p: Partial<Totals>): Totals {
   return { ...emptyTotals(), ...p };
 }
+const t = totals;
 
 const bench = totals({
   spend: 1000,
@@ -104,5 +110,100 @@ describe("creativeInterest", () => {
 describe("previousRange", () => {
   it("returns the equal-length window right before", () => {
     expect(previousRange("2026-12-01", "2026-12-07")).toEqual({ start: "2026-11-24", end: "2026-11-30" });
+  });
+});
+
+describe("structure → goal", () => {
+  it("maps Meta objectives and falls back to the campaign name", () => {
+    expect(metaGoal("OUTCOME_TRAFFIC")).toBe("traffic");
+    expect(metaGoal("OUTCOME_SALES")).toBe("sales");
+    expect(metaGoal("OUTCOME_AWARENESS")).toBe("other");
+    expect(metaGoal("", "TR | Trafik | Blog")).toBe("traffic");
+    expect(metaGoal(null, "isimsiz")).toBe("sales");
+  });
+
+  it("classifies destinations from Meta destination_type and creative links", () => {
+    expect(destinationFromType("INSTAGRAM_PROFILE")).toBe("profile");
+    expect(destinationFromType("WEBSITE")).toBe("website");
+    expect(destinationFromType("WHATSAPP")).toBe("messaging");
+    expect(destinationFromType("")).toBeNull();
+    expect(destinationFromUrl("https://www.instagram.com/marka/")).toBe("profile");
+    expect(destinationFromUrl("https://marka.com/urun?x=1")).toBe("website");
+    expect(destinationFromUrl("https://wa.me/905550000000")).toBe("messaging");
+    expect(destinationFromUrl("not a url")).toBeNull();
+  });
+
+  it("reads the ad set structure: optimization goal and destination win over the objective", () => {
+    const profile = resolveStructure({ objective: "OUTCOME_TRAFFIC", optimizationGoal: "PROFILE_VISIT", destinationType: "INSTAGRAM_PROFILE" });
+    expect(profile).toMatchObject({ goal: "profile", destination: "profile", inferred: false });
+
+    const web = resolveStructure({ objective: "OUTCOME_TRAFFIC", optimizationGoal: "LANDING_PAGE_VIEWS", destinationType: "WEBSITE" });
+    expect(web).toMatchObject({ goal: "traffic", destination: "website" });
+
+    // Etkileşim hedefli kampanya ama set mesajlaşma dönüşümüne optimize: dönüşüm KPI'ları.
+    const msg = resolveStructure({ objective: "OUTCOME_ENGAGEMENT", optimizationGoal: "CONVERSATIONS", destinationType: "WHATSAPP" });
+    expect(msg).toMatchObject({ goal: "sales", destination: "messaging" });
+  });
+
+  it("infers the structure when ad set fields are not synced yet", () => {
+    const ig = resolveStructure({ objective: "OUTCOME_TRAFFIC", linkUrls: ["https://instagram.com/marka", null] });
+    expect(ig).toMatchObject({ goal: "profile", destination: "profile", inferred: true });
+
+    const web = resolveStructure({ objective: "OUTCOME_TRAFFIC", lpv: 120 });
+    expect(web).toMatchObject({ goal: "traffic", destination: "website", inferred: true });
+
+    // Etkileşim hedefi + markanın dönüşümünü üretiyor → dönüşüm hedefli okunur.
+    expect(resolveStructure({ objective: "OUTCOME_ENGAGEMENT", conversions: 12 }).goal).toBe("sales");
+    expect(resolveStructure({ objective: "OUTCOME_ENGAGEMENT", conversions: 0 }).goal).toBe("other");
+  });
+});
+
+describe("assess by goal", () => {
+  const trafficBench = t({ spend: 1000, impressions: 200_000, reach: 100_000, clicks: 6000, linkClicks: 4000, lpv: 3200 });
+
+  it("judges a traffic row by visit (LPV) cost, not by conversions", () => {
+    // Dönüşüm yok ama ziyaret ucuz: satış mantığında "kötü" olurdu.
+    const cheap = t({ spend: 500, impressions: 100_000, reach: 60_000, clicks: 3200, linkClicks: 2500, lpv: 2200 });
+    const a = assess({ cur: cheap, benchmark: trafficBench, kind: "ecommerce", minSpend: 100, goal: "traffic", destination: "website" });
+    expect(a.verdict).toBe("good");
+    expect(a.reasons[0]).toContain("Ziyaret (LPV) maliyeti");
+
+    const asSales = assess({ cur: cheap, benchmark: trafficBench, kind: "ecommerce", minSpend: 100 });
+    expect(asSales.verdict).toBe("bad");
+  });
+
+  it("downgrades traffic when clicks do not reach the page", () => {
+    const leaky = t({ spend: 500, impressions: 100_000, reach: 60_000, clicks: 4000, linkClicks: 3500, lpv: 2000 });
+    const a = assess({ cur: leaky, benchmark: trafficBench, kind: "ecommerce", minSpend: 100, goal: "traffic", destination: "website" });
+    expect(a.verdict).toBe("watch");
+    expect(a.reasons.join(" ")).toContain("sayfaya ulaşıyor");
+  });
+
+  it("profile destination ignores LPV: profile-visit cost on link clicks", () => {
+    const profileBench = t({ spend: 1000, impressions: 200_000, reach: 100_000, clicks: 5000, linkClicks: 2000 });
+    const cur = t({ spend: 300, impressions: 60_000, reach: 40_000, clicks: 1500, linkClicks: 900 });
+    const a = assess({ cur, benchmark: profileBench, kind: "ecommerce", minSpend: 100, goal: "profile", destination: "profile" });
+    expect(a.verdict).toBe("good");
+    expect(a.reasons[0]).toContain("Profil ziyareti maliyeti");
+    expect(a.reasons.join(" ")).not.toContain("sayfaya ulaşıyor");
+  });
+
+  it("trafficCost compares both sides on the same basis", () => {
+    const withLpv = t({ spend: 100, clicks: 80, linkClicks: 50, lpv: 40 });
+    const noLpv = t({ spend: 100, clicks: 80, linkClicks: 50 });
+    expect(trafficCost(withLpv, withLpv).basis).toBe("lpv");
+    expect(trafficCost(withLpv, noLpv).basis).toBe("link");
+    expect(trafficCost(withLpv, withLpv, { lpv: false }).basis).toBe("link");
+  });
+});
+
+describe("creativeInterest parts", () => {
+  it("returns component ratios and the weakest part", () => {
+    const benchC = t({ impressions: 100_000, clicks: 2000, linkClicks: 1000, videoPlay: 30_000, engagement: 5000 });
+    const weakHook = t({ impressions: 10_000, clicks: 220, linkClicks: 110, videoPlay: 900, engagement: 480 });
+    const r = creativeInterest({ cur: weakHook, benchmark: benchC });
+    expect(r.weakest).toBe("hook");
+    expect(r.parts.hook).toBeCloseTo(0.3, 5);
+    expect(r.parts.ctr).toBeCloseTo(1.1, 5);
   });
 });

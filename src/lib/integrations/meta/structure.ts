@@ -38,6 +38,10 @@ export type MetaAdSetStructureRow = {
   dailyBudgetMinor: string | null;
   lifetimeBudgetMinor: string | null;
   budgetKind: MetaBudgetKind;
+  /** optimization_goal — örn. LINK_CLICKS, LANDING_PAGE_VIEWS, PROFILE_VISIT. */
+  optimizationGoal: string;
+  /** destination_type — örn. WEBSITE, INSTAGRAM_PROFILE, WHATSAPP. */
+  destinationType: string;
 };
 
 type GraphErr = {
@@ -217,6 +221,8 @@ export async function fetchMetaAdSetStructure(opts: {
     "campaign{name}",
     "daily_budget",
     "lifetime_budget",
+    "optimization_goal",
+    "destination_type",
     "updated_time",
   ].join(",");
   const maxAgeDays = metaStructureInactiveMaxAgeDays();
@@ -245,6 +251,8 @@ export async function fetchMetaAdSetStructure(opts: {
           campaign?: { id?: string; name?: string };
           daily_budget?: string;
           lifetime_budget?: string;
+          optimization_goal?: string;
+          destination_type?: string;
           updated_time?: string;
         }>;
         paging?: { next?: string };
@@ -286,6 +294,8 @@ export async function fetchMetaAdSetStructure(opts: {
           dailyBudgetMinor: daily,
           lifetimeBudgetMinor: lifetime,
           budgetKind: deriveBudgetKind(daily, lifetime),
+          optimizationGoal: a.optimization_goal || "",
+          destinationType: a.destination_type || "",
         });
       }
       url = json.paging?.next ?? null;

@@ -6,6 +6,7 @@ import {
   evaluateKeywords,
   evaluateSearchTerms,
   googleCampaignDecision,
+  googleGoal,
   irrelevantSpendShare,
   isBrandCampaign,
   isPmaxCampaign,
@@ -131,5 +132,44 @@ describe("addG", () => {
     addG(t, { cost: 1, impr: 2 });
     addG(t, { cost: 1, clicks: 3 });
     expect(t).toMatchObject({ cost: 2, impr: 2, clicks: 3 });
+  });
+});
+
+describe("googleGoal (campaign structure → analysis goal)", () => {
+  it("reads the bidding strategy first, then the name", () => {
+    expect(googleGoal({ biddingStrategyType: "TARGET_SPEND", name: "Arama | Genel" })).toBe("traffic");
+    expect(googleGoal({ biddingStrategyType: "TARGET_ROAS", name: "Trafik" })).toBe("sales");
+    expect(googleGoal({ biddingStrategyType: "TARGET_IMPRESSION_SHARE", name: "Marka" })).toBe("other");
+    expect(googleGoal({ biddingStrategyType: "MANUAL_CPC", name: "TR | Trafik | Blog" })).toBe("traffic");
+    expect(googleGoal({ biddingStrategyType: null, name: "Arama | Genel" })).toBe("sales");
+  });
+});
+
+describe("traffic campaigns are judged by clicks, not conversions", () => {
+  const trafficBench = g({ cost: 1000, impr: 40_000, clicks: 2000 });
+  const cur = g({ cost: 900, impr: 20_000, clicks: 1000 });
+
+  it("does not flag missing conversions or weak CVR", () => {
+    const asTraffic = codes(evaluateGoogleCampaign({ cur, prev: null, benchmark: trafficBench, kind: "ecommerce", targetCpa: 100, name: "Arama | Genel", shares: null, goal: "traffic" }));
+    expect(asTraffic).not.toContain("g-no-conv");
+    expect(asTraffic).not.toContain("g-cvr-weak");
+    expect(asTraffic).toContain("g-cpc-high");
+    const asSales = codes(evaluateGoogleCampaign({ cur, prev: null, benchmark: trafficBench, kind: "ecommerce", targetCpa: 100, name: "Arama | Genel", shares: null }));
+    expect(asSales).toContain("g-no-conv");
+  });
+
+  it("decides on CPC against the traffic average", () => {
+    const d = { benchmark: trafficBench, kind: "ecommerce" as const, targetCpa: null, daysOfData: 30, name: "Trafik", goal: "traffic" as const };
+    expect(googleCampaignDecision({ ...d, cur: g({ cost: 300, impr: 20_000, clicks: 1000 }), budgetLost: 0.2 }).decision).toBe("scale");
+    expect(googleCampaignDecision({ ...d, cur: g({ cost: 480, impr: 20_000, clicks: 1000 }), budgetLost: 0 }).decision).toBe("keep");
+    expect(googleCampaignDecision({ ...d, cur, budgetLost: 0 }).decision).toBe("close");
+  });
+
+  it("skips conversion rules for search terms and keywords of traffic campaigns", () => {
+    const row = { term: "ürün fiyat", campaign: "Trafik", adGroup: "AG", totals: g({ cost: 500, impr: 1000, clicks: 200 }) };
+    const sales = evaluateSearchTerms({ rows: [row], keywordTexts: new Set(), targetCpa: 100, benchmark: trafficBench });
+    expect(codes(sales.get("Trafik~AG~ürün fiyat") ?? [])).toContain("g-term-no-conv");
+    const traffic = evaluateSearchTerms({ rows: [{ ...row, goal: "traffic" }], keywordTexts: new Set(), targetCpa: 100, benchmark: trafficBench });
+    expect(traffic.get("Trafik~AG~ürün fiyat") ?? []).toEqual([]);
   });
 });
