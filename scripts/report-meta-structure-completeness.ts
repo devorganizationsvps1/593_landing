@@ -5,7 +5,7 @@
 import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
 
-const LIVE = { notIn: ["DELETED", "ARCHIVED"] } as const;
+const LIVE = { notIn: ["DELETED", "ARCHIVED"] };
 
 async function main() {
   const p = new PrismaClient();
