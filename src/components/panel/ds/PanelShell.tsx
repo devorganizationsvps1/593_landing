@@ -50,6 +50,9 @@ const LogoOrb = dynamic(() => import("@/components/LogoOrb"), {
   ),
 });
 
+/** Üç Aylar penceresi — tarih ve localStorage'a bağlı, yalnızca istemcide. */
+const ThreeMonthsPopup = dynamic(() => import("./ThreeMonthsPopup"), { ssr: false });
+
 const PERIOD_KEYS = ["period", "start", "end", "compare"] as const;
 
 const NAV_ICONS: Record<string, LucideIcon> = {
@@ -199,6 +202,7 @@ export default function PanelShell({
           <HeaderQuote className="mr-auto flex-1" />
           {variant === "staff" ? <HeaderTaskSummary /> : null}
           <HeaderClock />
+          {variant === "staff" ? <ThreeMonthsPopup /> : null}
           {topBarExtra ? (
             <div className="hidden items-center gap-2 md:flex">{topBarExtra}</div>
           ) : null}

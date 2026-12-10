@@ -190,3 +190,43 @@ export const SPECIAL_DAY_DOT: Record<SpecialDayKind, string> = {
   religious: "bg-emerald-600",
   observance: "bg-sky-500",
 };
+
+/** Üç Aylar dönemi: başlangıçtan Ramazan Bayramı'na kadar sırayla aranan günler. */
+const THREE_MONTHS_STEPS = [
+  "Üç Ayların Başlangıcı",
+  "Regaip Kandili",
+  "Miraç Kandili",
+  "Berat Kandili",
+  "Ramazan Başlangıcı",
+  "Kadir Gecesi",
+  "Ramazan Bayramı 1. Gün",
+] as const;
+
+/**
+ * `todayKey` Üç Ayların başlangıcına `before` gün kala ile `after` gün sonrası
+ * arasındaysa dönemin önemli günlerini döner (yıl sınırını aşabilir); değilse null.
+ */
+export function threeMonthsNear(
+  todayKey: string,
+  before = 5,
+  after = 3,
+): Array<{ name: string; date: string }> | null {
+  let start: string | null = null;
+  for (let i = -after; i <= before && !start; i++) {
+    const key = addDays(todayKey, i);
+    if (specialDaysOn(key).some((s) => s.name === THREE_MONTHS_STEPS[0])) start = key;
+  }
+  if (!start) return null;
+  const out: Array<{ name: string; date: string }> = [];
+  let step = 0;
+  for (let i = 0; i < 110 && step < THREE_MONTHS_STEPS.length; i++) {
+    const key = addDays(start, i);
+    const names = specialDaysOn(key).map((s) => s.name);
+    // Aynı güne düşen birden çok adım (ör. başlangıç + Regaip) birlikte alınır.
+    while (step < THREE_MONTHS_STEPS.length && names.includes(THREE_MONTHS_STEPS[step]!)) {
+      out.push({ name: THREE_MONTHS_STEPS[step]!, date: key });
+      step++;
+    }
+  }
+  return out;
+}
