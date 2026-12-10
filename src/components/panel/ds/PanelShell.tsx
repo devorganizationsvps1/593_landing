@@ -61,6 +61,8 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   "/brands": Building2,
   "/board": ClipboardList,
   "/kampanyalar": Megaphone,
+  "/kontrol": Gauge,
+  "/google-kontrol": LineChart,
   "/meta-yayin": PenLine,
   "/meta-sahipsiz": PenLine,
   "/google-analiz": LineChart,

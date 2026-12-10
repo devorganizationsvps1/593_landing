@@ -770,7 +770,7 @@ model MetaBreakdownInsight {
   id          String   @id @default(cuid())
   tenantId    String
   date        DateTime @db.Date
-  /// placement | device | age
+  /// placement | device | age | gender | region | hour
   breakdown   String
   /// e.g. facebook, mobile_app, 25-34
   key         String

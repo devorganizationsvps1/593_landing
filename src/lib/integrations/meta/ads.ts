@@ -697,7 +697,7 @@ async function fetchMetaAdsetInsightsChunk(opts: {
 
 export type MetaBreakdownRow = {
   date: string;
-  breakdown: "placement" | "device" | "age";
+  breakdown: "placement" | "device" | "age" | "gender" | "region" | "hour";
   key: string;
   spend: number;
   impressions: number;
@@ -713,7 +713,16 @@ const BREAKDOWN_PARAM: Record<BreakdownKind, string> = {
   placement: "publisher_platform",
   device: "impression_device",
   age: "age",
+  gender: "gender",
+  region: "region",
+  hour: "hourly_stats_aggregated_by_advertiser_time_zone",
 };
+
+/** "13:00:00 - 13:59:59" → "13" (saat anahtarı, hesap saat dilimi). */
+function hourKey(raw: string | undefined): string {
+  const m = /^(\d{2})/.exec(raw ?? "");
+  return m ? m[1] : "unknown";
+}
 
 export async function fetchMetaBreakdownInsights(opts: {
   metaAccountId: string;
@@ -721,7 +730,14 @@ export async function fetchMetaBreakdownInsights(opts: {
   to: string;
   tenantType: TenantType;
 }): Promise<MetaBreakdownRow[]> {
-  const kinds: BreakdownKind[] = ["placement", "device", "age"];
+  const kinds: BreakdownKind[] = [
+    "placement",
+    "device",
+    "age",
+    "gender",
+    "region",
+    "hour",
+  ];
   const out: MetaBreakdownRow[] = [];
   for (const kind of kinds) {
     for (const range of iterateYmdRanges(
@@ -792,6 +808,9 @@ async function fetchMetaBreakdownChunk(opts: {
         publisher_platform?: string;
         impression_device?: string;
         age?: string;
+        gender?: string;
+        region?: string;
+        hourly_stats_aggregated_by_advertiser_time_zone?: string;
         spend?: string;
         impressions?: string;
         reach?: string;
@@ -816,7 +835,13 @@ async function fetchMetaBreakdownChunk(opts: {
           ? row.publisher_platform || "unknown"
           : opts.kind === "device"
             ? row.impression_device || "unknown"
-            : row.age || "unknown";
+            : opts.kind === "gender"
+              ? row.gender || "unknown"
+              : opts.kind === "region"
+                ? row.region || "unknown"
+                : opts.kind === "hour"
+                  ? hourKey(row.hourly_stats_aggregated_by_advertiser_time_zone)
+                  : row.age || "unknown";
       const spend = Number(row.spend ?? 0);
       const actions = mapActions(row.actions);
       const actionValues = mapActions(row.action_values);

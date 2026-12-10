@@ -96,15 +96,13 @@ export default async function PanelLayout({
       browserPath === "/board" ||
       browserPath.startsWith("/board/") ||
       browserPath === "/kampanyalar" ||
-      ((browserPath === "/meta-yayin" ||
-        browserPath.startsWith("/meta-yayin/")) &&
-        adsPublish) ||
-      ((browserPath === "/meta-sahipsiz" ||
-        browserPath.startsWith("/meta-sahipsiz/")) &&
-        adsPublish) ||
-      ((browserPath === "/google-analiz" ||
-        browserPath.startsWith("/google-analiz/")) &&
-        adsPublish) ||
+      // Meta yayın / sahipsiz kreatif şimdilik kapalı (yalnızca analiz açık).
+      browserPath === "/kontrol" ||
+      browserPath.startsWith("/kontrol/") ||
+      browserPath === "/google-kontrol" ||
+      browserPath.startsWith("/google-kontrol/") ||
+      browserPath === "/google-analiz" ||
+      browserPath.startsWith("/google-analiz/") ||
       ((browserPath === "/performans" ||
         browserPath.startsWith("/performans/")) &&
         adsPublish) ||
@@ -145,14 +143,7 @@ export default async function PanelLayout({
               viewOnly
                 ? staffNavLinks(null).filter((l) => VIEW_ONLY_PATHS.includes(l.href))
                 : staffNavLinks(session.user.role).filter((l) => {
-                    if (
-                      l.href === "/meta-yayin" ||
-                      l.href === "/meta-sahipsiz" ||
-                      l.href === "/google-analiz" ||
-                      l.href === "/performans"
-                    ) {
-                      return adsPublish;
-                    }
+                    if (l.href === "/performans") return adsPublish;
                     return true;
                   })
             }

@@ -1,7 +1,8 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { auth } from "@/auth";
+import { isStaffRole } from "@/lib/panel/host";
 import GoogleAnalyzeBoard from "@/components/panel/ads-publish/GoogleAnalyzeBoard";
-import { requireAdsPublishPage } from "@/lib/panel/ads-publish/access";
 import { loadGoogleAdsAnalyze } from "@/lib/panel/ads-publish/google-analyze";
 import { resolvePanelDateRange } from "@/lib/panel/period";
 
@@ -12,10 +13,10 @@ export default async function GoogleAnalyzePage({
 }: {
   searchParams: Promise<{ period?: string; start?: string; end?: string }>;
 }) {
-  const { actor, denied } = await requireAdsPublishPage();
-  if (denied === "login") redirect("/login");
-  if (denied === "home") redirect("/");
-  if (denied || !actor) redirect("/brands");
+  // Salt okunur analiz: tüm ajans personeline açık.
+  const session = await auth();
+  if (!session?.user) redirect("/login");
+  if (!isStaffRole(session.user.role)) redirect("/");
 
   const h = await headers();
   if (h.get("x-panel-mode") !== "staff") {

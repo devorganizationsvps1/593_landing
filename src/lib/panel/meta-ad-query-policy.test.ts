@@ -13,6 +13,7 @@ const ALLOW_ALL = new Set([
   "lib/panel/ads-publish/meta-account-ads.ts",
   "lib/panel/ads-publish/ownership.ts",
   "lib/panel/ads-publish/approval-preview.ts",
+  "lib/panel/ads-control/load.ts",
   "lib/panel/sync.ts",
 ]);
 

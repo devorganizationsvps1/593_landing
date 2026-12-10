@@ -24,8 +24,9 @@ export const STAFF_NAV_LINKS: PanelNavLink[] = [
   { href: "/brands", label: "Markalar" },
   { href: "/board", label: "Durum" },
   { href: "/kampanyalar", label: "Kampanyalar" },
-  { href: "/meta-yayin", label: "Meta yayın" },
-  { href: "/meta-sahipsiz", label: "Sahipsiz kreatif" },
+  { href: "/kontrol", label: "Meta kontrol" },
+  { href: "/google-kontrol", label: "Google kontrol" },
+  // Meta yayın ve sahipsiz kreatif şimdilik kapalı (/meta-yayin, /meta-sahipsiz menüde yok).
   { href: "/google-analiz", label: "Google analiz" },
   { href: "/toplantilar", label: "Toplantılar" },
   { href: "/notlar", label: "Notlar" },
@@ -80,6 +81,8 @@ export function staffPageTitle(rawPath: string): string {
   const path = stripPanelPrefix(rawPath);
   if (matches(path, "/board")) return "Durum tablosu";
   if (matches(path, "/kampanyalar")) return "Aktif kampanyalar";
+  if (matches(path, "/google-kontrol")) return "Google Ads kontrol";
+  if (matches(path, "/kontrol")) return "Meta kontrol";
   if (matches(path, "/meta-yayin")) return "Meta yayın";
   if (matches(path, "/meta-sahipsiz")) return "Sahipsiz kreatif";
   if (matches(path, "/google-analiz")) return "Google analiz";
