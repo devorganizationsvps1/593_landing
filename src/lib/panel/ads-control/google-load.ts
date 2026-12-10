@@ -7,7 +7,7 @@ import {
 } from "@/lib/integrations/google/ads";
 import { isIntegrationDisabled } from "@/lib/panel/integrations";
 import { resolveAdsCustomerId } from "@/lib/panel/google-ads-customer-map";
-import { previousRange, type TenantKind } from "./core";
+import { AD_GOALS, previousRange, type AdGoal, type TenantKind } from "./core";
 import {
   addG,
   emptyG,
@@ -17,6 +17,7 @@ import {
   G_DECISION_LABEL,
   gMetrics,
   googleCampaignDecision,
+  googleGoal,
   irrelevantSpendShare,
   isBrandCampaign,
   type GDecision,
@@ -31,6 +32,8 @@ export type GRow = {
   id: string;
   name: string;
   parent: string;
+  /** Kampanyanın analiz hedefi (teklif stratejisinden). */
+  goal: AdGoal;
   totals: GTotals;
   metrics: GMetrics;
   prevMetrics: GMetrics | null;
@@ -39,14 +42,35 @@ export type GRow = {
 
 export type GCampaignRow = GRow & {
   brand: boolean;
+  /** Ham yapı: kampanya türü ve teklif stratejisi (canlı veriden; yoksa null). */
+  channelType: string | null;
+  biddingStrategyType: string | null;
   decision: GDecision;
   decisionReason: string;
   budgetLost: number | null;
   rankLost: number | null;
 };
 
+/** Hedef grubu özeti — her grup kendi KPI'larıyla okunur. */
+export type GGoalSummary = {
+  goal: AdGoal;
+  cur: GTotals;
+  prev: GTotals;
+  metrics: GMetrics;
+  prevMetrics: GMetrics;
+  campaigns: number;
+  /** Marka maliyetindeki pay (%). */
+  spendShare: number;
+  /** Grubun marka dışı kampanyalarının ortalaması — marka dışı satırların kıyas tabanı. */
+  nonBrandMetrics: GMetrics;
+};
+
+/** Günlük seri — hedef grubuna göre ayrılmış. */
+export type GDay = { date: string; goals: Record<AdGoal, GTotals> };
+
 export type GAction = {
   level: "campaign" | "term" | "keyword";
+  goal: AdGoal;
   name: string;
   parent: string;
   severity: Severity;
@@ -81,6 +105,11 @@ export type GoogleControlSnapshot = {
     brand: { totals: GTotals; metrics: GMetrics };
     nonBrand: { totals: GTotals; metrics: GMetrics };
   } | null;
+  /** Maliyeti olan hedef grupları (maliyete göre sıralı). */
+  goals: GGoalSummary[];
+  /** Dönemin her günü (boş günler sıfır) ve aynı uzunlukta önceki dönem. */
+  daily: GDay[];
+  prevDaily: GDay[];
   campaigns: GCampaignRow[];
   terms: GRow[];
   keywords: GRow[];
@@ -92,6 +121,19 @@ export type GoogleControlSnapshot = {
 };
 
 const num = (v: unknown): number => (v == null ? 0 : Number(v));
+
+const byGoal = <T,>(make: () => T): Record<AdGoal, T> =>
+  Object.fromEntries(AD_GOALS.map((g) => [g, make()])) as Record<AdGoal, T>;
+
+/** Başlangıç ve bitiş dahil her gün için sıfırlanmış seri. */
+function emptySeries(startYmd: string, endYmd: string): GDay[] {
+  const out: GDay[] = [];
+  const end = ymdToUtcDate(endYmd).getTime();
+  for (let t = ymdToUtcDate(startYmd).getTime(); t <= end; t += 86_400_000) {
+    out.push({ date: new Date(t).toISOString().slice(0, 10), goals: byGoal(emptyG) });
+  }
+  return out;
+}
 
 export async function listGoogleControlBrands() {
   const tenants = await prisma.tenant.findMany({
@@ -158,6 +200,9 @@ export async function loadGoogleControlSnapshot(opts: {
     lagDays,
     endClamped,
     daysOfData,
+    goals: [] as GGoalSummary[],
+    daily: [] as GDay[],
+    prevDaily: [] as GDay[],
     campaigns: [] as GCampaignRow[],
     terms: [] as GRow[],
     keywords: [] as GRow[],
@@ -200,7 +245,15 @@ export async function loadGoogleControlSnapshot(opts: {
 
   // Canlı detay (arama terimi, anahtar kelime, kaybedilen IS) — hatalar veriyi eksik bırakabilir.
   const liveErrors: string[] = [];
-  let shares = new Map<string, { budgetLost: number | null; rankLost: number | null }>();
+  let shares = new Map<
+    string,
+    {
+      budgetLost: number | null;
+      rankLost: number | null;
+      channelType: string | null;
+      biddingStrategyType: string | null;
+    }
+  >();
   let termRows: Awaited<ReturnType<typeof fetchAdsSearchTerms>> = [];
   let kwRows: Awaited<ReturnType<typeof fetchAdsKeywords>> = [];
   if (customerId) {
@@ -211,7 +264,17 @@ export async function loadGoogleControlSnapshot(opts: {
     ]);
     const msg = (r: PromiseRejectedResult) => (r.reason instanceof Error ? r.reason.message : String(r.reason));
     if (sh.status === "fulfilled") {
-      shares = new Map(sh.value.map((s) => [s.campaignId, { budgetLost: s.budgetLostIs, rankLost: s.rankLostIs }]));
+      shares = new Map(
+        sh.value.map((s) => [
+          s.campaignId,
+          {
+            budgetLost: s.budgetLostIs,
+            rankLost: s.rankLostIs,
+            channelType: s.channelType,
+            biddingStrategyType: s.biddingStrategyType,
+          },
+        ]),
+      );
     } else liveErrors.push(`Kaybedilen gösterim payı: ${msg(sh)}`);
     if (st.status === "fulfilled") termRows = st.value;
     else liveErrors.push(`Arama terimleri: ${msg(st)}`);
@@ -221,34 +284,75 @@ export async function loadGoogleControlSnapshot(opts: {
     liveErrors.push("Google Ads hesabı bağlı değil");
   }
 
+  // Hedef: kampanyanın teklif stratejisinden (yapı); okunamadıysa addan.
+  const goalById = new Map<string, AdGoal>();
+  const goalByName = new Map<string, AdGoal>();
+  for (const [id, c] of campMap) {
+    const goal = googleGoal({ biddingStrategyType: shares.get(id)?.biddingStrategyType, name: c.name });
+    goalById.set(id, goal);
+    goalByName.set(c.name, goal);
+  }
+  // Kıyas tabanı hedef grubudur: tıklama hedefli kampanya satış ortalamasıyla yargılanmaz.
+  const goalCur = byGoal(emptyG);
+  const goalPrev = byGoal(emptyG);
+  // Marka ve marka dışı ayrı kıyaslanır: marka aramasının yüksek getirisi marka dışı
+  // kampanyaların ortalamasını şişirip hepsini "kötü" göstermesin.
+  const goalBrand = byGoal(emptyG);
+  const goalNonBrand = byGoal(emptyG);
+  const daily = emptySeries(startDate, endDate);
+  const prevDaily = emptySeries(prev.start, prev.end);
+  const dayIndex = new Map<string, GDay>();
+  for (const d of [...daily, ...prevDaily]) dayIndex.set(d.date, d);
+  for (const r of dbRows) {
+    const goal = goalById.get(r.campaignId || r.campaignName || "unknown") ?? "sales";
+    const t = { cost: num(r.cost), impr: r.impressions, clicks: r.clicks, conv: num(r.conversions), convValue: num(r.convValue) };
+    addG(r.date >= curFrom ? goalCur[goal] : goalPrev[goal], t);
+    if (r.date >= curFrom) {
+      addG(isBrandCampaign(r.campaignName) ? goalBrand[goal] : goalNonBrand[goal], t);
+    }
+    const day = dayIndex.get(r.date.toISOString().slice(0, 10));
+    if (day) addG(day.goals[goal], t);
+  }
+  // Terim / kelime kuralları dönüşüm tabanlıdır: satış grubunun ortalaması esas.
+  const salesBench =
+    goalNonBrand.sales.cost > 0 ? goalNonBrand.sales : goalCur.sales.cost > 0 ? goalCur.sales : summaryCur;
+
   const bySpend = (a: { totals: GTotals }, b: { totals: GTotals }) => b.totals.cost - a.totals.cost;
 
   const campaigns: GCampaignRow[] = [...campMap.entries()]
     .filter(([, c]) => c.cur.cost > 0)
     .map(([id, c]) => {
       const sh = shares.get(id) ?? null;
+      const goal = goalById.get(id) ?? "sales";
+      const benchmark = isBrandCampaign(c.name) ? goalBrand[goal] : goalNonBrand[goal];
       const findings = evaluateGoogleCampaign({
         cur: c.cur,
         prev: c.prev.impr > 0 ? c.prev : null,
-        benchmark: summaryCur,
+        benchmark,
         kind,
         targetCpa,
         name: c.name,
         shares: sh,
+        goal,
+        channelType: sh?.channelType,
       });
       const d = googleCampaignDecision({
         cur: c.cur,
-        benchmark: summaryCur,
+        benchmark,
         kind,
         targetCpa,
         daysOfData,
         budgetLost: sh?.budgetLost ?? null,
         name: c.name,
+        goal,
       });
       return {
         id,
         name: c.name,
         parent: "",
+        goal,
+        channelType: sh?.channelType ?? null,
+        biddingStrategyType: sh?.biddingStrategyType ?? null,
         totals: c.cur,
         metrics: gMetrics(c.cur),
         prevMetrics: c.prev.impr > 0 ? gMetrics(c.prev) : null,
@@ -266,13 +370,15 @@ export async function loadGoogleControlSnapshot(opts: {
     cost: r.spend, impr: r.impr, clicks: r.clicks, conv: r.conv, convValue: r.convValue,
   });
   const kwTexts = new Set(kwRows.map((k) => k.keyword.toLowerCase()));
-  const termInputs = termRows.map((r) => ({ term: r.searchTerm, campaign: r.campaign, adGroup: r.adGroup, totals: toT(r) }));
-  const termFind = evaluateSearchTerms({ rows: termInputs, keywordTexts: kwTexts, targetCpa, benchmark: summaryCur });
+  const goalOfName = (campaign: string): AdGoal => goalByName.get(campaign) ?? "sales";
+  const termInputs = termRows.map((r) => ({ term: r.searchTerm, campaign: r.campaign, adGroup: r.adGroup, totals: toT(r), goal: goalOfName(r.campaign) }));
+  const termFind = evaluateSearchTerms({ rows: termInputs, keywordTexts: kwTexts, targetCpa, benchmark: salesBench });
   const terms: GRow[] = termInputs
     .map((r) => ({
       id: `${r.campaign}~${r.adGroup}~${r.term}`,
       name: r.term,
       parent: `${r.campaign} › ${r.adGroup}`,
+      goal: r.goal,
       totals: r.totals,
       metrics: gMetrics(r.totals),
       prevMetrics: null,
@@ -281,13 +387,14 @@ export async function loadGoogleControlSnapshot(opts: {
     .sort(bySpend);
   const irr = irrelevantSpendShare(termInputs);
 
-  const kwInputs = kwRows.map((r) => ({ keyword: r.keyword, matchType: r.matchType, campaign: r.campaign, adGroup: r.adGroup, totals: toT(r) }));
-  const kwFind = evaluateKeywords({ rows: kwInputs, targetCpa, benchmark: summaryCur });
+  const kwInputs = kwRows.map((r) => ({ keyword: r.keyword, matchType: r.matchType, campaign: r.campaign, adGroup: r.adGroup, totals: toT(r), goal: goalOfName(r.campaign) }));
+  const kwFind = evaluateKeywords({ rows: kwInputs, targetCpa, benchmark: salesBench });
   const keywords: GRow[] = kwInputs
     .map((r) => ({
       id: `${r.campaign}~${r.adGroup}~${r.keyword}~${r.matchType}`,
       name: `${r.keyword} [${r.matchType}]`,
       parent: `${r.campaign} › ${r.adGroup}`,
+      goal: r.goal,
       totals: r.totals,
       metrics: gMetrics(r.totals),
       prevMetrics: null,
@@ -307,7 +414,7 @@ export async function loadGoogleControlSnapshot(opts: {
   ].flatMap(({ level, r }) =>
     r.findings
       .filter((f) => f.severity === "critical" || f.severity === "warning")
-      .map((f) => ({ level, name: r.name, parent: r.parent, severity: f.severity, spend: r.totals.cost, title: f.title, action: f.action })),
+      .map((f) => ({ level, goal: r.goal, name: r.name, parent: r.parent, severity: f.severity, spend: r.totals.cost, title: f.title, action: f.action })),
   );
   const seen = new Set<string>();
   const actions = topActions(cand, 500)
@@ -337,6 +444,20 @@ export async function loadGoogleControlSnapshot(opts: {
       brand: { totals: brandT, metrics: gMetrics(brandT) },
       nonBrand: { totals: nonBrandT, metrics: gMetrics(nonBrandT) },
     },
+    goals: AD_GOALS.filter((g) => goalCur[g].cost > 0)
+      .map((g) => ({
+        goal: g,
+        cur: goalCur[g],
+        prev: goalPrev[g],
+        metrics: gMetrics(goalCur[g]),
+        prevMetrics: gMetrics(goalPrev[g]),
+        campaigns: campaigns.filter((c) => c.goal === g).length,
+        spendShare: summaryCur.cost > 0 ? (goalCur[g].cost / summaryCur.cost) * 100 : 0,
+        nonBrandMetrics: gMetrics(goalNonBrand[g]),
+      }))
+      .sort((a, b) => b.cur.cost - a.cur.cost),
+    daily,
+    prevDaily,
     campaigns,
     terms,
     keywords,

@@ -3,7 +3,21 @@
  * EĞER (metrik hareketleri) → TEŞHİS → AKSİYON. Yalnızca öneri üretir; hiçbir şey uygulamaz.
  * Eşikler başlangıç değerleridir (kitabın kendi ifadesiyle).
  */
-import { metricsOf, type TenantKind, type Totals } from "./core";
+import {
+  CREATIVE_PART_LABEL,
+  creativeInterest,
+  goalGroupName,
+  metricsOf,
+  THRESHOLDS,
+  tracksLpv,
+  trafficCost,
+  visitCostLabel,
+  type AdDestination,
+  type AdGoal,
+  type CreativePart,
+  type TenantKind,
+  type Totals,
+} from "./core";
 
 export type Severity = "critical" | "warning" | "info" | "positive";
 
@@ -43,6 +57,10 @@ export const RULE_THRESHOLDS = {
   audienceNetworkSharePct: 5,
   demographicMismatchPp: 15,
   hourMinDays: 14,
+  /** Trafik: ziyaret maliyeti grup ortalamasının bu katı ve üstü = pahalı. */
+  trafficCostHighMultiple: 1.5,
+  /** Trafik: ziyaret maliyeti grup ortalamasının bu katı ve altı = verimli. */
+  trafficCostGoodMultiple: 0.8,
 } as const;
 
 export type Dir = "up" | "down" | "flat";
@@ -74,9 +92,15 @@ export function isRemarketingName(...names: string[]): boolean {
 export type EvalInput = {
   cur: Totals;
   prev: Totals | null;
-  /** Marka (hesap) toplamı — kıyas tabanı. */
+  /** Kıyas tabanı: satırın hedef grubunun (satış / trafik / diğer) marka toplamı. */
   benchmark: Totals;
   kind: TenantKind;
+  /** Analiz hedefi (reklam seti yapısından) — varsayılan "sales". */
+  goal?: AdGoal;
+  /** Yönlendirme — LPV / huni kuralları yalnızca web sitesinde uygulanır. */
+  destination?: AdDestination;
+  /** Kampanya hedefi (Meta objective) — yapı uyumsuzluğu teşhisi için. */
+  objective?: string;
   /** Hedef CPA (TenantThreshold.cplTarget) — yoksa null, marka ortalaması kullanılır. */
   targetCpa: number | null;
   remarketing: boolean;
@@ -128,12 +152,114 @@ function cpcCpa(cpc: Dir, cpa: Dir): Finding | null {
   return null;
 }
 
-/** Tek satır (kampanya / set / reklam) için kural kitabı teşhisleri. */
+const SALES_OBJECTIVE = /SALES|LEADS|CONVERSIONS|CATALOG/;
+
+/**
+ * Ziyaret hedefli satır (web sitesi trafiği veya profil ziyareti): amaç nitelikli ziyaret.
+ * Ziyaret maliyeti kendi hedef grubunun ortalamasıyla kıyaslanır. Web sitesinde tıklamanın
+ * sayfaya ulaşma oranı da okunur; profil yönlendirmesinde sitede ölçüm yoktur.
+ * "Dönüşüm yok → kapat" kuralları bilinçli olarak uygulanmaz.
+ */
+function evaluateVisits(i: EvalInput, already: Finding[]): Finding[] {
+  const T = RULE_THRESHOLDS;
+  const out: Finding[] = [];
+  const goal: AdGoal = i.goal === "profile" ? "profile" : "traffic";
+  const destination = i.destination ?? "unknown";
+  const m = metricsOf(i.cur);
+  const lpv = tracksLpv(goal, destination, i.cur.lpv);
+  const tc = trafficCost(i.cur, i.benchmark, { lpv });
+  const label = visitCostLabel(goal, tc.basis);
+  const group = goalGroupName(goal);
+
+  if (goal === "profile" && SALES_OBJECTIVE.test(i.objective ?? "")) {
+    out.push({ code: "structure-sales-to-profile", severity: "warning", title: "Kampanya hedefi satış/dönüşüm ama reklam Instagram/Facebook profiline yönleniyor: sitede dönüşüm ölçülemez", action: "Satış bekleniyorsa yönlendirme web sitesine alınır; amaç profil büyütmekse kampanya hedefi trafik/etkileşim olmalı." });
+  }
+
+  const enoughClicks = i.cur.linkClicks >= THRESHOLDS.trafficMinLinkClicks;
+  // LPV sıfırsa sızıntı değil, ölçüm eksikliğidir (aşağıda ayrı teşhis).
+  const lpvLeak =
+    lpv && enoughClicks && i.cur.lpv > 0 && m.lpvRate != null && m.lpvRate < THRESHOLDS.lpvRateWeak;
+  if (lpvLeak && m.lpvRate != null) {
+    out.push({ code: "traffic-lpv-leak", severity: "warning", title: `Bağlantı tıklamalarının yalnızca %${f1(m.lpvRate)}'i sayfaya ulaşıyor (zayıf eşik %${THRESHOLDS.lpvRateWeak}): yavaş açılış, yanlışlıkla tıklama veya kalitesiz yerleşim`, action: "PageSpeed testi ve yerleşim kırılımı (Audience Network) incelenir; optimizasyon 'açılış sayfası görüntüleme'ye alınır. Bütçe artırılmaz." });
+  } else if (goal === "traffic" && destination === "website" && enoughClicks && i.cur.lpv <= 0) {
+    out.push({ code: "traffic-no-lpv", severity: "warning", title: "Yönlendirme web sitesi ama açılış sayfası görüntüleme (LPV) hiç ölçülmemiş", action: "Meta Pixel ve sayfa görüntüleme olayı kontrol edilir; ölçüm yokken ziyaret kalitesi yorumlanamaz." });
+  }
+
+  if (tc.cur != null && tc.ref != null && tc.ref > 0) {
+    const r = tc.cur / tc.ref;
+    if (r >= T.trafficCostHighMultiple) {
+      out.push({ code: "traffic-cost-high", severity: "warning", title: `${label} ${group} ortalamasının ${f1(r)} katı: pahalı ziyaret`, action: "Hook/görsel ve kitle test edilir; bütçe ucuz ziyaret getiren setlere kaydırılır." });
+    } else if (r <= T.trafficCostGoodMultiple && !lpvLeak) {
+      out.push({
+        code: "traffic-cost-good",
+        severity: "positive",
+        title: `${label} ${group} ortalamasının %${f1((1 - r) * 100)} altında: verimli ziyaret`,
+        action:
+          goal === "profile"
+            ? "Bütçe kademeli artırılır; profilde takip ve mesaj artışı ayrıca doğrulanır."
+            : "Bütçe kademeli artırılır; ziyaret kalitesi (GA4 etkileşim süresi, hemen çıkma) doğrulanır.",
+      });
+    }
+  }
+
+  if (i.prev && i.prev.impressions >= T.minImpressionsCtr) {
+    const pc = trafficCost(i.cur, i.prev, { lpv });
+    const ch = pctDelta(pc.cur, pc.ref);
+    const explained = already.some((f) => f.code.startsWith("cpm-") || f.code === "creative-fatigue");
+    if (ch != null && ch >= T.ctrDropActionPct && !explained) {
+      out.push({ code: "traffic-cost-up", severity: "warning", title: `${visitCostLabel(goal, pc.basis)} önceki döneme göre %${f1(ch)} arttı`, action: "CPM ve CTR'a bakılır: CPM arttıysa rekabet, CTR düştüyse kreatif yorgunluğu." });
+    }
+  }
+
+  if (goal === "traffic" && i.cur.conversions > 0) {
+    out.push({ code: "traffic-converts", severity: "info", title: `Trafik hedefli ama ${f1(i.cur.conversions)} dönüşüm getirdi`, action: "Dönüşüm hedefli kampanyada test edilebilir; bu kampanya satış KPI'larıyla yargılanmaz." });
+  }
+  return out;
+}
+
+const CREATIVE_WEAK_ACTION: Record<CreativePart, string> = {
+  ctr: "CTA ve teklif netleştirilir; görsel/başlık kitleye göre yeniden yazılır.",
+  hook: "İlk 3 saniye değiştirilir: hareketle açılış, yüz/ürün ilk karede, büyük yazılı hook.",
+  engagement: "Mesaj ve görsel kitleyle uyumlu mu kontrol edilir; soru/fayda odaklı metin denenir.",
+};
+
+/**
+ * Kreatif okuması — hedef ne olursa olsun her kampanya, set ve reklamda çalışır.
+ * CTR, kanca ve etkileşim hedef grubunun ortalamasına oranlanır.
+ */
+export function creativeFindings(opts: { cur: Totals; benchmark: Totals }): Finding[] {
+  const c = creativeInterest(opts);
+  if (c.score == null) return [];
+  const part = c.weakest;
+  const partText =
+    part && c.parts[part] != null
+      ? ` (en zayıf: ${CREATIVE_PART_LABEL[part]} ${f1(c.parts[part] ?? 0)}×)`
+      : "";
+  if (c.level === "low") {
+    return [{ code: "creative-weak", severity: "warning", title: `Kreatif ilgisi zayıf: grup ortalamasının ${f1(c.score)} katı${partText}`, action: part ? CREATIVE_WEAK_ACTION[part] : "Hook ve görsel yenilenir." }];
+  }
+  if (c.level === "high") {
+    return [{ code: "creative-strong", severity: "positive", title: `Kreatif ilgi çekiyor: grup ortalamasının ${f1(c.score)} katı`, action: "Varyasyonları üretilir ve diğer setlere taşınır; yorulmaya karşı sıklık izlenir." }];
+  }
+  return [];
+}
+
+/**
+ * Tek satır (kampanya / set / reklam) için teşhisler: yapıya (hedef + yönlendirme)
+ * göre KPI kuralları + her satırda kreatif okuması.
+ */
 export function evaluateEntity(i: EvalInput): Finding[] {
+  const out = evaluateStructure(i);
+  if (out.some((f) => f.code === "min-data")) return out;
+  return [...out, ...creativeFindings({ cur: i.cur, benchmark: i.benchmark })];
+}
+
+function evaluateStructure(i: EvalInput): Finding[] {
   const T = RULE_THRESHOLDS;
   const out: Finding[] = [];
   const m = metricsOf(i.cur);
   const b = metricsOf(i.benchmark);
+  const goal = i.goal ?? "sales";
 
   if (i.cur.impressions < T.minImpressionsCtr) {
     return [{ code: "min-data", severity: "info", title: `Veri az (${i.cur.impressions} gösterim; CTR yorumu için en az ${T.minImpressionsCtr})`, action: "Karar verilmez; veri biriktirilir." }];
@@ -159,7 +285,8 @@ export function evaluateEntity(i: EvalInput): Finding[] {
       const f = cpmCtr(cpmD, ctrD);
       if (f) out.push(f);
     }
-    if (cpcD && cpaD) {
+    // CPC × CPA yalnızca dönüşüm hedefli kampanyada anlamlıdır.
+    if (goal === "sales" && cpcD && cpaD) {
       const f = cpcCpa(cpcD, cpaD);
       if (f) out.push(f);
     }
@@ -177,14 +304,17 @@ export function evaluateEntity(i: EvalInput): Finding[] {
     out.push({ code: "freq-high", severity: "warning", title: `Sıklık yüksek (${f1(m.frequency)}; sınır ${freqLimit}). Not: günlük ortalama hesaplanır, 7 günlük sıklık daha yüksek olabilir`, action: "CTR'ı izle; düşüyorsa yeni kreatif." });
   }
 
-  // İlgi çekmeme (sayfa 8)
-  if (m.linkCtr != null && b.linkCtr != null && b.linkCtr > 0 && m.linkCtr < b.linkCtr / 2) {
-    out.push({ code: "ctr-half-of-avg", severity: "warning", title: `Bağlantı CTR'ı (%${f1(m.linkCtr)}) hesap ortalamasının (%${f1(b.linkCtr)}) yarısının altında: kreatif tutmamış`, action: "Kapat veya hook/görseli kökten değiştir." });
-  } else if (m.linkCtr != null && m.linkCtr < T.weakLinkCtr) {
-    out.push({ code: "link-ctr-weak", severity: "info", title: `Bağlantı CTR'ı %${f1(m.linkCtr)} (zayıf eşik %${T.weakLinkCtr})`, action: "Remarketing değilse hook ve görsel gözden geçirilir." });
-  }
-  if (m.ctr != null && m.linkCtr != null && m.linkCtr > 0 && m.ctr / m.linkCtr > T.allCtrToLinkRatio) {
-    out.push({ code: "all-ctr-gap", severity: "warning", title: "Tüm CTR, bağlantı CTR'ının 3 katından fazla: tıklamalar siteye gitmiyor (profil/yorum/görsel)", action: "CTA ve yerleşim kontrol edilir." });
+  // İlgi çekmeme (sayfa 8) — bilinirlik/etkileşim hedefinde tıklama beklenmez, kurallar atlanır.
+  const clickGoal = goal !== "other";
+  if (clickGoal) {
+    if (m.linkCtr != null && b.linkCtr != null && b.linkCtr > 0 && m.linkCtr < b.linkCtr / 2) {
+      out.push({ code: "ctr-half-of-avg", severity: "warning", title: `Bağlantı CTR'ı (%${f1(m.linkCtr)}) grup ortalamasının (%${f1(b.linkCtr)}) yarısının altında: kreatif tutmamış`, action: "Kapat veya hook/görseli kökten değiştir." });
+    } else if (m.linkCtr != null && m.linkCtr < T.weakLinkCtr) {
+      out.push({ code: "link-ctr-weak", severity: "info", title: `Bağlantı CTR'ı %${f1(m.linkCtr)} (zayıf eşik %${T.weakLinkCtr})`, action: "Remarketing değilse hook ve görsel gözden geçirilir." });
+    }
+    if (m.ctr != null && m.linkCtr != null && m.linkCtr > 0 && m.ctr / m.linkCtr > T.allCtrToLinkRatio) {
+      out.push({ code: "all-ctr-gap", severity: "warning", title: "Tüm CTR, bağlantı CTR'ının 3 katından fazla: tıklamalar siteye gitmiyor (profil/yorum/görsel)", action: "CTA ve yerleşim kontrol edilir." });
+    }
   }
 
   // Hook / hold (video)
@@ -195,13 +325,21 @@ export function evaluateEntity(i: EvalInput): Finding[] {
       out.push({ code: "hook-weak", severity: "warning", title: `Hook rate %${f1(hook)} (zayıf eşik %${T.hookWeak}): ilk kare durdurmuyor`, action: "Hareketle başla, yüz/ürün ilk saniyede, büyük yazılı hook, sorun-çözüm açılışı." });
     } else if (hook >= T.hookGood && hold != null && hold < T.holdWeak) {
       out.push({ code: "hold-weak", severity: "warning", title: `Hook iyi (%${f1(hook)}) ama hold kötü (%${f1(hold)}): video uzun veya yavaş`, action: "Kısalt, ürünü ve faydayı erkene al." });
-    } else if (hook >= T.hookGood && hold != null && hold >= T.holdWeak && m.linkCtr != null && m.linkCtr < T.weakLinkCtr) {
+    } else if (clickGoal && hook >= T.hookGood && hold != null && hold >= T.holdWeak && m.linkCtr != null && m.linkCtr < T.weakLinkCtr) {
       out.push({ code: "watch-no-click", severity: "warning", title: "Hook ve hold iyi, CTR kötü: izleniyor ama eyleme dönmüyor", action: "Net CTA, fiyat/teklif, aciliyet (stok, süre)." });
     }
   }
 
-  // Huni (sadece e-ticaret)
-  if (i.kind === "ecommerce") {
+  // Ziyaret hedefi (web trafiği / profil): ziyaret maliyeti — satış KPI'larıyla yargılanmaz.
+  if (goal === "traffic" || goal === "profile") {
+    out.push(...evaluateVisits(i, out));
+    return out;
+  }
+  if (goal === "other") return out;
+
+  // Huni: yalnızca e-ticaret ve web sitesine yönlenen yapı (form / mesajda sayfa adımı yoktur).
+  const destination = i.destination ?? "unknown";
+  if (i.kind === "ecommerce" && (destination === "website" || destination === "unknown")) {
     const steps: Array<{ name: string; v: number | null; weak: number; den: number; action: string }> = [
       { name: "LPV / bağlantı tıklaması", v: m.lpvRate, weak: T.lpvRateWeak, den: i.cur.linkClicks, action: "PageSpeed testi, yerleşim kırılımı, link kontrolü; optimizasyonu LPV'ye almayı düşün." },
       { name: "Sepete ekleme / LPV", v: m.atcRate, weak: T.atcRateWeak, den: i.cur.lpv, action: "Reklam-sayfa eşleşmesi, stok, fiyat, fotoğraf, yorum ve iade bilgisi kontrolü (kreatif değil, sayfa ve teklif)." },
@@ -259,12 +397,52 @@ export function campaignDecision(opts: {
   kind: TenantKind;
   targetCpa: number | null;
   learning: boolean;
+  /** Analiz hedefi — varsayılan "sales" (dönüşüm hedefli). */
+  goal?: AdGoal;
+  destination?: AdDestination;
 }): { decision: CampaignDecision; reason: string } {
   const { cur, prev, benchmark, kind, targetCpa, learning } = opts;
+  const goal = opts.goal ?? "sales";
   const m = metricsOf(cur);
   const b = metricsOf(benchmark);
   const refCpa = targetCpa ?? b.cpa;
   if (learning) return { decision: "wait", reason: "Öğrenme aşaması: 3–7 gün beklenir" };
+
+  if (goal === "traffic" || goal === "profile") {
+    const lpv = tracksLpv(goal, opts.destination ?? "unknown", cur.lpv);
+    const tc = trafficCost(cur, benchmark, { lpv });
+    if (tc.cur == null || tc.ref == null || tc.cur <= 0) {
+      return { decision: "wait", reason: "Karar için yeterli tıklama verisi yok" };
+    }
+    const label = visitCostLabel(goal, tc.basis);
+    const group = goalGroupName(goal);
+    if (
+      lpv &&
+      cur.lpv > 0 &&
+      cur.linkClicks >= THRESHOLDS.trafficMinLinkClicks &&
+      m.lpvRate != null &&
+      m.lpvRate < THRESHOLDS.lpvRateWeak
+    ) {
+      return { decision: "fix", reason: `Tıklamaların %${f1(m.lpvRate)}'i sayfaya ulaşıyor: önce site hızı ve yerleşim düzeltilir, bütçe artırılmaz` };
+    }
+    const r = tc.ref / tc.cur;
+    const lowFreq = m.frequency == null || m.frequency < RULE_THRESHOLDS.freqNew;
+    const ctrDown = prev && direction(m.ctrEff, metricsOf(prev).ctrEff) === "down";
+    if (r >= 1.3 && lowFreq && !ctrDown) return { decision: "scale", reason: `${label} ${group} ortalamasının %${f1((1 - 1 / r) * 100)} altında, sıklık düşük: bütçe %20 artırılır, 2–3 gün beklenir` };
+    if (r >= 1) return { decision: "keep", reason: `${label} ${group} ortalamasında/altında: dokunulmaz, yeni kreatif eklenir` };
+    if (r >= 0.7) return { decision: "fix", reason: `${label} ${group} ortalamasının %${f1((1 / r - 1) * 100)} üstünde: hook/görsel ve kitle test edilir` };
+    return { decision: "close", reason: `${label} ${group} ortalamasının %${f1((1 / r - 1) * 100)} üstünde: bütçe verimli ${group} kampanyalarına kaydırılır` };
+  }
+
+  if (goal === "other") {
+    if (m.cpm == null || b.cpm == null || m.cpm <= 0) {
+      return { decision: "wait", reason: "Karar için yeterli gösterim verisi yok" };
+    }
+    const r = b.cpm / m.cpm;
+    if (r >= 0.7) return { decision: "keep", reason: "Bilinirlik/etkileşim hedefi: satış KPI'larıyla yargılanmaz; CPM grup ortalaması düzeyinde" };
+    return { decision: "fix", reason: `CPM grup ortalamasının %${f1((1 / r - 1) * 100)} üstünde: kitle ve yerleşim gözden geçirilir` };
+  }
+
   if (cur.conversions <= 0 && refCpa != null && cur.spend >= refCpa * 2) {
     return { decision: "close", reason: "Harcama hedef CPA'nın 2 katını geçti, dönüşüm yok" };
   }
@@ -292,6 +470,8 @@ export function adsetSpendDistribution(opts: {
   ads: Array<{ id: string; name: string; totals: Totals }>;
   targetCpa: number | null;
   benchmark: Totals;
+  /** Setin kampanya hedefi — varsayılan "sales". */
+  goal?: AdGoal;
 }): Finding[] {
   const T = RULE_THRESHOLDS;
   const out: Finding[] = [];
@@ -303,6 +483,23 @@ export function adsetSpendDistribution(opts: {
   if (total <= 0) return out;
   const top = [...active].sort((a, b) => b.totals.spend - a.totals.spend)[0];
   const share = (top.totals.spend / total) * 100;
+  const goal = opts.goal ?? "sales";
+  if (goal === "other") return out;
+  if (goal === "traffic" || goal === "profile") {
+    if (active.length > 1 && share >= T.dominantSpendShare) {
+      const tc = trafficCost(top.totals, opts.benchmark, { lpv: goal === "traffic" });
+      if (tc.cur != null && tc.ref != null) {
+        const label = visitCostLabel(goal, tc.basis).toLocaleLowerCase("tr");
+        const group = goalGroupName(goal);
+        out.push(
+          tc.cur <= tc.ref
+            ? { code: "dominant-good", severity: "info", title: `"${top.name}" harcamanın %${f1(share)}'ini alıyor ve ${label} ${group} ortalamasının altında: Meta doğru kazananı seçmiş`, action: "Dokunulmaz; diğerleri yeni kreatiflerle değiştirilir." }
+            : { code: "dominant-bad", severity: "warning", title: `"${top.name}" harcamanın %${f1(share)}'ini alıyor ama ${label} ${group} ortalamasının üstünde`, action: "Diğer kreatiflere pay açılır; düzelmezse o kreatif kapatılır." },
+        );
+      }
+    }
+    return out;
+  }
   if (active.length > 1 && share >= T.dominantSpendShare) {
     const cpa = metricsOf(top.totals).cpa;
     const ref = opts.targetCpa ?? metricsOf(opts.benchmark).cpa;
@@ -319,45 +516,71 @@ export function adsetSpendDistribution(opts: {
 
 export type SegmentInput = { key: string; label: string; totals: Totals };
 
-/** Kırılım kuralları (sayfa 14–15). `kind` kırılım türü. */
+/**
+ * Kırılım kuralları (sayfa 14–15). Segmentler setin hedefine göre okunur: satışta
+ * dönüşüm ve CPA, trafikte ziyaret (LPV) ve ziyaret maliyeti, profilde profil ziyareti.
+ * Bilinirlik hedefinde sonuç tabanlı kural uygulanmaz.
+ */
 export function evaluateBreakdown(opts: {
   breakdown: "placement" | "age" | "gender" | "region" | "hour" | "device";
   rows: SegmentInput[];
   tenantKind: TenantKind;
   daysOfData: number;
+  /** Varsayılan "sales" (hesap geneli kırılım). */
+  goal?: AdGoal;
 }): Map<string, Finding[]> {
   const T = RULE_THRESHOLDS;
   const out = new Map<string, Finding[]>();
   const push = (key: string, f: Finding) => out.set(key, [...(out.get(key) ?? []), f]);
+  const goal = opts.goal ?? "sales";
   const totalSpend = opts.rows.reduce((s, r) => s + r.totals.spend, 0);
-  const totalConv = opts.rows.reduce((s, r) => s + r.totals.conversions, 0);
-  if (totalSpend <= 0) return out;
-  const avgCpa = totalConv > 0 ? totalSpend / totalConv : null;
+  if (totalSpend <= 0 || goal === "other") return out;
+
+  // Sonuç: hedefin ürettiği şey. Trafikte LPV varsa LPV, yoksa bağlantı tıklaması.
+  const sum = (f: (t: Totals) => number) => opts.rows.reduce((s, r) => s + f(r.totals), 0);
+  const useLpv = goal === "traffic" && sum((t) => t.lpv) > 0;
+  const useLink = sum((t) => t.linkClicks) > 0;
+  const result = (t: Totals): number =>
+    goal === "sales" ? t.conversions : useLpv ? t.lpv : useLink ? t.linkClicks : t.clicks;
+  const noun = goal === "sales" ? "dönüşüm" : goal === "profile" ? "profil ziyareti" : "ziyaret";
+  const costName = goal === "sales" ? "CPA" : goal === "profile" ? "Profil ziyareti maliyeti" : "Ziyaret maliyeti";
+  // Ziyaret hacmi dönüşümden çok daha büyük: segment yorumu için daha yüksek taban.
+  const minResults = goal === "sales" ? T.segmentMinConversions : THRESHOLDS.trafficMinLinkClicks;
+  const minTotal = goal === "sales" ? 10 : THRESHOLDS.trafficMinLinkClicks * 2;
+
+  const totalRes = sum(result);
+  const avgCost = totalRes > 0 ? totalSpend / totalRes : null;
 
   for (const r of opts.rows) {
     const share = (r.totals.spend / totalSpend) * 100;
-    const convShare = totalConv > 0 ? (r.totals.conversions / totalConv) * 100 : 0;
-    const cpa = r.totals.conversions > 0 ? r.totals.spend / r.totals.conversions : null;
-    const enough = r.totals.conversions >= T.segmentMinConversions;
+    const res = result(r.totals);
+    const resShare = totalRes > 0 ? (res / totalRes) * 100 : 0;
+    const cost = res > 0 ? r.totals.spend / res : null;
+    const enough = res >= minResults;
+    const pricey = enough && cost != null && avgCost != null && cost >= avgCost * T.segmentCpaMultiple;
 
     if (opts.breakdown === "placement") {
-      if (r.key === "audience_network" && share >= T.audienceNetworkSharePct && opts.tenantKind === "ecommerce") {
-        push(r.key, { code: "audience-network", severity: "warning", title: `Audience Network harcamanın %${f1(share)}'ini alıyor: genelde kalitesiz trafik`, action: "Satış kampanyalarında genelde kapatılır." });
+      if (r.key === "audience_network" && share >= T.audienceNetworkSharePct) {
+        if (goal === "sales" && opts.tenantKind === "ecommerce") {
+          push(r.key, { code: "audience-network", severity: "warning", title: `Audience Network harcamanın %${f1(share)}'ini alıyor: genelde kalitesiz trafik`, action: "Satış kampanyalarında genelde kapatılır." });
+        } else if (goal === "traffic") {
+          push(r.key, { code: "audience-network", severity: "warning", title: `Audience Network harcamanın %${f1(share)}'ini alıyor: yanlışlıkla tıklama ve sayfaya ulaşmayan ziyaret üretir`, action: "Trafik kampanyasında hariç tutulur veya optimizasyon 'açılış sayfası görüntüleme'ye alınır." });
+        }
       }
-      if (share >= T.placementMinSharePct && enough && cpa != null && avgCpa != null && cpa >= avgCpa * T.segmentCpaMultiple) {
-        push(r.key, { code: "placement-cpa", severity: "warning", title: `Harcamanın %${f1(share)}'ini alıyor, CPA ortalamanın ${f1(cpa / avgCpa)} katı`, action: "Kreatif o yerleşime uyarlanır (Reels için 9:16); düzelmezse hariç tutulur." });
+      if (share >= T.placementMinSharePct && pricey && cost != null && avgCost != null) {
+        push(r.key, { code: "placement-cpa", severity: "warning", title: `Harcamanın %${f1(share)}'ini alıyor, ${costName} ortalamanın ${f1(cost / avgCost)} katı`, action: "Kreatif o yerleşime uyarlanır (Reels için 9:16); düzelmezse hariç tutulur." });
       }
     } else if (opts.breakdown === "age" || opts.breakdown === "gender") {
-      if (totalConv >= 10 && Math.abs(share - convShare) >= T.demographicMismatchPp && share >= 10) {
-        push(r.key, { code: "demo-mismatch", severity: "info", title: `Harcama payı %${f1(share)}, dönüşüm payı %${f1(convShare)}: harcama ile satış uyumsuz`, action: "Kreatif satış getiren segmente göre uyarlanır; dışlama son çaredir." });
+      if (totalRes >= minTotal && Math.abs(share - resShare) >= T.demographicMismatchPp && share >= 10) {
+        push(r.key, { code: "demo-mismatch", severity: "info", title: `Harcama payı %${f1(share)}, ${noun} payı %${f1(resShare)}: harcama ile ${noun} uyumsuz`, action: `Kreatif ${noun} getiren segmente göre uyarlanır; dışlama son çaredir.` });
       }
     } else if (opts.breakdown === "region") {
-      if (enough && cpa != null && avgCpa != null && cpa >= avgCpa * T.segmentCpaMultiple) {
-        push(r.key, { code: "region-cpa", severity: "info", title: `CPA ortalamanın ${f1(cpa / avgCpa)} katı`, action: "Kargo/teslimat süresine bakılır; ayrı bütçe veya mesaj düşünülür." });
+      if (pricey && cost != null && avgCost != null) {
+        push(r.key, { code: "region-cpa", severity: "info", title: `${costName} ortalamanın ${f1(cost / avgCost)} katı`, action: "Kargo/teslimat süresine bakılır; ayrı bütçe veya mesaj düşünülür." });
       }
     } else if (opts.breakdown === "hour") {
-      if (opts.daysOfData >= T.hourMinDays && enough && cpa != null && avgCpa != null && cpa >= avgCpa * T.segmentCpaMultiple) {
-        push(r.key, { code: "hour-cpa", severity: "info", title: `Bu saatte CPA ortalamanın ${f1(cpa / avgCpa)} katı`, action: "2–3 haftalık sürekli kötü saatlerde plan düşünülür; yalnızca ömür boyu bütçeyle mümkündür, dikkatli kullanılır." });
+      if (opts.daysOfData >= T.hourMinDays && pricey && cost != null && avgCost != null) {
+        push(r.key, { code: "hour-cpa", severity: "info", title: `Bu saatte ${costName} ortalamanın ${f1(cost / avgCost)} katı`, action: "2–3 haftalık sürekli kötü saatlerde plan düşünülür; yalnızca ömür boyu bütçeyle mümkündür, dikkatli kullanılır." });
       }
     }
   }

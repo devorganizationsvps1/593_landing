@@ -2,14 +2,19 @@ import { prisma } from "@/lib/db";
 import { istanbulYmd, ymdToUtcDate } from "@/lib/date/tr";
 import { isIntegrationDisabled } from "@/lib/panel/integrations";
 import {
+  AD_GOALS,
   addRow,
   assess,
   creativeInterest,
   emptyTotals,
   metricsOf,
   previousRange,
+  resolveStructure,
+  type AdDestination,
+  type AdGoal,
+  type AdStructure,
   type Assessment,
-  type CreativeInterest,
+  type CreativeRead,
   type Metrics,
   type RawRow,
   type TenantKind,
@@ -33,6 +38,22 @@ export type ControlRow = {
   id: string;
   name: string;
   parent: string;
+  /** Analiz hedefi — KPI'lar ve kıyas grubu buna göre seçilir. */
+  goal: AdGoal;
+  /** Reklamın götürdüğü yer (web sitesi / profil / mesaj …). */
+  destination: AdDestination;
+  /** Ham yapı: kampanya hedefi, set optimizasyonu, yönlendirme. */
+  structure: {
+    objective: string;
+    optimizationGoal: string;
+    destinationType: string;
+    /** Yapı alanları henüz senkronlanmadı — hedef/yönlendirme tahmin. */
+    inferred: boolean;
+    /** Kampanyada farklı hedef/yönlendirmede setler var (baskın olan gösterilir). */
+    mixed: boolean;
+  };
+  /** Kreatif okuması (CTR, kanca, etkileşim grup ortalamasına göre) — her satırda. */
+  creative: CreativeRead;
   totals: Totals;
   metrics: Metrics;
   prevMetrics: Metrics | null;
@@ -42,6 +63,30 @@ export type ControlRow = {
   learning: boolean;
 };
 
+/** Hedef grubu özeti (satış / trafik / diğer) — her grup kendi KPI'larıyla okunur. */
+export type ControlGoalSummary = {
+  goal: AdGoal;
+  cur: Totals;
+  prev: Totals;
+  metrics: Metrics;
+  prevMetrics: Metrics;
+  campaigns: number;
+  /** Marka harcamasındaki pay (%). */
+  spendShare: number;
+};
+
+export type DayTotals = {
+  spend: number;
+  conversions: number;
+  convValue: number;
+  clicks: number;
+  linkClicks: number;
+  lpv: number;
+};
+
+/** Günlük seri — hedef grubuna göre ayrılmış. */
+export type ControlDay = { date: string; goals: Record<AdGoal, DayTotals> };
+
 export type ControlCampaign = ControlRow & {
   decision: CampaignDecision;
   decisionReason: string;
@@ -49,6 +94,7 @@ export type ControlCampaign = ControlRow & {
 
 export type ControlAction = {
   level: "campaign" | "adset" | "ad";
+  goal: AdGoal;
   name: string;
   parent: string;
   severity: Severity;
@@ -59,8 +105,6 @@ export type ControlAction = {
 
 export type ControlCreative = ControlRow & {
   thumbnailUrl: string | null;
-  interest: CreativeInterest;
-  interestScore: number | null;
 };
 
 export type ControlBreakdownRow = {
@@ -83,6 +127,21 @@ export const BREAKDOWN_KINDS = [
 ] as const;
 export type BreakdownKind = (typeof BREAKDOWN_KINDS)[number];
 
+/** Reklam seti düzeyinde tutulan kırılımlar (bölge ve saat yalnızca hesap geneli). */
+export const ADSET_BREAKDOWN_KINDS = ["age", "gender", "placement", "device"] as const;
+export type AdsetBreakdownKind = (typeof ADSET_BREAKDOWN_KINDS)[number];
+
+/** Bir reklam setinin kırılımları — setin kendi hedefiyle (satış / trafik / profil) okunur. */
+export type ControlAdsetBreakdown = {
+  adsetId: string;
+  name: string;
+  campaign: string;
+  goal: AdGoal;
+  destination: AdDestination;
+  spend: number;
+  breakdowns: Record<AdsetBreakdownKind, ControlBreakdownRow[]>;
+};
+
 export type ControlSnapshot = {
   brands: ControlBrandOption[];
   brand: {
@@ -101,10 +160,17 @@ export type ControlSnapshot = {
   prevStart: string;
   prevEnd: string;
   summary: { cur: Totals; prev: Totals; metrics: Metrics; prevMetrics: Metrics } | null;
+  /** Harcaması olan hedef grupları (harcamaya göre sıralı). */
+  goals: ControlGoalSummary[];
+  /** Dönemin her günü (boş günler sıfır) ve aynı uzunlukta önceki dönem. */
+  daily: ControlDay[];
+  prevDaily: ControlDay[];
   campaigns: ControlCampaign[];
   adsets: ControlRow[];
   ads: ControlCreative[];
   breakdowns: Record<BreakdownKind, ControlBreakdownRow[]>;
+  /** Kırılım verisi olan reklam setleri (harcamaya göre) — reklam seti filtresi. */
+  adsetBreakdowns: ControlAdsetBreakdown[];
   /** En fazla 5 öncelikli aksiyon (önem, sonra harcama). */
   actions: ControlAction[];
 };
@@ -118,6 +184,8 @@ const PLACEMENT_LABEL: Record<string, string> = {
   facebook: "Facebook",
   instagram: "Instagram",
   messenger: "Messenger",
+  whatsapp: "WhatsApp",
+  threads: "Threads",
   audience_network: "Audience Network",
   unknown: "Bilinmiyor",
 };
@@ -132,11 +200,13 @@ const DEVICE_LABEL: Record<string, string> = {
 };
 
 function labelFor(kind: BreakdownKind, key: string): string {
-  if (kind === "gender") return GENDER_LABEL[key] ?? key;
-  if (kind === "placement") return PLACEMENT_LABEL[key] ?? key;
-  if (kind === "device") return DEVICE_LABEL[key] ?? key;
-  if (kind === "hour") return key === "unknown" ? "Bilinmiyor" : `${key}:00`;
-  return key === "unknown" ? "Bilinmiyor" : key;
+  const k = key.toLowerCase();
+  if (k === "unknown") return "Bilinmiyor";
+  if (kind === "gender") return GENDER_LABEL[k] ?? key;
+  if (kind === "placement") return PLACEMENT_LABEL[k] ?? key;
+  if (kind === "device") return DEVICE_LABEL[k] ?? key;
+  if (kind === "hour") return `${key}:00`;
+  return key;
 }
 
 const num = (v: unknown): number => (v == null ? 0 : Number(v));
@@ -175,6 +245,9 @@ type Group = {
   id: string;
   name: string;
   parent: string;
+  structure: AdStructure;
+  /** Kampanyada birden çok yapı (hedef/yönlendirme) harcıyor. */
+  mixed: boolean;
   cur: Totals;
   prev: Totals;
   /** Harcamalı ilk gün (YYYY-MM-DD) — öğrenme aşaması tahmini için. */
@@ -186,15 +259,38 @@ function group(
   id: string,
   name: string,
   parent: string,
+  structure: AdStructure,
 ): Group {
   let g = map.get(id);
   if (!g) {
-    g = { id, name: name || id, parent, cur: emptyTotals(), prev: emptyTotals(), firstSpendYmd: null };
+    g = { id, name: name || id, parent, structure, mixed: false, cur: emptyTotals(), prev: emptyTotals(), firstSpendYmd: null };
     map.set(id, g);
   } else if (name && g.name === g.id) {
     g.name = name;
   }
   return g;
+}
+
+const emptyDay = (): DayTotals => ({
+  spend: 0,
+  conversions: 0,
+  convValue: 0,
+  clicks: 0,
+  linkClicks: 0,
+  lpv: 0,
+});
+
+const byGoal = <T,>(make: () => T): Record<AdGoal, T> =>
+  Object.fromEntries(AD_GOALS.map((g) => [g, make()])) as Record<AdGoal, T>;
+
+/** Başlangıç ve bitiş dahil her gün için sıfırlanmış seri. */
+function emptySeries(startYmd: string, endYmd: string): ControlDay[] {
+  const out: ControlDay[] = [];
+  const end = ymdToUtcDate(endYmd).getTime();
+  for (let t = ymdToUtcDate(startYmd).getTime(); t <= end; t += 86_400_000) {
+    out.push({ date: new Date(t).toISOString().slice(0, 10), goals: byGoal(emptyDay) });
+  }
+  return out;
 }
 
 export async function listControlBrands(): Promise<
@@ -241,10 +337,14 @@ export async function loadControlSnapshot(opts: {
     endDate,
     prevStart: prevRange.start,
     prevEnd: prevRange.end,
+    goals: [] as ControlGoalSummary[],
+    daily: [] as ControlDay[],
+    prevDaily: [] as ControlDay[],
     campaigns: [],
     adsets: [],
     ads: [],
     breakdowns: emptyBreakdowns,
+    adsetBreakdowns: [] as ControlAdsetBreakdown[],
     actions: [],
   };
   const picked =
@@ -277,9 +377,16 @@ export async function loadControlSnapshot(opts: {
     .toISOString()
     .slice(0, 10);
 
-  const [adRows, adsetRows, bdRows] = await Promise.all([
+  const [adRows, adsetRows, objectiveRows, bdRows, adsetBdRows] = await Promise.all([
     prisma.metaAdInsight.findMany({ where }),
     prisma.metaAdsetInsight.findMany({ where }),
+    // Kampanya hedefi (objective) kampanya-günlük tablosunda tutulur; en güncel kayıt esas.
+    prisma.metaInsight.findMany({
+      where,
+      select: { campaignId: true, objective: true },
+      distinct: ["campaignId", "objective"],
+      orderBy: { date: "desc" },
+    }),
     prisma.metaBreakdownInsight.findMany({
       where: {
         tenantId: tenant.id,
@@ -287,10 +394,92 @@ export async function loadControlSnapshot(opts: {
         breakdown: { in: [...BREAKDOWN_KINDS] },
       },
     }),
+    prisma.metaAdsetBreakdownInsight.findMany({
+      where: {
+        tenantId: tenant.id,
+        date: { gte: curFrom, lte: curTo },
+        breakdown: { in: [...ADSET_BREAKDOWN_KINDS] },
+      },
+    }),
   ]);
+
+  const objectiveByCampaign = new Map<string, string>();
+  for (const r of objectiveRows) {
+    if (r.campaignId && !objectiveByCampaign.has(r.campaignId)) {
+      objectiveByCampaign.set(r.campaignId, r.objective);
+    }
+  }
+
+  // Yapı: reklam seti (optimizasyon hedefi + yönlendirme) ve kreatif bağlantıları.
+  const adIds = [...new Set(adRows.map((r) => r.adId))];
+  const adsetIds = [
+    ...new Set([...adsetRows, ...adRows].map((r) => r.adsetId).filter(Boolean)),
+  ];
+  // META_AD_QUERY: ALL — duraklatılmış reklamlar da analizde görünür (görsel ve yönlendirme için).
+  const [adMeta, adsetMeta] = await Promise.all([
+    prisma.metaAd.findMany({
+      where: { tenantId: tenant.id, adId: { in: adIds } },
+      select: { adId: true, thumbnailUrl: true, imageUrl: true, adsetId: true, linkUrl: true },
+    }),
+    prisma.metaAdSet.findMany({
+      where: { tenantId: tenant.id, adsetId: { in: adsetIds } },
+      select: { adsetId: true, optimizationGoal: true, destinationType: true },
+    }),
+  ]);
+  const metaById = new Map(adMeta.map((a) => [a.adId, a]));
+  const adsetMetaById = new Map(adsetMeta.map((a) => [a.adsetId, a]));
+
+  // Set bazında ön toplama: yapı alanı boşsa hedef/yönlendirme veriden çıkarılır.
+  const unitKey = (adsetId: string, campaignId: string, campaignName: string) =>
+    adsetId || `campaign:${campaignId || campaignName}`;
+  const pre = new Map<
+    string,
+    { campaignId: string; name: string; lpv: number; conversions: number; links: string[] }
+  >();
+  for (const r of adRows) {
+    const key = unitKey(r.adsetId, r.campaignId, r.campaignName);
+    let x = pre.get(key);
+    if (!x) {
+      x = { campaignId: r.campaignId, name: r.campaignName, lpv: 0, conversions: 0, links: [] };
+      pre.set(key, x);
+    }
+    x.lpv += actionsOf(r.actions).landing_page_view ?? 0;
+    x.conversions += num(r.conversions);
+    const link = metaById.get(r.adId)?.linkUrl;
+    if (link) x.links.push(link);
+  }
+  const structures = new Map<string, AdStructure>();
+  const structureOf = (adsetId: string, campaignId: string, campaignName: string): AdStructure => {
+    const key = unitKey(adsetId, campaignId, campaignName);
+    let st = structures.get(key);
+    if (!st) {
+      const x = pre.get(key);
+      const sm = adsetMetaById.get(adsetId);
+      st = resolveStructure({
+        objective: objectiveByCampaign.get(campaignId),
+        optimizationGoal: sm?.optimizationGoal,
+        destinationType: sm?.destinationType,
+        linkUrls: x?.links,
+        name: campaignName,
+        lpv: x?.lpv,
+        conversions: x?.conversions,
+      });
+      structures.set(key, st);
+    }
+    return st;
+  };
 
   const summaryCur = emptyTotals();
   const summaryPrev = emptyTotals();
+  // Kıyas tabanı hedef grubudur: trafik / profil kampanyası satış ortalamasıyla yargılanmaz.
+  const goalCur = byGoal(emptyTotals);
+  const goalPrev = byGoal(emptyTotals);
+  const daily = emptySeries(startDate, endDate);
+  const prevDaily = emptySeries(prevRange.start, prevRange.end);
+  const dayIndex = new Map<string, DayTotals[]>();
+  for (const d of [...daily, ...prevDaily]) {
+    dayIndex.set(d.date, AD_GOALS.map((g) => d.goals[g]));
+  }
   const ymdOf = (d: Date) => d.toISOString().slice(0, 10);
   const touch = (g: Group, r: InsightRowLike, raw: RawRow) => {
     addRow(inCur(r.date) ? g.cur : g.prev, raw);
@@ -302,15 +491,48 @@ export async function loadControlSnapshot(opts: {
 
   const adsetMap = new Map<string, Group>();
   for (const r of adsetRows) {
-    touch(group(adsetMap, r.adsetId, r.adsetName, r.campaignName), r, toRaw(r));
+    const st = structureOf(r.adsetId, r.campaignId, r.campaignName);
+    touch(group(adsetMap, r.adsetId, r.adsetName, r.campaignName, st), r, toRaw(r));
   }
   const campaignMap = new Map<string, Group>();
   const adMap = new Map<string, Group>();
+  /** Kampanya → yapı anahtarı → harcama (baskın yapıyı seçmek için). */
+  const campaignMix = new Map<string, Map<string, { st: AdStructure; spend: number }>>();
   for (const r of adRows) {
     const raw = toRaw(r);
-    addRow(inCur(r.date) ? summaryCur : summaryPrev, raw);
-    touch(group(adMap, r.adId, r.adName, r.adsetName || r.campaignName), r, raw);
-    touch(group(campaignMap, r.campaignId || r.campaignName, r.campaignName, ""), r, raw);
+    const st = structureOf(r.adsetId, r.campaignId, r.campaignName);
+    const cur = inCur(r.date);
+    addRow(cur ? summaryCur : summaryPrev, raw);
+    addRow(cur ? goalCur[st.goal] : goalPrev[st.goal], raw);
+    const day = dayIndex.get(ymdOf(r.date))?.[AD_GOALS.indexOf(st.goal)];
+    if (day) {
+      const a = raw.actions ?? {};
+      day.spend += raw.spend;
+      day.conversions += raw.conversions;
+      day.convValue += raw.convValue;
+      day.clicks += raw.clicks;
+      day.linkClicks += a.link_click ?? 0;
+      day.lpv += a.landing_page_view ?? 0;
+    }
+    touch(group(adMap, r.adId, r.adName, r.adsetName || r.campaignName, st), r, raw);
+    const campaignId = r.campaignId || r.campaignName;
+    touch(group(campaignMap, campaignId, r.campaignName, "", st), r, raw);
+    if (cur) {
+      const mix = campaignMix.get(campaignId) ?? new Map();
+      const k = `${st.goal}|${st.destination}`;
+      const e = mix.get(k) ?? { st, spend: 0 };
+      e.spend += raw.spend;
+      mix.set(k, e);
+      campaignMix.set(campaignId, mix);
+    }
+  }
+  // Kampanya = harcamaya göre baskın set yapısı; karma ise işaretlenir (set bazında okunur).
+  for (const [id, g] of campaignMap) {
+    const mix = [...(campaignMix.get(id)?.values() ?? [])].filter((e) => e.spend > 0);
+    if (mix.length === 0) continue;
+    mix.sort((x, y) => y.spend - x.spend);
+    g.structure = mix[0].st;
+    g.mixed = mix.length > 1;
   }
 
   const isLearning = (g: Group) =>
@@ -318,21 +540,36 @@ export async function loadControlSnapshot(opts: {
 
   const rowOf = (g: Group, level: "campaign" | "adset" | "ad", remarketing: boolean): ControlRow => {
     const learning = isLearning(g);
+    const { goal, destination } = g.structure;
+    const benchmark = goalCur[goal];
     return {
       id: g.id,
       name: g.name,
       parent: g.parent,
+      goal,
+      destination,
+      structure: {
+        objective: g.structure.objective,
+        optimizationGoal: g.structure.optimizationGoal,
+        destinationType: g.structure.destinationType,
+        inferred: g.structure.inferred,
+        mixed: g.mixed,
+      },
+      creative: creativeInterest({ cur: g.cur, benchmark }),
       totals: g.cur,
       metrics: metricsOf(g.cur),
       prevMetrics: g.prev.impressions > 0 ? metricsOf(g.prev) : null,
-      assessment: assess({ cur: g.cur, prev: g.prev, benchmark: summaryCur, kind, minSpend }),
+      assessment: assess({ cur: g.cur, prev: g.prev, benchmark, kind, minSpend, goal, destination }),
       findings:
         g.cur.spend >= minSpend
           ? evaluateEntity({
               cur: g.cur,
               prev: g.prev.impressions > 0 ? g.prev : null,
-              benchmark: summaryCur,
+              benchmark,
               kind,
+              goal,
+              destination,
+              objective: g.structure.objective,
               targetCpa,
               remarketing,
               learning,
@@ -352,10 +589,12 @@ export async function loadControlSnapshot(opts: {
       const d = campaignDecision({
         cur: g.cur,
         prev: g.prev.impressions > 0 ? g.prev : null,
-        benchmark: summaryCur,
+        benchmark: goalCur[row.goal],
         kind,
         targetCpa,
         learning: row.learning,
+        goal: row.goal,
+        destination: row.destination,
       });
       return { ...row, decision: d.decision, decisionReason: d.reason };
     })
@@ -366,22 +605,13 @@ export async function loadControlSnapshot(opts: {
     .map((g) => rowOf(g, "adset", isRemarketingName(g.name, g.parent)))
     .sort(bySpend);
 
-  // META_AD_QUERY: ALL — duraklatılmış reklamlar da analizde görünür (yalnızca görsel için).
-  const adGroups = [...adMap.values()].filter((g) => g.cur.spend > 0);
-  const adMeta = await prisma.metaAd.findMany({
-    where: { tenantId: tenant.id, adId: { in: adGroups.map((g) => g.id) } },
-    select: { adId: true, thumbnailUrl: true, imageUrl: true, adsetId: true },
-  });
-  const metaById = new Map(adMeta.map((a) => [a.adId, a]));
-  const ads: ControlCreative[] = adGroups
+  const ads: ControlCreative[] = [...adMap.values()]
+    .filter((g) => g.cur.spend > 0)
     .map((g) => {
-      const interest = creativeInterest({ cur: g.cur, benchmark: summaryCur });
       const meta = metaById.get(g.id);
       return {
         ...rowOf(g, "ad", isRemarketingName(g.name, g.parent)),
         thumbnailUrl: meta ? meta.thumbnailUrl || meta.imageUrl : null,
-        interest: interest.level,
-        interestScore: interest.score,
       };
     })
     .sort(bySpend);
@@ -397,22 +627,24 @@ export async function loadControlSnapshot(opts: {
     const list = adsByAdsetName.get(row.name);
     if (!list) continue;
     row.findings.push(
-      ...adsetSpendDistribution({ ads: list, targetCpa, benchmark: summaryCur }),
+      ...adsetSpendDistribution({
+        ads: list,
+        targetCpa,
+        benchmark: goalCur[row.goal],
+        goal: row.goal,
+      }),
     );
   }
 
-  const breakdowns = emptyBreakdowns;
   const daysOfData = Math.round((curTo.getTime() - curFrom.getTime()) / 86_400_000) + 1;
-  for (const kindKey of BREAKDOWN_KINDS) {
-    const m = new Map<string, Totals>();
-    for (const r of bdRows) {
-      if (r.breakdown !== kindKey) continue;
-      const t = m.get(r.key) ?? emptyTotals();
-      addRow(t, toRaw(r));
-      m.set(r.key, t);
-    }
+  /** Bir kırılımın satırları: segment toplamı kıyas tabanıdır; `goal` setin hedefi. */
+  const breakdownRows = (
+    kindKey: BreakdownKind,
+    m: Map<string, Totals>,
+    goal?: AdGoal,
+    destination?: AdDestination,
+  ): ControlBreakdownRow[] => {
     const total = [...m.values()].reduce((sum, t) => sum + t.spend, 0);
-    // Kırılım satırında marka ortalaması: kırılımın kendi toplamı.
     const bench = emptyTotals();
     for (const t of m.values()) {
       for (const f of Object.keys(bench) as Array<keyof Totals>) bench[f] += t[f];
@@ -421,6 +653,7 @@ export async function loadControlSnapshot(opts: {
       breakdown: kindKey,
       tenantKind: kind,
       daysOfData,
+      goal,
       rows: [...m.entries()].map(([key, t]) => ({ key, label: labelFor(kindKey, key), totals: t })),
     });
     let rows = [...m.entries()].map(([key, t]) => ({
@@ -429,17 +662,65 @@ export async function loadControlSnapshot(opts: {
       totals: t,
       metrics: metricsOf(t),
       spendShare: total > 0 ? (t.spend / total) * 100 : 0,
-      assessment: assess({ cur: t, benchmark: bench, kind, minSpend: minSpend / 4 }),
+      assessment: assess({ cur: t, benchmark: bench, kind, minSpend: minSpend / 4, goal, destination }),
       findings: segFindings.get(key) ?? [],
     }));
     if (kindKey === "hour" || kindKey === "age") {
-      rows.sort((a, b) => a.key.localeCompare(b.key, "en", { numeric: true }));
+      rows.sort((x, y) => x.key.localeCompare(y.key, "en", { numeric: true }));
     } else {
       rows.sort(bySpend);
     }
     if (kindKey === "region") rows = rows.slice(0, 20);
-    breakdowns[kindKey] = rows;
+    return rows;
+  };
+
+  const breakdowns = emptyBreakdowns;
+  for (const kindKey of BREAKDOWN_KINDS) {
+    const m = new Map<string, Totals>();
+    for (const r of bdRows) {
+      if (r.breakdown !== kindKey) continue;
+      const t = m.get(r.key) ?? emptyTotals();
+      addRow(t, toRaw(r));
+      m.set(r.key, t);
+    }
+    breakdowns[kindKey] = breakdownRows(kindKey, m);
   }
+
+  // Reklam seti düzeyi: set → kırılım → anahtar.
+  const perAdset = new Map<string, Map<AdsetBreakdownKind, Map<string, Totals>>>();
+  for (const r of adsetBdRows) {
+    const kindKey = r.breakdown as AdsetBreakdownKind;
+    if (!ADSET_BREAKDOWN_KINDS.includes(kindKey)) continue;
+    const kinds = perAdset.get(r.adsetId) ?? new Map<AdsetBreakdownKind, Map<string, Totals>>();
+    const m = kinds.get(kindKey) ?? new Map<string, Totals>();
+    const t = m.get(r.key) ?? emptyTotals();
+    addRow(t, {
+      ...toRaw(r),
+      actions: { link_click: r.linkClicks, landing_page_view: r.lpv },
+    });
+    m.set(r.key, t);
+    kinds.set(kindKey, m);
+    perAdset.set(r.adsetId, kinds);
+  }
+  const adsetBreakdowns: ControlAdsetBreakdown[] = adsets
+    .filter((a) => perAdset.has(a.id))
+    .map((a) => {
+      const kinds = perAdset.get(a.id);
+      return {
+        adsetId: a.id,
+        name: a.name,
+        campaign: a.parent,
+        goal: a.goal,
+        destination: a.destination,
+        spend: a.totals.spend,
+        breakdowns: Object.fromEntries(
+          ADSET_BREAKDOWN_KINDS.map((k) => [
+            k,
+            breakdownRows(k, kinds?.get(k) ?? new Map<string, Totals>(), a.goal, a.destination),
+          ]),
+        ) as Record<AdsetBreakdownKind, ControlBreakdownRow[]>,
+      };
+    });
 
   const actionCandidates: ControlAction[] = [
     ...campaigns.map((r) => ({ level: "campaign" as const, r })),
@@ -450,6 +731,7 @@ export async function loadControlSnapshot(opts: {
       .filter((f) => f.severity === "critical" || f.severity === "warning")
       .map((f) => ({
         level,
+        goal: r.goal,
         name: r.name,
         parent: r.parent,
         severity: f.severity,
@@ -458,8 +740,10 @@ export async function loadControlSnapshot(opts: {
         action: f.action,
       })),
   );
-  // Aynı varlık için tek aksiyon (en önemli teşhis).
+  // Aynı varlık için tek aksiyon (en önemli teşhis). Aynı teşhis kampanya, set ve reklamda
+  // tekrar ediyorsa en yüksek harcamalı satır kalır: ilk 5 farklı konuya ayrılır.
   const seen = new Set<string>();
+  const seenTitle = new Set<string>();
   const actions = topActions(
     [...actionCandidates].sort(
       (a, b) => (a.severity === b.severity ? 0 : a.severity === "critical" ? -1 : 1),
@@ -468,8 +752,9 @@ export async function loadControlSnapshot(opts: {
   )
     .filter((a) => {
       const k = `${a.level}:${a.name}`;
-      if (seen.has(k)) return false;
+      if (seen.has(k) || seenTitle.has(a.title)) return false;
       seen.add(k);
+      seenTitle.add(a.title);
       return true;
     })
     .slice(0, 5);
@@ -490,10 +775,24 @@ export async function loadControlSnapshot(opts: {
       metrics: metricsOf(summaryCur),
       prevMetrics: metricsOf(summaryPrev),
     },
+    goals: AD_GOALS.filter((g) => goalCur[g].spend > 0)
+      .map((g) => ({
+        goal: g,
+        cur: goalCur[g],
+        prev: goalPrev[g],
+        metrics: metricsOf(goalCur[g]),
+        prevMetrics: metricsOf(goalPrev[g]),
+        campaigns: campaigns.filter((c) => c.goal === g).length,
+        spendShare: summaryCur.spend > 0 ? (goalCur[g].spend / summaryCur.spend) * 100 : 0,
+      }))
+      .sort((a, b) => b.cur.spend - a.cur.spend),
+    daily,
+    prevDaily,
     campaigns,
     adsets,
     ads,
     breakdowns,
+    adsetBreakdowns,
     actions,
   };
 }

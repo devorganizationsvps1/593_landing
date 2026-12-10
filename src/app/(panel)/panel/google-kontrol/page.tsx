@@ -4,15 +4,25 @@ import { auth } from "@/auth";
 import GoogleControlBoard from "@/components/panel/ads-control/GoogleControlBoard";
 import { isStaffRole } from "@/lib/panel/host";
 import { loadGoogleControlSnapshot } from "@/lib/panel/ads-control/google-load";
+import { loadGoogleAdsAnalyze } from "@/lib/panel/ads-publish/google-analyze";
 import { resolvePanelDateRange } from "@/lib/panel/period";
 
 export const dynamic = "force-dynamic";
 
-/** Google Ads kontrol — salt okunur analiz; tüm ajans personeline açık. */
+/**
+ * Google Ads kontrol — salt okunur analiz; tüm ajans personeline açık.
+ * İki görünüm: marka analizi (kural kitabı) ve tüm markalar (eski "Google analiz").
+ */
 export default async function GoogleControlPage({
   searchParams,
 }: {
-  searchParams: Promise<{ period?: string; start?: string; end?: string; brand?: string }>;
+  searchParams: Promise<{
+    period?: string;
+    start?: string;
+    end?: string;
+    brand?: string;
+    view?: string;
+  }>;
 }) {
   const session = await auth();
   if (!session?.user) redirect("/login");
@@ -25,10 +35,24 @@ export default async function GoogleControlPage({
 
   const params = await searchParams;
   const range = await resolvePanelDateRange(params);
+
+  // Tüm markalar görünümü yalnızca veritabanını okur; canlı Google Ads sorgusu atılmaz.
+  if (params.view === "all") {
+    const overview = await loadGoogleAdsAnalyze({
+      startDate: range.startDate,
+      endDate: range.endDate,
+    });
+    return (
+      <GoogleControlBoard view="all" snapshot={null} overview={overview} rangeLabel={range.label} />
+    );
+  }
+
   const snapshot = await loadGoogleControlSnapshot({
     brandSlug: params.brand,
     startDate: range.startDate,
     endDate: range.endDate,
   });
-  return <GoogleControlBoard snapshot={snapshot} rangeLabel={range.label} />;
+  return (
+    <GoogleControlBoard view="brand" snapshot={snapshot} overview={null} rangeLabel={range.label} />
+  );
 }

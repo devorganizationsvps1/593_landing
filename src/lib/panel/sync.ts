@@ -18,6 +18,7 @@ import {
   fetchMetaAdInsights,
   fetchMetaAdsWithCreatives,
   fetchMetaAdsetInsights,
+  fetchMetaAdsetBreakdownInsights,
   fetchMetaBreakdownInsights,
 } from "@/lib/integrations/meta/ads";
 import {
@@ -400,6 +401,8 @@ export async function runAgencySync(opts?: {
                 dailyBudgetMinor: a.dailyBudgetMinor,
                 lifetimeBudgetMinor: a.lifetimeBudgetMinor,
                 budgetKind: a.budgetKind,
+                optimizationGoal: a.optimizationGoal,
+                destinationType: a.destinationType,
                 syncedAt,
               },
               create: {
@@ -414,6 +417,8 @@ export async function runAgencySync(opts?: {
                 dailyBudgetMinor: a.dailyBudgetMinor,
                 lifetimeBudgetMinor: a.lifetimeBudgetMinor,
                 budgetKind: a.budgetKind,
+                optimizationGoal: a.optimizationGoal,
+                destinationType: a.destinationType,
                 syncedAt,
               },
             });
@@ -789,10 +794,65 @@ export async function runAgencySync(opts?: {
             });
           }
 
+          // Reklam seti düzeyinde kırılım (kontrol ekranındaki reklam seti filtresi).
+          // Ek veri: hata reklam / set / hesap kırılımı yazımını geri almaz.
+          let adsetBreakdowns = 0;
+          try {
+            const adsetBd = await fetchMetaAdsetBreakdownInsights({
+              metaAccountId,
+              from: adRange.from,
+              to: adRange.to,
+              tenantType: tenant.type as TenantType,
+            });
+            const bdRows = adsetBd.rows.filter((r) => r.adsetId);
+            if (adsetBd.okKinds.length > 0) {
+              // Pencereyi yalnızca eksiksiz dönen kırılımlar için yenile.
+              await prisma.$transaction([
+                prisma.metaAdsetBreakdownInsight.deleteMany({
+                  where: {
+                    tenantId: tenant.id,
+                    breakdown: { in: [...adsetBd.okKinds] },
+                    date: {
+                      gte: ymdToUtcDate(adRange.from),
+                      lte: ymdToUtcDate(adRange.to),
+                    },
+                  },
+                }),
+                ...chunk(bdRows, 1000).map((part) =>
+                  prisma.metaAdsetBreakdownInsight.createMany({
+                    skipDuplicates: true,
+                    data: part.map((row) => ({
+                      tenantId: tenant.id,
+                      date: ymdToUtcDate(row.date),
+                      adsetId: row.adsetId,
+                      breakdown: row.breakdown,
+                      key: row.key,
+                      spend: row.spend,
+                      impressions: row.impressions,
+                      reach: row.reach,
+                      clicks: row.clicks,
+                      linkClicks: row.linkClicks,
+                      lpv: row.lpv,
+                      conversions: row.conversions,
+                      convValue: row.convValue,
+                    })),
+                  }),
+                ),
+              ]);
+              adsetBreakdowns = bdRows.length;
+            }
+          } catch (err) {
+            console.warn(
+              `Meta adset breakdown yazımı (${tenant.slug}):`,
+              err instanceof Error ? err.message : err,
+            );
+          }
+
           return {
             insights: adRows.length,
             adsets: adsetRows.length,
             breakdowns: breakdownRows.length,
+            adsetBreakdowns,
           };
         },
       );
