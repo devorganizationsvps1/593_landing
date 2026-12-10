@@ -24,11 +24,17 @@ export const STAFF_NAV_LINKS: PanelNavLink[] = [
   { href: "/brands", label: "Markalar" },
   { href: "/board", label: "Durum" },
   { href: "/kampanyalar", label: "Kampanyalar" },
+  { href: "/kontrol", label: "Meta kontrol" },
+  { href: "/google-kontrol", label: "Google kontrol" },
+  // Meta yayın ve sahipsiz kreatif şimdilik kapalı (/meta-yayin, /meta-sahipsiz menüde yok).
+  { href: "/google-analiz", label: "Google analiz" },
   { href: "/toplantilar", label: "Toplantılar" },
   { href: "/notlar", label: "Notlar" },
   { href: "/takvim", label: "Takvim" },
   { href: "/paylasimlar", label: "Paylaşımlar" },
   { href: "/ekip", label: "Ekip" },
+  // /performans ve /brands/.../meta-analiz — prod şemasında Creative*/AdAnalysis*
+  // yok; dağıtıma alınana kadar menüde tutma.
   { href: "/bildirimler", label: "Bildirimler" },
   { href: "/audit", label: "İşlem kaydı" },
   { href: "/oneriler", label: "Öneriler" },
@@ -75,12 +81,18 @@ export function staffPageTitle(rawPath: string): string {
   const path = stripPanelPrefix(rawPath);
   if (matches(path, "/board")) return "Durum tablosu";
   if (matches(path, "/kampanyalar")) return "Aktif kampanyalar";
+  if (matches(path, "/google-kontrol")) return "Google Ads kontrol";
+  if (matches(path, "/kontrol")) return "Meta kontrol";
+  if (matches(path, "/meta-yayin")) return "Meta yayın";
+  if (matches(path, "/meta-sahipsiz")) return "Sahipsiz kreatif";
+  if (matches(path, "/google-analiz")) return "Google analiz";
   if (matches(path, "/toplantilar")) return "Toplantılar";
   if (matches(path, "/notlar")) return "Notlar";
   if (matches(path, "/takvim")) return "İçerik takvimi";
   if (matches(path, "/paylasimlar")) return "Paylaşımlar";
   if (matches(path, "/ekip")) return "Ekip";
   if (matches(path, "/vardiya")) return "Shift";
+  if (matches(path, "/performans")) return "Performans";
   if (matches(path, "/bildirimler")) return "Bildirimler";
   if (matches(path, "/settings")) return "Ayarlar";
   if (matches(path, "/oneriler")) return "Öneri kutusu";

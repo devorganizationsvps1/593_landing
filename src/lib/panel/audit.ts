@@ -17,6 +17,10 @@ export type AuditEntity =
   | "backup"
   | "notification"
   | "office_shift"
+  | "ad_change"
+  | "ad_analysis"
+  | "creative_asset"
+  | "meta_write"
   | "server"
   | "social_account";
 

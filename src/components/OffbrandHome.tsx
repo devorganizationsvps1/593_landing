@@ -1404,7 +1404,7 @@ export default function OffbrandHome() {
         id="brands"
         className="page-x relative overflow-x-clip border-t border-white/8 bg-[#141111] pb-[calc(7rem+var(--safe-b))] pt-28 md:flex md:min-h-dvh md:items-center md:justify-center md:pb-20 md:pt-[min(38vh,16rem)]"
       >
-        <div
+          <div
           className="relative mx-auto w-full max-w-7xl"
           onMouseLeave={() => setActiveBrand(null)}
         >

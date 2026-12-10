@@ -74,6 +74,71 @@ enum OfficeShiftKind {
   off
 }
 
+enum AdChangePlatform {
+  meta
+  google
+}
+
+enum AdChangeSource {
+  manual
+  analysis
+  scheduled
+}
+
+enum AdChangePackageStatus {
+  draft
+  pending
+  rejected
+  approved
+  applying
+  applied
+  /// Tüm adımlar simüle (Graph yazılmadı).
+  simulated
+  /// Karışık adım sonuçları (applied + simulated/skipped vb.).
+  partial
+  /// Hiçbir adım uygulanmadı / simüle edilmedi (hepsi skipped).
+  skipped
+  failed
+  superseded
+}
+
+enum AdChangeDecision {
+  approve
+  reject
+}
+
+enum AdChangeJobStatus {
+  queued
+  running
+  waiting
+  /// Gerçek Graph yazımı tamamlandı.
+  applied
+  /// Dry-run / kapı eksik — yazılmadı.
+  simulated
+  /// Karışık adım sonuçları.
+  partial
+  /// Tüm adımlar atlandı.
+  skipped
+  /// Eski kayıtlar (yazma kapalıyken yanlışlıkla kullanıldı); yeni yazılmaz.
+  succeeded
+  failed
+  review
+}
+
+enum AdChangeStepStatus {
+  pending
+  running
+  /// Gerçek Graph yazımı.
+  applied
+  /// Kapı eksik; Graph çağrılmadı.
+  simulated
+  /// Eski kayıtlar; yeni yazılmaz.
+  succeeded
+  skipped
+  failed
+  waiting
+}
+
 /// Marka notu türü — toplantı isteği "Göreve çevir" ile panoya düşer.
 enum BrandNoteKind {
   general
@@ -146,6 +211,8 @@ model Tenant {
   type                 TenantType      @default(lead)
   timezone             String          @default("Europe/Istanbul")
   currency             String          @default("TRY")
+  /// Meta reklam hesabından sync edilen para birimi (USD, TRY, …). Boş = henüz okunmadı.
+  metaCurrency         String          @default("")
   visible              Boolean         @default(true)
   /// Kare kapak — `/uploads/brands/{id}.webp`
   coverUrl             String?
@@ -159,6 +226,13 @@ model Tenant {
   /// Otomatik PDF/e-posta rapor sıklığı (alıcılar: reportEmails, yoksa müşteri kullanıcıları).
   reportFrequency      ReportFrequency @default(none)
   reportEmails         String[]        @default([])
+  /// Meta yazma: tenant kapısı (varsayılan kapalı). Global META_ADS_WRITE + kademe de gerekir.
+  metaAdsWriteEnabled  Boolean         @default(false)
+  /// K1–K4 kademe bayrakları (varsayılan kapalı) → sunucu kind izin listesi.
+  metaAdsWriteTierK1   Boolean         @default(false)
+  metaAdsWriteTierK2   Boolean         @default(false)
+  metaAdsWriteTierK3   Boolean         @default(false)
+  metaAdsWriteTierK4   Boolean         @default(false)
   createdAt            DateTime        @default(now())
   updatedAt            DateTime        @updatedAt
 
@@ -168,6 +242,8 @@ model Tenant {
   siteVerification  SiteVerification?
   memberships       Membership[]
   metaInsights      MetaInsight[]
+  metaCampaigns     MetaCampaign[]
+  metaAdSets        MetaAdSet[]
   metaAds           MetaAd[]
   metaAdInsights    MetaAdInsight[]
   metaAdsetInsights MetaAdsetInsight[]
@@ -192,6 +268,9 @@ model Tenant {
   reports           BrandReport[]
   notificationLogs  NotificationLog[]
   meetings          Meeting[]
+  adChangePackages     AdChangePackage[]
+  metaOrphanCreatives  MetaOrphanCreative[]
+  panelNotices         PanelNotice[]
   socialAccounts    SocialAccount[]
 
   @@index([ownerId])
@@ -347,6 +426,10 @@ model User {
   backups               Backup[]                    @relation("BackupCreator")
   officeShifts          OfficeShift[]
   officeShiftsUpdated   OfficeShift[]               @relation("OfficeShiftEditor")
+  adChangePackagesCreated  AdChangePackage[]        @relation("AdChangePackageCreator")
+  adChangeVersionsCreated  AdChangePackageVersion[] @relation("AdChangeVersionCreator")
+  adChangeApprovals        AdChangeApproval[]
+  panelNotices             PanelNotice[]
 }
 
 /// Ajans içi sabit ekip (src/lib/panel/teams.ts). Üye çoka-çok (TeamMember).
@@ -524,6 +607,65 @@ model MetaInsight {
   @@index([tenantId, date])
 }
 
+/// Meta kampanya snapshot (yapı + durum + bütçe). Arşiv/silinmiş hariç sync.
+model MetaCampaign {
+  id                  String   @id @default(cuid())
+  tenantId            String
+  /// Tenant.metaAccountId (act_…) — sahiplik için.
+  metaAccountId       String   @default("")
+  campaignId          String
+  campaignName        String   @default("")
+  /// Ayarlanan durum (ACTIVE / PAUSED / …).
+  status              String   @default("")
+  /// Fiili durum (CAMPAIGN_PAUSED üst düzey etkileri dahil).
+  effectiveStatus     String   @default("")
+  /// Graph minor unit string (kuruş); yoksa null.
+  dailyBudgetMinor    String?
+  lifetimeBudgetMinor String?
+  /// campaign | adset | none — bütçenin durduğu seviye.
+  budgetLevel         String   @default("none")
+  /// daily | lifetime | none
+  budgetKind          String   @default("none")
+  syncedAt            DateTime @default(now())
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, campaignId])
+  @@index([tenantId, metaAccountId])
+  @@index([tenantId, status])
+  @@index([tenantId, effectiveStatus])
+}
+
+/// Meta reklam seti snapshot. Arşiv/silinmiş hariç sync.
+model MetaAdSet {
+  id                  String   @id @default(cuid())
+  tenantId            String
+  metaAccountId       String   @default("")
+  adsetId             String
+  adsetName           String   @default("")
+  campaignId          String   @default("")
+  campaignName        String   @default("")
+  status              String   @default("")
+  effectiveStatus     String   @default("")
+  dailyBudgetMinor    String?
+  lifetimeBudgetMinor String?
+  /// daily | lifetime | none (kampanya bütçeliyse genelde none)
+  budgetKind          String   @default("none")
+  syncedAt            DateTime @default(now())
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, adsetId])
+  @@index([tenantId, campaignId])
+  @@index([tenantId, metaAccountId])
+  @@index([tenantId, status])
+  @@index([tenantId, effectiveStatus])
+}
+
 /// Meta ad + creative snapshot (refreshed on sync). Thumbnails/links for performance UI.
 model MetaAd {
   id              String   @id @default(cuid())
@@ -553,7 +695,10 @@ model MetaAd {
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@unique([tenantId, adId])
+  @@index([tenantId, campaignId])
+  @@index([tenantId, adsetId])
   @@index([tenantId, effectiveStatus])
+  @@index([tenantId, status])
 }
 
 /// Meta ad-level daily insights (paid). Joined with MetaAd for creative UI.
@@ -625,7 +770,7 @@ model MetaBreakdownInsight {
   id          String   @id @default(cuid())
   tenantId    String
   date        DateTime @db.Date
-  /// placement | device | age
+  /// placement | device | age | gender | region | hour
   breakdown   String
   /// e.g. facebook, mobile_app, 25-34
   key         String
@@ -1216,6 +1361,152 @@ model OfficeShift {
 
   @@unique([userId, date])
   @@index([date])
+}
+
+/// Meta/Google reklam değişiklik paketi — analiz ve manuel düzenleme aynı yapı.
+model AdChangePackage {
+  id             String                @id @default(cuid())
+  tenantId       String
+  platform       AdChangePlatform
+  source         AdChangeSource        @default(manual)
+  status         AdChangePackageStatus @default(draft)
+  title          String                @default("")
+  currentVersion Int                   @default(1)
+  /// Bind sonrası Meta effective_status (PENDING_REVIEW, ACTIVE, DISAPPROVED…).
+  metaReviewStatus   String @default("")
+  /// Red / inceleme özeti (kısa metin).
+  metaReviewFeedback String @default("")
+  createdById    String?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  tenant    Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy User?                    @relation("AdChangePackageCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  versions  AdChangePackageVersion[]
+  approvals AdChangeApproval[]
+  jobs      AdChangeJob[]
+
+  @@index([status, updatedAt])
+  @@index([tenantId, platform, updatedAt])
+}
+
+/// Create OK / bind veya read-back fail — sahipsiz kreatif.
+model MetaOrphanCreative {
+  id          String    @id @default(cuid())
+  tenantId    String
+  adAccountId String    @default("")
+  creativeId  String
+  adId        String    @default("")
+  packageId   String?
+  jobId       String?
+  stepId      String?
+  reason      String    @default("")
+  detail      Json      @default("{}")
+  resolvedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, creativeId])
+  @@index([tenantId, resolvedAt, createdAt])
+}
+
+model AdChangePackageVersion {
+  id          String   @id @default(cuid())
+  packageId   String
+  version     Int
+  /// target, rationale, changes, plan, media
+  payload     Json     @default("{}")
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  package   AdChangePackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  createdBy User?           @relation("AdChangeVersionCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  approvals AdChangeApproval[]
+  jobs      AdChangeJob[]
+
+  @@unique([packageId, version])
+}
+
+model AdChangeApproval {
+  id         String            @id @default(cuid())
+  packageId  String
+  versionId  String
+  actorId    String?
+  actorEmail String?
+  decision   AdChangeDecision
+  note       String            @default("")
+  /// Onaylayanın gördüğü önizleme özeti (sürüm + değerler + etki sayıları).
+  previewJson Json?
+  createdAt  DateTime          @default(now())
+
+  package AdChangePackage        @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  version AdChangePackageVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  actor   User?                  @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([packageId, createdAt])
+  @@index([versionId])
+}
+
+/// Onaylanan sürüm başına tek yürütme.
+model AdChangeJob {
+  id         String            @id @default(cuid())
+  packageId  String
+  versionId  String            @unique
+  status     AdChangeJobStatus @default(queued)
+  lastError  String?
+  startedAt  DateTime?
+  finishedAt DateTime?
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+
+  package AdChangePackage        @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  version AdChangePackageVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  steps   AdChangeJobStep[]
+
+  @@index([status, createdAt])
+}
+
+model AdChangeJobStep {
+  id             String             @id @default(cuid())
+  jobId          String
+  sortOrder      Int
+  kind           String
+  /// field:targetId — aynı job içinde tek uygulama.
+  idempotencyKey String?
+  dependsOn      String?
+  status         AdChangeStepStatus @default(pending)
+  request        Json               @default("{}")
+  result         Json               @default("{}")
+  metaObjectIds  Json               @default("{}")
+  error          String?
+  startedAt      DateTime?
+  finishedAt     DateTime?
+
+  job AdChangeJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, idempotencyKey])
+  @@index([jobId, sortOrder])
+}
+
+/// Panel içi bildirim (görev / onay / yayın sonucu).
+model PanelNotice {
+  id        String    @id @default(cuid())
+  userId    String
+  tenantId  String?
+  kind      String
+  title     String
+  body      String    @default("")
+  href      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+
+  @@index([userId, readAt, createdAt])
+  @@index([tenantId, createdAt])
 }
 
 /// Panel genelinde çalışma zamanı ayarı (ör. whatsapp.enabled).
