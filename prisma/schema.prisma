@@ -660,6 +660,8 @@ model MetaAdSet {
   optimizationGoal    String   @default("")
   /// Meta destination_type (WEBSITE, INSTAGRAM_PROFILE, WHATSAPP, ON_AD …). Boş = henüz senkronlanmadı / tanımsız.
   destinationType     String   @default("")
+  /// Meta Graph updated_time — Ads Manager’daki son güncelleme.
+  updatedTime         DateTime?
   syncedAt            DateTime @default(now())
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
@@ -699,6 +701,8 @@ model MetaAd {
   /// Kreatif url_tags (UTM parametreleri) — kurulum kontrolü.
   urlTags         String?
   objectType      String?
+  /// Meta Graph updated_time — Ads Manager’daki son güncelleme.
+  updatedTime     DateTime?
   syncedAt        DateTime @default(now())
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
@@ -726,6 +730,8 @@ model MetaAdCreativePeriod {
   /// Son gün (dahil); null = hâlâ güncel.
   validTo                DateTime? @db.Date
   detectedAt             DateTime  @default(now())
+  /// İnsan okur özet: “kreatif id … → … · görsel değişti”.
+  changeSummary          String    @default("")
   /// sync | publish
   source                 String    @default("sync")
   createdAt              DateTime  @default(now())
@@ -750,6 +756,8 @@ model MetaAdSetPeriod {
   validFrom          DateTime  @db.Date
   validTo            DateTime? @db.Date
   detectedAt         DateTime  @default(now())
+  /// İnsan okur özet: “optimizasyon LINK_CLICKS → LPV”.
+  changeSummary      String    @default("")
   source             String    @default("sync")
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt

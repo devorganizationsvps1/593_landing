@@ -185,3 +185,72 @@ export function planAdSetPeriodUpdate(opts: {
 export function isMeaningfulChangeSince(since: string | null | undefined): boolean {
   return Boolean(since && since > CREATIVE_PERIOD_EPOCH);
 }
+
+function shortId(id: string): string {
+  const t = id.trim();
+  if (t.length <= 10) return t || "—";
+  return `${t.slice(0, 4)}…${t.slice(-4)}`;
+}
+
+/** Sync / UI: kreatif dönem farkının Türkçe özeti. */
+export function summarizeCreativeChange(
+  previous: CreativeIdentity,
+  next: CreativeIdentity,
+): string {
+  const prev = normalizeCreativeIdentity(previous);
+  const cur = normalizeCreativeIdentity(next);
+  const parts: string[] = [];
+  if (prev.creativeId && cur.creativeId && prev.creativeId !== cur.creativeId) {
+    parts.push(`kreatif ${shortId(prev.creativeId)} → ${shortId(cur.creativeId)}`);
+  }
+  if (prev.imageHash && cur.imageHash && prev.imageHash !== cur.imageHash) {
+    parts.push("görsel / medya değişti");
+  }
+  if (
+    prev.effectiveObjectStoryId &&
+    cur.effectiveObjectStoryId &&
+    prev.effectiveObjectStoryId !== cur.effectiveObjectStoryId
+  ) {
+    parts.push("gönderi / story değişti");
+  }
+  return parts.join(" · ") || "kreatif güncellendi";
+}
+
+/** Sync / UI: set yapı farkının Türkçe özeti. */
+export function summarizeAdSetChange(
+  previous: AdSetStructureIdentity,
+  next: AdSetStructureIdentity,
+): string {
+  const prev = normalizeAdSetStructureIdentity(previous);
+  const cur = normalizeAdSetStructureIdentity(next);
+  const parts: string[] = [];
+  if (
+    prev.optimizationGoal &&
+    cur.optimizationGoal &&
+    prev.optimizationGoal !== cur.optimizationGoal
+  ) {
+    parts.push(`optimizasyon ${prev.optimizationGoal} → ${cur.optimizationGoal}`);
+  }
+  if (
+    prev.destinationType &&
+    cur.destinationType &&
+    prev.destinationType !== cur.destinationType
+  ) {
+    parts.push(`yönlendirme ${prev.destinationType} → ${cur.destinationType}`);
+  }
+  if (
+    prev.dailyBudgetMinor &&
+    cur.dailyBudgetMinor &&
+    prev.dailyBudgetMinor !== cur.dailyBudgetMinor
+  ) {
+    parts.push("günlük bütçe değişti");
+  }
+  if (
+    prev.lifetimeBudgetMinor &&
+    cur.lifetimeBudgetMinor &&
+    prev.lifetimeBudgetMinor !== cur.lifetimeBudgetMinor
+  ) {
+    parts.push("ömür boyu bütçe değişti");
+  }
+  return parts.join(" · ") || "reklam seti yapısı güncellendi";
+}

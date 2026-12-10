@@ -45,6 +45,8 @@ import {
   normalizeCreativeIdentity,
   planAdSetPeriodUpdate,
   planCreativePeriodUpdate,
+  summarizeAdSetChange,
+  summarizeCreativeChange,
 } from "@/lib/panel/meta-creative-period";
 import { resolveAdsCustomerId, adsCustomerIdFromCodeMap } from "@/lib/panel/google-ads-customer-map";
 import {
@@ -67,6 +69,12 @@ import {
 import { runSynced } from "@/lib/panel/sync-job";
 import { verifyTenantSite } from "@/lib/panel/verify-tenant-site";
 import { classifyConversionAction } from "@/lib/panel/classify-conversion";
+
+function parseMetaUpdatedTime(raw: string | null | undefined): Date | null {
+  if (!raw) return null;
+  const d = new Date(raw);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
 
 function maxYmd(a: string, b: string): string {
   return a > b ? a : b;
@@ -429,6 +437,7 @@ export async function runAgencySync(opts?: {
                 budgetKind: a.budgetKind,
                 optimizationGoal: a.optimizationGoal,
                 destinationType: a.destinationType,
+                updatedTime: parseMetaUpdatedTime(a.updatedTime) ?? undefined,
                 syncedAt,
               },
               create: {
@@ -445,6 +454,7 @@ export async function runAgencySync(opts?: {
                 budgetKind: a.budgetKind,
                 optimizationGoal: a.optimizationGoal,
                 destinationType: a.destinationType,
+                updatedTime: parseMetaUpdatedTime(a.updatedTime),
                 syncedAt,
               },
             });
@@ -514,6 +524,10 @@ export async function runAgencySync(opts?: {
               });
             }
             if (setPlan.openFrom && setPlan.openIdentity) {
+              const setSummary =
+                baseline && hasAdSetStructureIdentity(baseline)
+                  ? summarizeAdSetChange(baseline, setPlan.openIdentity)
+                  : "";
               await prisma.metaAdSetPeriod.upsert({
                 where: {
                   tenantId_adsetId_validFrom: {
@@ -531,6 +545,7 @@ export async function runAgencySync(opts?: {
                   lifetimeBudgetMinor: setPlan.openIdentity.lifetimeBudgetMinor,
                   validFrom: ymdToUtcDate(setPlan.openFrom),
                   validTo: null,
+                  changeSummary: setSummary,
                   source: "sync",
                   detectedAt: syncedAt,
                 },
@@ -540,6 +555,7 @@ export async function runAgencySync(opts?: {
                   dailyBudgetMinor: setPlan.openIdentity.dailyBudgetMinor,
                   lifetimeBudgetMinor: setPlan.openIdentity.lifetimeBudgetMinor,
                   validTo: null,
+                  changeSummary: setSummary || undefined,
                   source: "sync",
                   detectedAt: syncedAt,
                 },
@@ -641,6 +657,7 @@ export async function runAgencySync(opts?: {
                 linkUrl: ad.linkUrl || prev?.linkUrl || null,
                 urlTags: ad.urlTags ?? prev?.urlTags ?? null,
                 objectType: ad.objectType || prev?.objectType || null,
+                updatedTime: parseMetaUpdatedTime(ad.updatedTime) ?? undefined,
                 syncedAt,
               },
               create: {
@@ -662,6 +679,7 @@ export async function runAgencySync(opts?: {
                 linkUrl: ad.linkUrl,
                 urlTags: ad.urlTags,
                 objectType: ad.objectType,
+                updatedTime: parseMetaUpdatedTime(ad.updatedTime),
                 syncedAt,
               },
             });
@@ -720,6 +738,10 @@ export async function runAgencySync(opts?: {
             }
 
             if (plan.openFrom && plan.openIdentity) {
+              const creativeSummary =
+                baseline && hasCreativeIdentity(baseline)
+                  ? summarizeCreativeChange(baseline, plan.openIdentity)
+                  : "";
               await prisma.metaAdCreativePeriod.upsert({
                 where: {
                   tenantId_adId_validFrom: {
@@ -737,6 +759,7 @@ export async function runAgencySync(opts?: {
                     plan.openIdentity.effectiveObjectStoryId,
                   validFrom: ymdToUtcDate(plan.openFrom),
                   validTo: null,
+                  changeSummary: creativeSummary,
                   source: "sync",
                   detectedAt: syncedAt,
                 },
@@ -746,6 +769,7 @@ export async function runAgencySync(opts?: {
                   effectiveObjectStoryId:
                     plan.openIdentity.effectiveObjectStoryId,
                   validTo: null,
+                  changeSummary: creativeSummary || undefined,
                   source: "sync",
                   detectedAt: syncedAt,
                 },

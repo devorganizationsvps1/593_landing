@@ -291,8 +291,20 @@ function EntityList({
                       <Badge a={r.assessment} />
                     )}
                     {r.changeWindow ? (
-                      <span className="rounded-full bg-[#e91825]/10 px-2 py-0.5 text-[11px] font-medium text-[#e91825]">
-                        {r.changeWindow.kind === "creative" ? "Kreatif" : "Yapı"} · {formatYmdTr(r.changeWindow.since)}+
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                          r.changeWindow.kind === "meta"
+                            ? "bg-zinc-100 text-zinc-700"
+                            : "bg-[#e91825]/10 text-[#e91825]"
+                        }`}
+                      >
+                        {r.changeWindow.kind === "creative"
+                          ? "Kreatif"
+                          : r.changeWindow.kind === "structure"
+                            ? "Yapı"
+                            : "Meta"}{" "}
+                        · {formatYmdTr(r.changeWindow.at)}
+                        {r.changeWindow.since ? "+" : ""}
                       </span>
                     ) : null}
                   </div>
@@ -301,6 +313,24 @@ function EntityList({
                     <p className="truncate text-[11px] text-zinc-400" title={r.parent}>{r.parent}</p>
                   ) : null}
                   <p className="mt-0.5 line-clamp-1 text-[11px] text-zinc-500">{structureText(r)}</p>
+                  {level === "adset" || level === "ad" ? (
+                    r.changeWindow ? (
+                      <p className="mt-1 text-[11px] leading-snug text-zinc-700" title={r.changeWindow.summary}>
+                        <span className="font-medium text-zinc-900">Son değişiklik:</span>{" "}
+                        {r.changeWindow.summary}
+                        {r.changeWindow.previous ? (
+                          <span className="text-zinc-500">
+                            {" "}
+                            · önceki {r.changeWindow.previous.days}g ile kıyaslanıyor
+                          </span>
+                        ) : null}
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-[11px] text-zinc-400">
+                        Son değişiklik kaydı yok — &quot;Veriyi çek&quot; sonrası Meta güncelleme tarihi gelir.
+                      </p>
+                    )
+                  ) : null}
                   {r.decisionReason ? (
                     <p className="mt-1 text-[11px] text-zinc-500">{r.decisionReason}</p>
                   ) : null}

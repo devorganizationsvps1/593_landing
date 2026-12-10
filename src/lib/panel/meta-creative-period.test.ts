@@ -5,6 +5,8 @@ import {
   isMeaningfulChangeSince,
   planAdSetPeriodUpdate,
   planCreativePeriodUpdate,
+  summarizeAdSetChange,
+  summarizeCreativeChange,
 } from "./meta-creative-period";
 
 describe("creativeIdentityChanged", () => {
@@ -91,5 +93,30 @@ describe("ad set structure periods", () => {
     });
     expect(plan.openFrom).toBe("2026-12-10");
     expect(isMeaningfulChangeSince(plan.openFrom)).toBe(true);
+  });
+
+  it("summarizes creative and ad set diffs in Turkish", () => {
+    expect(
+      summarizeCreativeChange(
+        { creativeId: "111122223333", imageHash: "aaa", effectiveObjectStoryId: "" },
+        { creativeId: "999988887777", imageHash: "bbb", effectiveObjectStoryId: "" },
+      ),
+    ).toContain("kreatif");
+    expect(
+      summarizeAdSetChange(
+        {
+          optimizationGoal: "LINK_CLICKS",
+          destinationType: "WEBSITE",
+          dailyBudgetMinor: "1000",
+          lifetimeBudgetMinor: "",
+        },
+        {
+          optimizationGoal: "LANDING_PAGE_VIEWS",
+          destinationType: "WEBSITE",
+          dailyBudgetMinor: "1000",
+          lifetimeBudgetMinor: "",
+        },
+      ),
+    ).toContain("optimizasyon");
   });
 });

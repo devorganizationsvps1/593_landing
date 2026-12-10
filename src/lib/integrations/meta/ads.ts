@@ -38,6 +38,8 @@ export type MetaAdCreativeRow = {
   /** Kreatif url_tags (utm_…) — kurulum kontrolü. */
   urlTags: string | null;
   objectType: string | null;
+  /** Meta Graph updated_time (ISO). */
+  updatedTime: string | null;
 };
 
 export type MetaAdInsightRow = {
@@ -118,6 +120,7 @@ type GraphAd = {
   campaign?: { id?: string; name?: string };
   adset?: { id?: string; name?: string };
   creative?: GraphCreative;
+  updated_time?: string;
   /** Ads Manager preview — NOT the public post; avoid for “open published”. */
   preview_shareable_link?: string;
 };
@@ -174,6 +177,7 @@ export async function fetchMetaAdsWithCreatives(opts: {
     "campaign{name}",
     "adset_id",
     "adset{name}",
+    "updated_time",
     "preview_shareable_link",
     "creative{id}",
   ].join(",");
@@ -356,6 +360,7 @@ export async function fetchMetaAdsWithCreatives(opts: {
       linkUrl: extractLinkUrl(creative),
       urlTags: creative?.url_tags || null,
       objectType: creative?.object_type || null,
+      updatedTime: ad.updated_time || null,
     };
   });
 }

@@ -42,6 +42,8 @@ export type MetaAdSetStructureRow = {
   optimizationGoal: string;
   /** destination_type — örn. WEBSITE, INSTAGRAM_PROFILE, WHATSAPP. */
   destinationType: string;
+  /** Meta Graph updated_time (ISO). */
+  updatedTime: string | null;
 };
 
 type GraphErr = {
@@ -296,6 +298,7 @@ export async function fetchMetaAdSetStructure(opts: {
           budgetKind: deriveBudgetKind(daily, lifetime),
           optimizationGoal: a.optimization_goal || "",
           destinationType: a.destination_type || "",
+          updatedTime: a.updated_time || null,
         });
       }
       url = json.paging?.next ?? null;

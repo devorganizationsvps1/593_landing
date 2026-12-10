@@ -1,9 +1,13 @@
 import { prisma } from "@/lib/db";
-import { daysInRangeYmd, istanbulYmd, ymdToUtcDate } from "@/lib/date/tr";
+import { daysInRangeYmd, formatYmdTr, istanbulYmd, ymdToUtcDate } from "@/lib/date/tr";
 import { isIntegrationDisabled } from "@/lib/panel/integrations";
 import {
   CREATIVE_PERIOD_EPOCH,
   isMeaningfulChangeSince,
+  normalizeAdSetStructureIdentity,
+  normalizeCreativeIdentity,
+  summarizeAdSetChange,
+  summarizeCreativeChange,
 } from "@/lib/panel/meta-creative-period";
 import {
   AD_GOALS,
@@ -38,10 +42,15 @@ import {
 
 export type ControlBrandOption = { slug: string; name: string };
 
-/** Sync’te yakalanan değişiklikten sonraki pencere (kreatif veya set yapısı). */
+/** Son değişiklik + (varsa) metrik cutover penceresi. */
 export type ControlChangeWindow = {
-  since: string;
-  kind: "creative" | "structure";
+  /** Ekranda gösterilen tarih (YMD). */
+  at: string;
+  /** İnsan okur: “kreatif a→b · görsel değişti” veya “Meta güncelleme”. */
+  summary: string;
+  kind: "creative" | "structure" | "meta";
+  /** Metrik split için cutover; yalnızca sync tespitinde dolu. */
+  since: string | null;
   /** Seçilen aralıkta değişiklik öncesi (aynı reklam/set). */
   previous: { totals: Totals; metrics: Metrics; days: number } | null;
 };
@@ -278,7 +287,10 @@ type Group = {
   firstSpendYmd: string | null;
   /** Sync cutover (epoch değilse anlamlı). */
   changeSince: string | null;
-  changeKind: "creative" | "structure" | null;
+  changeKind: "creative" | "structure" | "meta" | null;
+  changeSummary: string | null;
+  /** Meta Graph updated_time (YMD, İstanbul). */
+  metaUpdatedYmd: string | null;
   /** Seçilen aralıkta cutover sonrası / öncesi. */
   afterChange: Totals;
   beforeChange: Totals;
@@ -304,6 +316,8 @@ function group(
       firstSpendYmd: null,
       changeSince: null,
       changeKind: null,
+      changeSummary: null,
+      metaUpdatedYmd: null,
       afterChange: emptyTotals(),
       beforeChange: emptyTotals(),
     };
@@ -312,6 +326,21 @@ function group(
     g.name = name;
   }
   return g;
+}
+
+type PeriodSnap = {
+  since: string;
+  summary: string;
+  kind: "creative" | "structure";
+};
+
+function ymdFromDate(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+function metaYmd(d: Date | null | undefined): string | null {
+  if (!d) return null;
+  return istanbulYmd(d);
 }
 
 function topKeyBySpend(m: Map<string, Totals>): { key: string; spend: number; total: number } | null {
@@ -473,32 +502,115 @@ export async function loadControlSnapshot(opts: {
   const [adMeta, adsetMeta, adPeriods, adsetPeriods] = await Promise.all([
     prisma.metaAd.findMany({
       where: { tenantId: tenant.id, adId: { in: adIds } },
-      select: { adId: true, thumbnailUrl: true, imageUrl: true, adsetId: true, linkUrl: true },
+      select: {
+        adId: true,
+        thumbnailUrl: true,
+        imageUrl: true,
+        adsetId: true,
+        linkUrl: true,
+        updatedTime: true,
+        creativeId: true,
+        imageHash: true,
+        effectiveObjectStoryId: true,
+      },
     }),
     prisma.metaAdSet.findMany({
       where: { tenantId: tenant.id, adsetId: { in: adsetIds } },
-      select: { adsetId: true, optimizationGoal: true, destinationType: true },
+      select: {
+        adsetId: true,
+        optimizationGoal: true,
+        destinationType: true,
+        updatedTime: true,
+        dailyBudgetMinor: true,
+        lifetimeBudgetMinor: true,
+      },
     }),
     adIds.length
       ? prisma.metaAdCreativePeriod.findMany({
-          where: { tenantId: tenant.id, adId: { in: adIds }, validTo: null },
-          select: { adId: true, validFrom: true },
+          where: { tenantId: tenant.id, adId: { in: adIds } },
+          orderBy: { validFrom: "desc" },
+          select: {
+            adId: true,
+            validFrom: true,
+            validTo: true,
+            changeSummary: true,
+            creativeId: true,
+            imageHash: true,
+            effectiveObjectStoryId: true,
+          },
         })
       : Promise.resolve([]),
     adsetIds.length
       ? prisma.metaAdSetPeriod.findMany({
-          where: { tenantId: tenant.id, adsetId: { in: adsetIds }, validTo: null },
-          select: { adsetId: true, validFrom: true },
+          where: { tenantId: tenant.id, adsetId: { in: adsetIds } },
+          orderBy: { validFrom: "desc" },
+          select: {
+            adsetId: true,
+            validFrom: true,
+            validTo: true,
+            changeSummary: true,
+            optimizationGoal: true,
+            destinationType: true,
+            dailyBudgetMinor: true,
+            lifetimeBudgetMinor: true,
+          },
         })
       : Promise.resolve([]),
   ]);
   const metaById = new Map(adMeta.map((a) => [a.adId, a]));
   const adsetMetaById = new Map(adsetMeta.map((a) => [a.adsetId, a]));
+
+  /** En son anlamlı dönem (önceki dönem varsa = gerçek değişiklik). */
+  const latestAdChange = new Map<string, PeriodSnap>();
+  {
+    const byAd = new Map<string, typeof adPeriods>();
+    for (const p of adPeriods) {
+      const list = byAd.get(p.adId) ?? [];
+      list.push(p);
+      byAd.set(p.adId, list);
+    }
+    for (const [adId, list] of byAd) {
+      const [cur, prev] = list;
+      if (!cur) continue;
+      const since = ymdFromDate(cur.validFrom);
+      if (!isMeaningfulChangeSince(since) || !prev) continue;
+      const summary =
+        cur.changeSummary ||
+        summarizeCreativeChange(
+          normalizeCreativeIdentity(prev),
+          normalizeCreativeIdentity(cur),
+        );
+      latestAdChange.set(adId, { since, summary, kind: "creative" });
+    }
+  }
+  const latestAdsetChange = new Map<string, PeriodSnap>();
+  {
+    const bySet = new Map<string, typeof adsetPeriods>();
+    for (const p of adsetPeriods) {
+      const list = bySet.get(p.adsetId) ?? [];
+      list.push(p);
+      bySet.set(p.adsetId, list);
+    }
+    for (const [adsetId, list] of bySet) {
+      const [cur, prev] = list;
+      if (!cur) continue;
+      const since = ymdFromDate(cur.validFrom);
+      if (!isMeaningfulChangeSince(since) || !prev) continue;
+      const summary =
+        cur.changeSummary ||
+        summarizeAdSetChange(
+          normalizeAdSetStructureIdentity(prev),
+          normalizeAdSetStructureIdentity(cur),
+        );
+      latestAdsetChange.set(adsetId, { since, summary, kind: "structure" });
+    }
+  }
+  // Cutover için açık dönem validFrom (seed dahil) — metrik split.
   const adChangeSince = new Map(
-    adPeriods.map((p) => [p.adId, p.validFrom.toISOString().slice(0, 10)] as const),
+    [...latestAdChange.entries()].map(([id, p]) => [id, p.since] as const),
   );
   const adsetChangeSince = new Map(
-    adsetPeriods.map((p) => [p.adsetId, p.validFrom.toISOString().slice(0, 10)] as const),
+    [...latestAdsetChange.entries()].map(([id, p]) => [id, p.since] as const),
   );
 
   // Set bazında ön toplama: yapı alanı boşsa hedef/yönlendirme veriden çıkarılır.
@@ -557,17 +669,26 @@ export async function loadControlSnapshot(opts: {
     g: Group,
     r: InsightRowLike,
     raw: RawRow,
-    change?: { since: string | null; kind: "creative" | "structure" },
+    change?: {
+      since: string | null;
+      kind: "creative" | "structure" | "meta";
+      summary?: string | null;
+      metaUpdatedYmd?: string | null;
+    },
   ) => {
     const y = ymdOf(r.date);
     addRow(inCur(r.date) ? g.cur : g.prev, raw);
-    if (change?.since) {
-      g.changeSince = change.since;
-      g.changeKind = change.kind;
-      if (inCur(r.date) && isMeaningfulChangeSince(change.since)) {
-        if (y >= change.since) addRow(g.afterChange, raw);
-        else addRow(g.beforeChange, raw);
+    if (change) {
+      if (change.since) {
+        g.changeSince = change.since;
+        g.changeKind = change.kind;
+        if (change.summary) g.changeSummary = change.summary;
+        if (inCur(r.date) && isMeaningfulChangeSince(change.since)) {
+          if (y >= change.since) addRow(g.afterChange, raw);
+          else addRow(g.beforeChange, raw);
+        }
       }
+      if (change.metaUpdatedYmd) g.metaUpdatedYmd = change.metaUpdatedYmd;
     }
     if (raw.spend > 0) {
       if (g.firstSpendYmd == null || y < g.firstSpendYmd) g.firstSpendYmd = y;
@@ -577,9 +698,12 @@ export async function loadControlSnapshot(opts: {
   const adsetMap = new Map<string, Group>();
   for (const r of adsetRows) {
     const st = structureOf(r.adsetId, r.campaignId, r.campaignName);
+    const setSnap = latestAdsetChange.get(r.adsetId);
     touch(group(adsetMap, r.adsetId, r.adsetName, r.campaignName, st), r, toRaw(r), {
-      since: adsetChangeSince.get(r.adsetId) ?? null,
-      kind: "structure",
+      since: setSnap?.since ?? adsetChangeSince.get(r.adsetId) ?? null,
+      kind: setSnap?.kind ?? "structure",
+      summary: setSnap?.summary ?? null,
+      metaUpdatedYmd: metaYmd(adsetMetaById.get(r.adsetId)?.updatedTime),
     });
   }
   const campaignMap = new Map<string, Group>();
@@ -602,20 +726,16 @@ export async function loadControlSnapshot(opts: {
       day.linkClicks += a.link_click ?? 0;
       day.lpv += a.landing_page_view ?? 0;
     }
-    // Reklam: kreatif cutover; yoksa bağlı set yapısı cutover’ı.
-    const creativeSince = adChangeSince.get(r.adId) ?? null;
-    const setSince = adsetChangeSince.get(r.adsetId) ?? null;
-    const since =
-      isMeaningfulChangeSince(creativeSince) ? creativeSince
-      : isMeaningfulChangeSince(setSince) ? setSince
-      : creativeSince ?? setSince;
-    const kind: "creative" | "structure" =
-      isMeaningfulChangeSince(creativeSince) || !isMeaningfulChangeSince(setSince)
-        ? "creative"
-        : "structure";
+    // Reklam: kreatif cutover öncelikli; yoksa bağlı set yapısı.
+    const adSnap = latestAdChange.get(r.adId);
+    const setSnap = latestAdsetChange.get(r.adsetId);
+    const useAd = Boolean(adSnap);
+    const snap = useAd ? adSnap : setSnap;
     touch(group(adMap, r.adId, r.adName, r.adsetName || r.campaignName, st), r, raw, {
-      since,
-      kind: isMeaningfulChangeSince(creativeSince) ? "creative" : kind,
+      since: snap?.since ?? null,
+      kind: snap?.kind ?? "creative",
+      summary: snap?.summary ?? null,
+      metaUpdatedYmd: metaYmd(metaById.get(r.adId)?.updatedTime),
     });
     const campaignId = r.campaignId || r.campaignName;
     touch(group(campaignMap, campaignId, r.campaignName, "", st), r, raw);
@@ -656,7 +776,7 @@ export async function loadControlSnapshot(opts: {
     // Değişiklik varsa gidişat önce “önceki kreatif/yapı” ile; yoksa takvim önceki dönem.
     const trendPrev = changePrev ?? calendarPrev;
     let changeWindow: ControlChangeWindow | null = null;
-    if (isMeaningfulChangeSince(g.changeSince) && g.changeSince && g.changeKind) {
+    if (isMeaningfulChangeSince(g.changeSince) && g.changeSince && g.changeKind && g.changeKind !== "meta") {
       let prevDays = 0;
       if (changePrev && g.changeSince > startDate) {
         const beforeEnd = (() => {
@@ -667,11 +787,37 @@ export async function loadControlSnapshot(opts: {
         if (beforeEnd >= startDate) prevDays = daysInRangeYmd(startDate, beforeEnd);
       }
       changeWindow = {
+        at: g.changeSince,
         since: g.changeSince,
         kind: g.changeKind,
+        summary:
+          g.changeSummary ||
+          (g.changeKind === "creative" ? "Kreatif değişti" : "Reklam seti yapısı değişti"),
         previous: changePrev
           ? { totals: changePrev, metrics: metricsOf(changePrev), days: prevDays }
           : null,
+      };
+    } else if (g.metaUpdatedYmd) {
+      // Sync henüz cutover üretmediyse bile Meta’daki son güncellemeyi göster.
+      // “Ne değişti” yalnızca sonraki sync cutover’ında (changeSummary) gelir.
+      const detailParts: string[] = [];
+      if (level === "adset") {
+        if (g.structure.optimizationGoal) {
+          detailParts.push(`optimizasyon ${g.structure.optimizationGoal}`);
+        }
+        if (g.structure.destinationType) {
+          detailParts.push(`yönlendirme ${g.structure.destinationType}`);
+        }
+      }
+      changeWindow = {
+        at: g.metaUpdatedYmd,
+        since: null,
+        kind: "meta",
+        summary: [
+          `Meta’da son güncelleme ${formatYmdTr(g.metaUpdatedYmd)}`,
+          ...detailParts,
+        ].join(" · "),
+        previous: null,
       };
     }
     return {
