@@ -20,6 +20,7 @@ import { btnPrimary, btnSecondary, fieldClass } from "@/components/panel/ds/butt
 import { SocialIcon } from "@/components/panel/ds/social-icons";
 import {
   ACCEPTED_IMAGE_TYPES,
+  coverSupport,
   ACCEPTED_VIDEO_TYPES,
   defaultFormat,
   defaultPrivacy,
@@ -37,6 +38,7 @@ import {
 } from "@/lib/social/formats";
 import type { PublishState, SerializedMedia, SerializedTarget } from "@/lib/social/state";
 import TiktokPostSettings from "@/components/panel/TiktokPostSettings";
+import { COVER_NOTE, CoverPicker, coverFileError, PublishedCoverEditor } from "@/components/panel/CoverPicker";
 
 type TargetDraft = {
   enabled: boolean;
@@ -44,7 +46,7 @@ type TargetDraft = {
   captionOverride: string;
   title: string;
   privacy: string;
-  /** YouTube kapak görseli (yüklenmiş, kayıt bekleyebilir). */
+  /** Kapak görseli (yüklenmiş, kayıt bekleyebilir). */
   thumbKey: string | null;
   thumbUrl: string | null;
   /** Platforma özel ayarlar (TikTok etkileşim izinleri / ticari içerik). */
@@ -260,29 +262,19 @@ export default function PublishPanel({
     if (fileInput.current) fileInput.current.value = "";
   }
 
-  const thumbInput = useRef<HTMLInputElement>(null);
-
   /** Kapak hemen yüklenir; hedefe bağlanması "Kaydet" ile olur. */
-  async function uploadThumb(file: File | undefined) {
-    if (thumbInput.current) thumbInput.current.value = "";
-    if (!file) return;
-    setError(null);
-    if (!ACCEPTED_IMAGE_TYPES.includes(file.type)) {
-      setError("Kapak JPG, PNG veya WebP olmalı.");
-      return;
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      setError("Kapak dosyası en fazla 10 MB olabilir.");
-      return;
-    }
-    setBusy("thumb");
+  async function uploadThumb(p: SocialPlatformKey, file: File) {
+    const err = coverFileError(file);
+    setError(err);
+    if (err) return;
+    setBusy(`thumb:${p}`);
     try {
       const fd = new FormData();
       fd.append("file", file);
       const res = await fetch(`/api/panel/content-posts/${postId}/thumbnail`, { method: "POST", body: fd });
       const j = (await res.json().catch(() => ({}))) as { key?: string; url?: string; error?: string };
       if (!res.ok || !j.key || !j.url) throw new Error(j.error || "Kapak yüklenemedi");
-      patchDraft("youtube", { thumbKey: j.key, thumbUrl: j.url });
+      patchDraft(p, { thumbKey: j.key, thumbUrl: j.url });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Kapak yüklenemedi");
     } finally {
@@ -344,7 +336,9 @@ export default function PublishPanel({
         captionOverride: drafts[p].captionOverride || null,
         title: drafts[p].title || null,
         privacy: drafts[p].privacy || null,
-        ...(p === "youtube" ? { thumbnailKey: drafts[p].thumbKey } : {}),
+        ...(coverSupport(p, drafts[p].format, state.media.length === 1 && state.media[0]!.kind === "video")
+          ? { thumbnailKey: drafts[p].thumbKey }
+          : {}),
         ...(p === "tiktok" ? { options: drafts[p].options } : {}),
       }));
       const res = await fetch(`/api/panel/content-posts/${postId}/publish`, {
@@ -616,53 +610,24 @@ export default function PublishPanel({
                       onChange={(e) => patchDraft(p, { title: e.target.value })}
                     />
                   ) : null}
-                  {p === "youtube" && d.format === "video" ? (
-                    <div className="text-xs text-zinc-600 sm:col-span-2">
-                      <p>
-                        Kapak görseli <span className="text-zinc-400">· isteğe bağlı · 16:9, en az 640 px genişlik</span>
-                      </p>
-                      <input
-                        ref={thumbInput}
-                        type="file"
-                        accept={ACCEPTED_IMAGE_TYPES.join(",")}
-                        className="hidden"
-                        onChange={(e) => void uploadThumb(e.target.files?.[0])}
-                      />
-                      <div className="mt-1 flex items-center gap-2">
-                        {d.thumbUrl ? (
-                          <div className="relative aspect-video w-36 overflow-hidden rounded-lg bg-zinc-100">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img src={d.thumbUrl} alt="Kapak" className="h-full w-full object-cover" />
-                            {canEdit ? (
-                              <button
-                                type="button"
-                                aria-label="Kapağı kaldır"
-                                className="absolute right-1 top-1 rounded-full bg-white/90 p-0.5 text-rose-600"
-                                onClick={() => patchDraft(p, { thumbKey: null, thumbUrl: null })}
-                              >
-                                <X className="size-3.5" />
-                              </button>
-                            ) : null}
-                          </div>
-                        ) : null}
-                        {canEdit ? (
-                          <button
-                            type="button"
-                            disabled={busy === "thumb"}
-                            onClick={() => thumbInput.current?.click()}
-                            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-white px-3 text-xs font-medium text-zinc-700 ring-1 ring-zinc-200 hover:ring-zinc-400 disabled:opacity-50"
-                          >
-                            {busy === "thumb" ? (
-                              <Loader2 className="size-3.5 animate-spin" aria-hidden />
-                            ) : (
-                              <Upload className="size-3.5" aria-hidden />
-                            )}
-                            {d.thumbUrl ? "Değiştir" : "Kapak seç"}
-                          </button>
-                        ) : null}
+                  {(() => {
+                    const cover = coverSupport(p, d.format, state.media.length === 1 && state.media[0]!.kind === "video");
+                    if (!cover || p === "tiktok") return null;
+                    return (
+                      <div className="sm:col-span-2">
+                        <CoverPicker
+                          url={d.thumbUrl}
+                          aspect={cover.aspect}
+                          hint={cover.hint}
+                          note={COVER_NOTE[p]}
+                          busy={busy === `thumb:${p}`}
+                          disabled={!canEdit}
+                          onPick={(f) => void uploadThumb(p, f)}
+                          onRemove={() => patchDraft(p, { thumbKey: null, thumbUrl: null })}
+                        />
                       </div>
-                    </div>
-                  ) : null}
+                    );
+                  })()}
                   {p === "tiktok" ? (
                     <div className="sm:col-span-2">
                       <TiktokPostSettings
@@ -671,6 +636,7 @@ export default function PublishPanel({
                         privacy={d.privacy}
                         options={d.options}
                         videoDurationSec={state.media.find((m) => m.kind === "video")?.durationSec}
+                        videoUrl={state.media.find((m) => m.kind === "video")?.url}
                         disabled={!canEdit}
                         onChange={(patch) => patchDraft(p, patch)}
                       />
@@ -700,6 +666,16 @@ export default function PublishPanel({
                 </div>
               ) : null}
 
+              {canEdit && target?.status === "published" ? (
+                <div className="mt-2">
+                  <PublishedCoverEditor
+                    postId={postId}
+                    target={target}
+                    singleVideo={state.media.length === 1 && state.media[0]!.kind === "video"}
+                    onUpdated={(st) => apply(st, false)}
+                  />
+                </div>
+              ) : null}
               {target?.permalink ? (
                 <a href={target.permalink} target="_blank" rel="noopener noreferrer" className="mt-1.5 inline-flex items-center gap-1 text-xs text-[#e91825] hover:underline">
                   <ExternalLink className="size-3.5" aria-hidden />

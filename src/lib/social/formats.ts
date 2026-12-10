@@ -77,7 +77,12 @@ export type TiktokOptions = {
   brandOrganic: boolean;
   /** "Markalı içerik" — üçüncü bir markayla ücretli iş birliği. */
   brandContent: boolean;
+  /** Videoda kapak olarak kullanılacak karenin zamanı (ms); null → 1. saniye. */
+  coverMs: number | null;
 };
+
+/** Kapak karesi seçilmemişse kullanılan zaman. */
+export const TIKTOK_DEFAULT_COVER_MS = 1000;
 
 export const DEFAULT_TIKTOK_OPTIONS: TiktokOptions = {
   allowComment: false,
@@ -86,6 +91,7 @@ export const DEFAULT_TIKTOK_OPTIONS: TiktokOptions = {
   commercial: false,
   brandOrganic: false,
   brandContent: false,
+  coverMs: null,
 };
 
 /** Veritabanındaki / istekteki serbest JSON'dan güvenli TikTok ayarı. */
@@ -100,6 +106,10 @@ export function parseTiktokOptions(v: unknown): TiktokOptions {
     commercial,
     brandOrganic: commercial && b("brandOrganic"),
     brandContent: commercial && b("brandContent"),
+    coverMs:
+      typeof o.coverMs === "number" && Number.isFinite(o.coverMs) && o.coverMs >= 0
+        ? Math.min(Math.round(o.coverMs), 4 * 3600_000)
+        : null,
   };
 }
 
@@ -116,6 +126,43 @@ export const YOUTUBE_TITLE_LIMIT = 100;
 export function youtubeTitleFrom(title: string | null | undefined, caption: string | null | undefined): string | null {
   const t = (title?.trim() || caption?.trim().split("\n")[0] || "").replace(/\s+/g, " ").trim();
   return t ? t.slice(0, YOUTUBE_TITLE_LIMIT) : null;
+}
+
+/**
+ * Özel kapak görseli destekleniyor mu? Yalnızca videolu paylaşımlarda:
+ * YouTube normal video (Shorts'ta API kapağı kullanmıyor), Instagram ve
+ * Facebook Reels ya da tek videolu gönderi. TikTok API'si özel görsel kabul
+ * etmez (yalnızca videodan kare seçilir), hikâyelerde ve carousel'de kapak yoktur.
+ * `singleVideo`: medya tek bir video mu (gönderi biçiminde gerekli); bilinmiyorsa
+ * (sunucuda ayar kaydı) true verilir.
+ */
+export function coverSupport(
+  platform: SocialPlatformKey,
+  format: PublishFormat,
+  singleVideo: boolean,
+): { aspect: "16:9" | "9:16"; hint: string } | null {
+  if (platform === "youtube") {
+    return format === "video" ? { aspect: "16:9", hint: "16:9, en az 640 px genişlik (önerilen 1280×720)" } : null;
+  }
+  if (platform === "instagram" || platform === "facebook") {
+    if (format === "reel" || (format === "post" && singleVideo)) {
+      return { aspect: "9:16", hint: "dikey 9:16 önerilir (1080×1920), en az 640 px genişlik" };
+    }
+  }
+  return null;
+}
+
+/**
+ * Yayınlanmış paylaşımın kapağı sonradan değiştirilebilir mi? YouTube ve
+ * Facebook videolarında evet; Instagram API'si yayınlanmış gönderiyi
+ * düzenlemeye izin vermez.
+ */
+export function coverEditableAfterPublish(
+  platform: SocialPlatformKey,
+  format: PublishFormat,
+  singleVideo: boolean,
+): boolean {
+  return (platform === "youtube" || platform === "facebook") && coverSupport(platform, format, singleVideo) !== null;
 }
 
 /** Yükleme sınırları. */

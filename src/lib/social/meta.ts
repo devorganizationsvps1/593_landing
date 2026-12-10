@@ -11,7 +11,7 @@
  * yayın motorunun yalnızca güvenli hatalarda yaptığı denemedir.
  */
 import { getMetaSystemUserToken } from "@/lib/integrations/tokens";
-import { publicMediaUrl } from "@/lib/social/media";
+import { publicMediaUrl, readMedia } from "@/lib/social/media";
 import type { SocialAccount } from "@prisma/client";
 import { PublishError, type PublishContext, type PublishResult } from "@/lib/social/types";
 
@@ -267,9 +267,12 @@ async function igBuildContainer(ctx: PublishContext, igId: string, token: string
   }
   if (format === "reel" || (media.length === 1 && media[0]!.kind === "video")) {
     // Instagram API'de tekil feed videosu Reels olarak paylaşılır.
+    const cover = ctx.target.thumbnailKey;
     return igCreate(igId, token, {
       media_type: "REELS",
       video_url: await publicMediaUrl(media[0]!),
+      // Özel kapak: Instagram görseli bu URL'den çeker (JPEG, 9:16 önerilir).
+      ...(cover ? { cover_url: await publicMediaUrl({ storageKey: cover }) } : {}),
       caption,
       share_to_feed: true,
     });
@@ -396,6 +399,55 @@ async function fbResumableVideo(
   return { videoId: start.video_id, postId: fin.post_id ?? null };
 }
 
+/**
+ * Videoya özel kapak (`/{video-id}/thumbnails`, multipart). Video zaten
+ * paylaşıldığı için hata yayını düşürmez; uyarı metni döner.
+ */
+async function fbSetThumbnail(
+  videoId: string,
+  key: string,
+  token: string,
+  prefix = "Video paylaşıldı ama kapak eklenemedi",
+): Promise<string | undefined> {
+  try {
+    const img = await readMedia(key);
+    if (!img) return `${prefix}: kapak dosyası bulunamadı.`;
+    // Yeni yüklenen video işlenirken kapak reddedilebilir → birkaç kez dene.
+    let last = "";
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt) await sleep(6000 * attempt);
+      const fd = new FormData();
+      fd.append("access_token", token);
+      fd.append("is_preferred", "true");
+      fd.append("source", new Blob([new Uint8Array(img)], { type: "image/jpeg" }), "cover.jpg");
+      let res: Response;
+      try {
+        res = await fetch(`${GRAPH}/${videoId}/thumbnails`, { method: "POST", body: fd, signal: AbortSignal.timeout(60_000) });
+      } catch (err) {
+        last = (err as Error).message;
+        continue;
+      }
+      const json = (await res.json().catch(() => null)) as { success?: boolean; error?: GraphErr } | null;
+      if (res.ok && !json?.error) return undefined;
+      last = json?.error?.error_user_msg || json?.error?.message || `HTTP ${res.status}`;
+    }
+    return `${prefix}: ${last}. Kapağı Facebook'ta elle değiştirebilirsiniz.`;
+  } catch (err) {
+    return `${prefix}: ${(err as Error).message}`;
+  }
+}
+
+/** Yayınlanmış Facebook videosunun / Reels'in kapağını değiştirir; olmazsa `PublishError`. */
+export async function updateFacebookCover(
+  account: Pick<SocialAccount, "externalId">,
+  videoId: string,
+  key: string,
+): Promise<void> {
+  const token = await pageToken(account.externalId);
+  const warning = await fbSetThumbnail(videoId, key, token, "Kapak değiştirilemedi");
+  if (warning) throw new PublishError(warning.replace(" Kapağı Facebook'ta elle değiştirebilirsiniz.", ""));
+}
+
 export async function publishFacebook(ctx: PublishContext): Promise<PublishResult> {
   const pageId = ctx.account.externalId;
   const token = await pageToken(pageId);
@@ -407,7 +459,8 @@ export async function publishFacebook(ctx: PublishContext): Promise<PublishResul
       video_state: "PUBLISHED",
       description: caption,
     });
-    return { externalId: r.videoId, permalink: await fbPermalink(r.videoId, token) };
+    const warning = ctx.target.thumbnailKey ? await fbSetThumbnail(r.videoId, ctx.target.thumbnailKey, token) : undefined;
+    return { externalId: r.videoId, permalink: await fbPermalink(r.videoId, token), warning };
   }
 
   if (format === "story") {
@@ -440,7 +493,8 @@ export async function publishFacebook(ctx: PublishContext): Promise<PublishResul
       { final: true },
     );
     if (!v.id) throw new PublishError("Facebook videosu yüklenemedi");
-    return { externalId: v.id, permalink: await fbPermalink(v.id, token) };
+    const warning = ctx.target.thumbnailKey ? await fbSetThumbnail(v.id, ctx.target.thumbnailKey, token) : undefined;
+    return { externalId: v.id, permalink: await fbPermalink(v.id, token), warning };
   }
   if (media.length === 1) {
     const p = await call<{ id?: string; post_id?: string }>(

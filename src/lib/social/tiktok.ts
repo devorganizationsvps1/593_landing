@@ -28,7 +28,7 @@ import {
   type OAuthProvider,
   type OAuthTokens,
 } from "@/lib/social/oauth";
-import { parseTiktokOptions, PRIVACY_OPTIONS } from "@/lib/social/formats";
+import { parseTiktokOptions, PRIVACY_OPTIONS, TIKTOK_DEFAULT_COVER_MS } from "@/lib/social/formats";
 import { PublishError, type PublishContext, type PublishResult } from "@/lib/social/types";
 
 const AUTH_URL = "https://www.tiktok.com/v2/auth/authorize/";
@@ -464,6 +464,12 @@ export async function publishTiktok(ctx: PublishContext): Promise<PublishResult>
   }
   const size = await headMedia(video.storageKey);
   if (!size) throw new PublishError("Video dosyası depoda bulunamadı.");
+  // Seçilen kapak karesi; videonun sonunu aşmasın.
+  const durMs = video.durationSec ? Math.floor(video.durationSec * 1000) : null;
+  const coverMs = Math.max(
+    0,
+    Math.min(opts.coverMs ?? TIKTOK_DEFAULT_COVER_MS, durMs ? Math.max(0, durMs - 100) : Number.MAX_SAFE_INTEGER),
+  );
   const chunkSize = Math.min(CHUNK_BYTES, size);
   const chunks = Math.max(1, Math.floor(size / chunkSize));
 
@@ -479,7 +485,7 @@ export async function publishTiktok(ctx: PublishContext): Promise<PublishResult>
             privacy_level: privacy,
             disable_duet: !opts.allowDuet || creator.duetDisabled,
             disable_stitch: !opts.allowStitch || creator.stitchDisabled,
-            video_cover_timestamp_ms: 1000,
+            video_cover_timestamp_ms: coverMs,
             ...interactions,
           },
           source_info: { source: "FILE_UPLOAD", video_size: size, chunk_size: chunkSize, total_chunk_count: chunks },

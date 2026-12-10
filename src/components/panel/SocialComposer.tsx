@@ -11,6 +11,7 @@ import type { ContentPostStatus } from "@prisma/client";
 import {
   AlertTriangle,
   CalendarClock,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
@@ -25,6 +26,7 @@ import { SocialIcon } from "@/components/panel/ds/social-icons";
 import type { SerializedPost } from "@/lib/panel/content-posts";
 import {
   ACCEPTED_IMAGE_TYPES,
+  coverSupport,
   ACCEPTED_VIDEO_TYPES,
   CAPTION_LIMIT,
   defaultFormat,
@@ -47,6 +49,7 @@ import {
 } from "@/lib/social/formats";
 import type { AccountMatrixRow } from "@/lib/social/overview";
 import TiktokPostSettings from "@/components/panel/TiktokPostSettings";
+import { COVER_NOTE, CoverPicker, coverFileError, PublishedCoverEditor } from "@/components/panel/CoverPicker";
 import type { PublishState, SerializedMedia, SerializedTarget } from "@/lib/social/state";
 
 /** Paylaşımlar'dan paylaşılabilen platformlar (yayın motoru hazır olanlar). */
@@ -70,16 +73,13 @@ type PlatformDraft = {
   captionOverride: string;
   title: string;
   privacy: string;
-  /** YouTube kapak: kayıtlı anahtar ya da henüz yüklenmemiş dosya. */
+  /** Kapak: kayıtlı anahtar ya da henüz yüklenmemiş dosya. */
   thumbKey: string | null;
   thumbUrl: string | null;
   thumbFile: File | null;
   /** Platforma özel ayarlar (TikTok etkileşim izinleri / ticari içerik). */
   options: unknown;
 };
-
-/** Sunucu ham kapak dosyasını en çok bu boyutta kabul eder. */
-const THUMB_UPLOAD_MAX = 10 * 1024 * 1024;
 
 type Phase =
   | { kind: "loading" }
@@ -161,6 +161,49 @@ async function json<T>(res: Response, fallback: string): Promise<T> {
   if (!res.ok || !j) throw new Error(j?.error || fallback);
   return j;
 }
+
+/** Platform renkleri (seçili hesap düğmesi, platform kartı, seçili biçim). */
+const PLATFORM_TONE: Record<SocialPlatformKey, { pill: string; card: string; chip: string }> = {
+  instagram: {
+    pill: "bg-pink-50 text-pink-950 ring-2 ring-pink-400",
+    card: "border-l-pink-500 bg-gradient-to-r from-pink-50/80 to-white",
+    chip: "bg-pink-600 text-white",
+  },
+  facebook: {
+    pill: "bg-blue-50 text-blue-950 ring-2 ring-blue-400",
+    card: "border-l-blue-600 bg-gradient-to-r from-blue-50/80 to-white",
+    chip: "bg-blue-600 text-white",
+  },
+  tiktok: {
+    pill: "bg-cyan-50 text-zinc-950 ring-2 ring-cyan-400",
+    card: "border-l-cyan-500 bg-gradient-to-r from-cyan-50/80 to-white",
+    chip: "bg-zinc-900 text-white",
+  },
+  youtube: {
+    pill: "bg-red-50 text-red-950 ring-2 ring-red-400",
+    card: "border-l-red-600 bg-gradient-to-r from-red-50/80 to-white",
+    chip: "bg-red-600 text-white",
+  },
+};
+
+/** Numaralı form bölümü. */
+function Section({ n, title, hint, children }: { n: number; title: string; hint?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="space-y-2.5">
+      <div className="flex items-baseline gap-2">
+        <span className="flex size-5 shrink-0 translate-y-[-1px] items-center justify-center self-center rounded-full bg-[#e91825] text-[11px] font-bold text-white">
+          {n}
+        </span>
+        <h4 className="text-sm font-semibold text-zinc-900">{title}</h4>
+        {hint ? <span className="min-w-0 truncate text-xs text-zinc-400">{hint}</span> : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** Olay işleyicilerinde süre ölçümü (render dışı). */
+const clock = () => Date.now();
 
 function remoteItem(m: SerializedMedia): Item {
   return {
@@ -304,24 +347,28 @@ export default function SocialComposer({
     else if (at.getTime() < nowMs + 2 * 60_000)
       blockers.push("Plan saati en az birkaç dakika sonrası olmalı — hemen paylaşmak için “Şimdi paylaş”ı seçin.");
   }
-  /** Paylaşımı engelleyen eksikler (medya, açıklama, format kuralları). */
-  const publishIssues = [
-    ...new Set(
-      platforms.flatMap((p) =>
-        validateTarget(
-          {
-            platform: p,
-            format: formatOf(p),
-            title: drafts[p]?.title,
-            privacy: drafts[p]?.privacy ?? defaultPrivacy(p),
-            options: drafts[p]?.options,
-          },
-          shapes,
-          captionOf(p),
-        ),
-      ),
-    ),
-  ];
+  /** Paylaşımı engelleyen eksikler (medya, açıklama, format kuralları), platforma göre. */
+  const issuesByPlatform = platforms
+    .map((p) => ({
+      platform: p,
+      issues: validateTarget(
+        {
+          platform: p,
+          format: formatOf(p),
+          title: drafts[p]?.title,
+          privacy: drafts[p]?.privacy ?? defaultPrivacy(p),
+          options: drafts[p]?.options,
+        },
+        shapes,
+        captionOf(p),
+      ).map((m) => {
+        // Platform başlığı zaten ikonla gösterilir: "Instagram: …" önekini at.
+        const prefix = `${SOCIAL_PLATFORM_LABEL[p]}: `;
+        return m.startsWith(prefix) ? m.slice(prefix.length) : m;
+      }),
+    }))
+    .filter((g) => g.issues.length > 0);
+  const publishIssues = issuesByPlatform.flatMap((g) => g.issues);
   // Şimdi paylaş: her şey tam olmalı. Planla: eksikle kaydedilebilir, ama paylaşılmaz.
   const canSubmit = !working && !locked && blockers.length === 0 && (mode === "schedule" || publishIssues.length === 0);
 
@@ -380,24 +427,16 @@ export default function SocialComposer({
     }));
   }
 
-  const [thumbError, setThumbError] = useState<string | null>(null);
-  const thumbInput = useRef<HTMLInputElement>(null);
+  const [issuesOpen, setIssuesOpen] = useState(false);
+  const [thumbError, setThumbError] = useState<{ platform: SocialPlatformKey; message: string } | null>(null);
 
-  function pickThumb(file: File | undefined) {
-    setThumbError(null);
-    if (thumbInput.current) thumbInput.current.value = "";
-    if (!file) return;
-    if (!ACCEPTED_IMAGE_TYPES.includes(file.type)) {
-      setThumbError("Kapak JPG, PNG veya WebP olmalı.");
-      return;
-    }
-    if (file.size > THUMB_UPLOAD_MAX) {
-      setThumbError("Kapak dosyası en fazla 10 MB olabilir.");
-      return;
-    }
+  function pickThumb(p: SocialPlatformKey, file: File) {
+    const err = coverFileError(file);
+    setThumbError(err ? { platform: p, message: err } : null);
+    if (err) return;
     const url = URL.createObjectURL(file);
     blobUrls.current.push(url);
-    patchDraft("youtube", { thumbFile: file, thumbUrl: url, thumbKey: null });
+    patchDraft(p, { thumbFile: file, thumbUrl: url, thumbKey: null });
   }
 
   /** İçerik → medya (sil / yükle / sırala) → hedefler → (şimdi ise) paylaş. */
@@ -497,11 +536,12 @@ export default function SocialComposer({
         });
       }
 
-      // YouTube kapağı (yalnızca normal videoda kullanılır).
+      // Kapak görselleri (YouTube video, IG/FB Reels ve video).
+      const singleVideo = items.length === 1 && items[0]!.kind === "video";
       const thumbKeys: Partial<Record<SocialPlatformKey, string | null>> = {};
       for (const p of platforms) {
         const d = drafts[p];
-        if (p !== "youtube" || formatOf(p) !== "video" || !d) continue;
+        if (!coverSupport(p, formatOf(p), singleVideo) || !d) continue;
         if (d.thumbFile) {
           setPhase({ kind: "working", step: "Kapak görseli yükleniyor…" });
           const fd = new FormData();
@@ -562,9 +602,9 @@ export default function SocialComposer({
         "Paylaşım başlatılamadı",
       );
       // Sonuç gelene kadar yokla (en çok ~15 dk).
-      const started = Date.now();
+      const started = clock();
       let last: SerializedTarget[] = [];
-      while (Date.now() - started < 15 * 60_000) {
+      while (clock() - started < 15 * 60_000) {
         await new Promise((r) => setTimeout(r, 3000));
         const r = await json<{ state: PublishState }>(
           await fetch(`/api/panel/content-posts/${id}/publish`, { cache: "no-store" }),
@@ -584,7 +624,8 @@ export default function SocialComposer({
 
   /* ───────────── sonuç ekranları ───────────── */
 
-  const targetList = (targets: SerializedTarget[]) => (
+  /** `editCover`: yayınlanmış videonun kapağı buradan değiştirilebilir (Düzenle). */
+  const targetList = (targets: SerializedTarget[], editCover = false) => (
     <ul className="space-y-2">
       {targets.map((t) => (
         <li key={t.platform} className="flex flex-wrap items-start gap-2 rounded-xl bg-zinc-50 px-3 py-2.5 text-sm">
@@ -611,6 +652,19 @@ export default function SocialComposer({
           ) : (
             <span className="ml-auto text-zinc-500">Sırada</span>
           )}
+          {editCover && postId ? (
+            <div className="w-full">
+              <PublishedCoverEditor
+                postId={postId}
+                target={t}
+                singleVideo={items.length === 1 && items[0]!.kind === "video"}
+                onUpdated={(st) => {
+                  setLive(st.targets);
+                  onChanged();
+                }}
+              />
+            </div>
+          ) : null}
         </li>
       ))}
     </ul>
@@ -709,7 +763,7 @@ export default function SocialComposer({
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
           {phase.kind === "loading" ? (
             <p className="flex items-center justify-center gap-2 py-14 text-sm text-zinc-500">
               <Loader2 className="size-4 animate-spin" aria-hidden /> Yükleniyor…
@@ -722,376 +776,421 @@ export default function SocialComposer({
             </p>
           ) : locked ? (
             <div className="space-y-3">
-              <p className="text-sm text-zinc-600">Bu paylaşım yayında — düzenlenemez. Kaldırmak için listedeki “Sil”i kullanın.</p>
-              {targetList(live)}
+              <p className="text-sm text-zinc-600">
+                Bu paylaşım yayında — metin ve medya düzenlenemez, video kapağı aşağıdan değiştirilebilir. Kaldırmak için
+                listedeki “Sil”i kullanın.
+              </p>
+              {targetList(live, true)}
             </div>
           ) : (
-            <fieldset disabled={working} className="space-y-5">
-              {/* marka + platform */}
-              <div className="grid gap-3 sm:grid-cols-[minmax(0,14rem)_1fr]">
-                <label className="text-xs text-zinc-600">
-                  Marka
-                  <FilterListbox
-                    variant="field"
-                    label="Marka"
-                    emptyLabel="Seçin"
-                    className={`${fieldClass} mt-1 w-full`}
-                    value={tenantId}
-                    disabled={editing}
-                    onChange={(v) => {
-                      const b = brands.find((x) => x.tenantId === v);
-                      setTenantId(v);
-                      setTenantName(b?.tenantName ?? "");
-                      setPlatforms(b ? connectedOf(b) : []);
-                    }}
-                    options={[
-                      ...brands.map((b) => ({
-                        value: b.tenantId,
-                        label: b.tenantName,
-                        leading: <BrandLogo name={b.tenantName} slug={b.tenantSlug} coverUrl={b.coverUrl} />,
-                      })),
-                      ...(editing && !brand ? [{ value: tenantId, label: tenantName }] : []),
-                    ]}
+            <fieldset disabled={working} className="space-y-6">
+              {/* eksikler — açılır kapanır özet */}
+              {phase.kind === "edit" && (blockers.length || publishIssues.length) ? (
+                <div
+                  className={`rounded-xl text-xs ring-1 ${
+                    blockers.length || mode === "now" ? "bg-amber-50 ring-amber-200" : "bg-zinc-50 ring-zinc-200"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    aria-expanded={issuesOpen}
+                    onClick={() => setIssuesOpen((v) => !v)}
+                    className="flex w-full items-center gap-2 px-3 py-2 text-left"
+                  >
+                    <AlertTriangle
+                      className={`size-4 shrink-0 ${blockers.length || mode === "now" ? "text-amber-700" : "text-zinc-500"}`}
+                      aria-hidden
+                    />
+                    <span className="font-medium text-zinc-800">
+                      {blockers.length + publishIssues.length} eksik
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-zinc-500">
+                      {blockers.length
+                        ? "Kaydetmek için düzeltin"
+                        : mode === "now"
+                          ? "Paylaşmak için tamamlayın"
+                          : "Plan kaydedilir, tamamlanana kadar paylaşılmaz"}
+                    </span>
+                    <ChevronDown
+                      className={`size-4 shrink-0 text-zinc-500 transition ${issuesOpen ? "rotate-180" : ""}`}
+                      aria-hidden
+                    />
+                  </button>
+                  {issuesOpen ? (
+                    <div className="space-y-2 border-t border-black/5 px-3 py-2">
+                      {blockers.length ? (
+                        <ul className="space-y-0.5 text-amber-800">
+                          {blockers.map((m) => (
+                            <li key={m}>• {m}</li>
+                          ))}
+                        </ul>
+                      ) : null}
+                      {issuesByPlatform.map((g) => (
+                        <div key={g.platform} className="flex gap-2">
+                          <SocialIcon platform={g.platform} brand className="mt-0.5 size-3.5 shrink-0" />
+                          <ul className="min-w-0 space-y-0.5 text-zinc-700">
+                            {g.issues.map((m) => (
+                              <li key={m}>{m}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {/* 1 · marka + platform */}
+              <Section n={1} title="Hesaplar">
+                <div className="grid gap-3 sm:grid-cols-[minmax(0,14rem)_1fr]">
+                  <label className="text-xs text-zinc-600">
+                    Marka
+                    <FilterListbox
+                      variant="field"
+                      label="Marka"
+                      emptyLabel="Seçin"
+                      className={`${fieldClass} mt-1 w-full`}
+                      value={tenantId}
+                      disabled={editing}
+                      onChange={(v) => {
+                        const b = brands.find((x) => x.tenantId === v);
+                        setTenantId(v);
+                        setTenantName(b?.tenantName ?? "");
+                        setPlatforms(b ? connectedOf(b) : []);
+                      }}
+                      options={[
+                        ...brands.map((b) => ({
+                          value: b.tenantId,
+                          label: b.tenantName,
+                          leading: <BrandLogo name={b.tenantName} slug={b.tenantSlug} coverUrl={b.coverUrl} />,
+                        })),
+                        ...(editing && !brand ? [{ value: tenantId, label: tenantName }] : []),
+                      ]}
+                    />
+                  </label>
+                  <div className="text-xs text-zinc-600">
+                    <p>Platformlar</p>
+                    <div className="mt-1 flex flex-wrap gap-1.5" role="group" aria-label="Platformlar">
+                      {PLATFORMS.map((p) => {
+                        const on = platforms.includes(p);
+                        const account = brand?.accounts[p];
+                        return (
+                          <button
+                            key={p}
+                            type="button"
+                            aria-pressed={on}
+                            disabled={!account}
+                            title={account ? account.label : "Bu markada hesap bağlı değil"}
+                            onClick={() => setPlatforms(on ? platforms.filter((x) => x !== p) : [...platforms, p])}
+                            className={`inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                              on ? PLATFORM_TONE[p].pill : "bg-zinc-100 text-zinc-500 hover:bg-zinc-200/70"
+                            }`}
+                          >
+                            <span className="flex size-5 items-center justify-center rounded-full bg-white">
+                              <SocialIcon platform={p} brand={on} className="size-3.5" />
+                            </span>
+                            {SOCIAL_PLATFORM_LABEL[p]}
+                            {account ? (
+                              <span className={`max-w-[9rem] truncate text-xs ${on ? "opacity-70" : "text-zinc-400"}`}>
+                                {account.label}
+                              </span>
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+              </Section>
+
+              {/* 2 · medya */}
+              <Section
+                n={2}
+                title={`Medya${items.length ? ` (${items.length})` : ""}`}
+                hint={`sıra = carousel sırası${mode === "schedule" ? " · sonradan da eklenebilir" : ""}`}
+              >
+                <div>
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    multiple
+                    accept={[...ACCEPTED_IMAGE_TYPES, ...ACCEPTED_VIDEO_TYPES].join(",")}
+                    className="hidden"
+                    onChange={(e) => void addFiles(e.target.files)}
                   />
-                </label>
-                <div className="text-xs text-zinc-600">
-                  <p>Platformlar</p>
-                  <div className="mt-1 flex flex-wrap gap-1.5" role="group" aria-label="Platformlar">
-                    {PLATFORMS.map((p) => {
-                      const on = platforms.includes(p);
-                      const account = brand?.accounts[p];
+                  <div
+                    className="grid grid-cols-3 gap-2 sm:grid-cols-5"
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      void addFiles(e.dataTransfer.files);
+                    }}
+                  >
+                    {items.map((m, i) => (
+                      <div key={m.key} className="group relative aspect-square overflow-hidden rounded-xl bg-zinc-100">
+                        {m.kind === "image" ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={m.url} alt={m.name} className="h-full w-full object-cover" />
+                        ) : (
+                          <video src={m.url} className="h-full w-full object-cover" muted preload="metadata" />
+                        )}
+                        <span className="absolute left-1.5 top-1.5 rounded-full bg-black/60 px-1.5 text-[10px] font-semibold text-white">
+                          {i + 1}
+                        </span>
+                        {m.kind === "video" ? (
+                          <span className="absolute bottom-1.5 left-1.5 inline-flex items-center gap-0.5 rounded-full bg-black/60 px-1.5 text-[10px] text-white">
+                            <Film className="size-3" aria-hidden />
+                            {m.durationSec ? `${Math.round(m.durationSec)} sn` : "video"}
+                          </span>
+                        ) : null}
+                        <div className="absolute inset-x-0 top-0 flex justify-end gap-0.5 p-1 opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100">
+                          <button type="button" aria-label="Sola taşı" className="rounded-full bg-white/90 p-0.5" onClick={() => move(i, -1)} disabled={i === 0}>
+                            <ChevronLeft className="size-3.5" />
+                          </button>
+                          <button type="button" aria-label="Sağa taşı" className="rounded-full bg-white/90 p-0.5" onClick={() => move(i, 1)} disabled={i === items.length - 1}>
+                            <ChevronRight className="size-3.5" />
+                          </button>
+                          <button type="button" aria-label="Kaldır" className="rounded-full bg-white/90 p-0.5 text-rose-600" onClick={() => removeItem(m)}>
+                            <X className="size-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                    {items.length < MAX_MEDIA_PER_POST ? (
+                      <button
+                        type="button"
+                        onClick={() => fileInput.current?.click()}
+                        className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-zinc-300 bg-zinc-50 text-xs text-zinc-500 transition hover:border-[#e91825]/60 hover:bg-red-50/40 hover:text-zinc-800 ${
+                          items.length === 0 ? "col-span-3 py-8 sm:col-span-5" : "aspect-square"
+                        }`}
+                      >
+                        <ImagePlus className="size-5" aria-hidden />
+                        {items.length === 0 ? "Görsel / video seçin ya da buraya sürükleyin" : "Ekle"}
+                      </button>
+                    ) : null}
+                  </div>
+                  {fileError ? <p className="mt-1.5 text-xs text-rose-700">{fileError}</p> : null}
+                </div>
+              </Section>
+
+              {/* 3 · paylaşım türü — açıklamadan önce seçilir */}
+              {platforms.length ? (
+                <Section n={3} title="Paylaşım türü" hint="platforma özel ayarlar">
+                  <div className="space-y-2.5">
+                    {platforms.map((p) => (
+                      <div key={p} className={`rounded-xl border border-l-4 border-zinc-200 px-3.5 py-3 ${PLATFORM_TONE[p].card}`}>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="flex size-7 items-center justify-center rounded-full bg-white shadow-sm ring-1 ring-zinc-200">
+                            <SocialIcon platform={p} brand className="size-4" />
+                          </span>
+                          <span className="text-sm font-semibold">{SOCIAL_PLATFORM_LABEL[p]}</span>
+                          <div className="ml-auto flex gap-1" role="radiogroup" aria-label={`${SOCIAL_PLATFORM_LABEL[p]} formatı`}>
+                            {PLATFORM_FORMATS[p].map((f) => {
+                              const on = formatOf(p) === f;
+                              return (
+                                <button
+                                  key={f}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={on}
+                                  onClick={() => patchDraft(p, { format: f })}
+                                  className={`h-7 rounded-full px-3 text-xs font-medium transition ${
+                                    on ? `${PLATFORM_TONE[p].chip} shadow-sm` : "bg-white text-zinc-600 ring-1 ring-zinc-200 hover:text-zinc-900"
+                                  }`}
+                                >
+                                  {FORMAT_LABEL[f]}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                        {p === "youtube" ? (
+                          <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_11rem]">
+                            <label className="text-xs text-zinc-600">
+                              <span className="flex items-baseline justify-between">
+                                Video başlığı
+                                <span
+                                  className={`tabular-nums ${
+                                    (drafts[p]?.title.length ?? 0) > YOUTUBE_TITLE_LIMIT ? "text-rose-600" : "text-zinc-400"
+                                  }`}
+                                >
+                                  {drafts[p]?.title.length ?? 0} / {YOUTUBE_TITLE_LIMIT}
+                                </span>
+                              </span>
+                              <input
+                                className={`${fieldClass} mt-1 w-full`}
+                                value={drafts[p]?.title ?? ""}
+                                maxLength={YOUTUBE_TITLE_LIMIT + 20}
+                                onChange={(e) => patchDraft(p, { title: e.target.value })}
+                                placeholder="YouTube'da görünecek başlık"
+                              />
+                            </label>
+                            <label className="text-xs text-zinc-600">
+                              Görünürlük
+                              <FilterListbox
+                                variant="field"
+                                label="Görünürlük"
+                                emptyLabel={null}
+                                className={`${fieldClass} mt-1 w-full`}
+                                value={drafts[p]?.privacy ?? defaultPrivacy(p)}
+                                onChange={(v) => patchDraft(p, { privacy: v })}
+                                options={PRIVACY_OPTIONS.youtube!}
+                              />
+                            </label>
+                          </div>
+                        ) : null}
+                        {(() => {
+                          const cover = coverSupport(p, formatOf(p), items.length === 1 && items[0]!.kind === "video");
+                          if (!cover || p === "tiktok") return null;
+                          return (
+                            <div className="mt-2">
+                              <CoverPicker
+                                url={drafts[p]?.thumbUrl ?? null}
+                                aspect={cover.aspect}
+                                hint={cover.hint}
+                                note={COVER_NOTE[p]}
+                                error={thumbError?.platform === p ? thumbError.message : null}
+                                disabled={working}
+                                onPick={(f) => pickThumb(p, f)}
+                                onRemove={() => patchDraft(p, { thumbKey: null, thumbUrl: null, thumbFile: null })}
+                              />
+                            </div>
+                          );
+                        })()}
+                        {p === "tiktok" ? (
+                          <TiktokPostSettings
+                            tenantId={tenantId}
+                            format={formatOf(p)}
+                            privacy={drafts[p]?.privacy ?? defaultPrivacy(p)}
+                            options={drafts[p]?.options}
+                            videoDurationSec={items.find((m) => m.kind === "video")?.durationSec}
+                            videoUrl={items.find((m) => m.kind === "video")?.url}
+                            disabled={working}
+                            onChange={(patch) => patchDraft(p, patch)}
+                          />
+                        ) : null}
+                        {formatOf(p) === "story" ? (
+                          <p className="mt-1.5 text-xs text-zinc-500">Hikâyede açıklama paylaşılmaz; yalnızca tek görsel veya video gider.</p>
+                        ) : onlyStory ? null : (
+                        <details className="mt-2" open={Boolean(drafts[p]?.captionOverride)}>
+                          <summary className="cursor-pointer text-xs text-zinc-500">Bu platforma özel açıklama</summary>
+                          <textarea
+                            className="mt-1 min-h-28 w-full resize-y rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm focus:border-[#141111] focus:outline-none"
+                            placeholder="Boş bırakılırsa ortak açıklama kullanılır"
+                            value={drafts[p]?.captionOverride ?? ""}
+                            onChange={(e) => patchDraft(p, { captionOverride: e.target.value })}
+                          />
+                        </details>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </Section>
+              ) : null}
+
+              {/* 4 · açıklama — yalnızca hikâye seçiliyse gizli */}
+              {onlyStory ? null : (
+              <Section n={platforms.length ? 4 : 3} title="Açıklama" hint="tüm platformlarda ortak">
+                  <textarea
+                    aria-label="Açıklama"
+                    className="min-h-64 w-full resize-y rounded-2xl border border-zinc-300 bg-white px-4 py-3.5 text-[15px] leading-relaxed text-[#141111] shadow-sm focus:border-[#e91825]/60 focus:outline-none focus:ring-4 focus:ring-red-100"
+                    value={caption}
+                    onChange={(e) => setCaption(e.target.value)}
+                    placeholder="Paylaşım açıklaması, hashtag'ler, emojiler…"
+                  />
+                  {platforms.length ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {platforms.map((p) => {
+                        const over = caption.length > CAPTION_LIMIT[p];
+                        return (
+                          <span
+                            key={p}
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] tabular-nums ring-1 ${
+                              over ? "bg-rose-50 text-rose-700 ring-rose-200" : "bg-white text-zinc-500 ring-zinc-200"
+                            }`}
+                          >
+                            <SocialIcon platform={p} brand className="size-3" />
+                            {caption.length.toLocaleString("tr-TR")} / {CAPTION_LIMIT[p].toLocaleString("tr-TR")}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+              </Section>
+              )}
+
+              {/* 5 · zamanlama */}
+              <Section n={(platforms.length ? 4 : 3) + (onlyStory ? 0 : 1)} title="Ne zaman">
+                <div className="space-y-3 rounded-2xl border border-zinc-200 bg-zinc-50/60 p-3">
+                  <div className="flex rounded-full bg-zinc-100 p-1" role="radiogroup" aria-label="Ne zaman">
+                    {(
+                      [
+                        { key: "now", label: "Şimdi paylaş", Icon: Send },
+                        { key: "schedule", label: "Planla", Icon: CalendarClock },
+                      ] as const
+                    ).map(({ key, label, Icon }) => {
+                      const on = mode === key;
                       return (
                         <button
-                          key={p}
+                          key={key}
                           type="button"
-                          aria-pressed={on}
-                          disabled={!account}
-                          title={account ? account.label : "Bu markada hesap bağlı değil"}
-                          onClick={() => setPlatforms(on ? platforms.filter((x) => x !== p) : [...platforms, p])}
-                          className={`inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                            on ? "bg-[#141111] text-white" : "bg-zinc-100 text-zinc-700 hover:bg-zinc-200/70"
+                          role="radio"
+                          aria-checked={on}
+                          onClick={() => setMode(key)}
+                          className={`inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full text-sm font-medium transition ${
+                            on ? "bg-[#141111] text-white shadow-sm" : "text-zinc-500 hover:text-zinc-800"
                           }`}
                         >
-                          <span className={`flex size-5 items-center justify-center rounded-full ${on ? "bg-white" : ""}`}>
-                            <SocialIcon platform={p} brand className="size-3.5" />
-                          </span>
-                          {SOCIAL_PLATFORM_LABEL[p]}
-                          {account ? (
-                            <span className={`max-w-[9rem] truncate text-xs ${on ? "text-white/70" : "text-zinc-500"}`}>
-                              {account.label}
-                            </span>
-                          ) : null}
+                          <Icon className="size-4" aria-hidden />
+                          {label}
                         </button>
                       );
                     })}
                   </div>
-                </div>
-              </div>
-
-              {/* medya */}
-              <div>
-                <p className="mb-1.5 text-xs text-zinc-600">
-                  Medya {items.length ? `(${items.length})` : ""}
-                  <span className="text-zinc-400"> · sıra = carousel sırası{mode === "schedule" ? " · sonradan da eklenebilir" : ""}</span>
-                </p>
-                <input
-                  ref={fileInput}
-                  type="file"
-                  multiple
-                  accept={[...ACCEPTED_IMAGE_TYPES, ...ACCEPTED_VIDEO_TYPES].join(",")}
-                  className="hidden"
-                  onChange={(e) => void addFiles(e.target.files)}
-                />
-                <div
-                  className="grid grid-cols-3 gap-2 sm:grid-cols-5"
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    void addFiles(e.dataTransfer.files);
-                  }}
-                >
-                  {items.map((m, i) => (
-                    <div key={m.key} className="group relative aspect-square overflow-hidden rounded-xl bg-zinc-100">
-                      {m.kind === "image" ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={m.url} alt={m.name} className="h-full w-full object-cover" />
-                      ) : (
-                        <video src={m.url} className="h-full w-full object-cover" muted preload="metadata" />
-                      )}
-                      <span className="absolute left-1.5 top-1.5 rounded-full bg-black/60 px-1.5 text-[10px] font-semibold text-white">
-                        {i + 1}
-                      </span>
-                      {m.kind === "video" ? (
-                        <span className="absolute bottom-1.5 left-1.5 inline-flex items-center gap-0.5 rounded-full bg-black/60 px-1.5 text-[10px] text-white">
-                          <Film className="size-3" aria-hidden />
-                          {m.durationSec ? `${Math.round(m.durationSec)} sn` : "video"}
-                        </span>
-                      ) : null}
-                      <div className="absolute inset-x-0 top-0 flex justify-end gap-0.5 p-1 opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100">
-                        <button type="button" aria-label="Sola taşı" className="rounded-full bg-white/90 p-0.5" onClick={() => move(i, -1)} disabled={i === 0}>
-                          <ChevronLeft className="size-3.5" />
-                        </button>
-                        <button type="button" aria-label="Sağa taşı" className="rounded-full bg-white/90 p-0.5" onClick={() => move(i, 1)} disabled={i === items.length - 1}>
-                          <ChevronRight className="size-3.5" />
-                        </button>
-                        <button type="button" aria-label="Kaldır" className="rounded-full bg-white/90 p-0.5 text-rose-600" onClick={() => removeItem(m)}>
-                          <X className="size-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                  {items.length < MAX_MEDIA_PER_POST ? (
-                    <button
-                      type="button"
-                      onClick={() => fileInput.current?.click()}
-                      className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-zinc-200 text-xs text-zinc-500 transition hover:border-zinc-400 hover:text-zinc-800 ${
-                        items.length === 0 ? "col-span-3 py-8 sm:col-span-5" : "aspect-square"
-                      }`}
-                    >
-                      <ImagePlus className="size-5" aria-hidden />
-                      {items.length === 0 ? "Görsel / video seçin ya da buraya sürükleyin" : "Ekle"}
-                    </button>
-                  ) : null}
-                </div>
-                {fileError ? <p className="mt-1.5 text-xs text-rose-700">{fileError}</p> : null}
-              </div>
-
-              {/* paylaşım türü — açıklamadan önce seçilir */}
-              {platforms.length ? (
-                <div className="space-y-2">
-                  {platforms.map((p) => (
-                    <div key={p} className="rounded-xl bg-zinc-50 px-3 py-2.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <SocialIcon platform={p} brand className="size-4" />
-                        <span className="text-sm font-medium">{SOCIAL_PLATFORM_LABEL[p]}</span>
-                        <div className="ml-auto flex gap-1" role="radiogroup" aria-label={`${SOCIAL_PLATFORM_LABEL[p]} formatı`}>
-                          {PLATFORM_FORMATS[p].map((f) => {
-                            const on = formatOf(p) === f;
-                            return (
-                              <button
-                                key={f}
-                                type="button"
-                                role="radio"
-                                aria-checked={on}
-                                onClick={() => patchDraft(p, { format: f })}
-                                className={`h-7 rounded-full px-3 text-xs font-medium transition ${
-                                  on ? "bg-[#141111] text-white" : "bg-white text-zinc-600 hover:text-zinc-900"
-                                }`}
-                              >
-                                {FORMAT_LABEL[f]}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                      {p === "youtube" ? (
-                        <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_11rem]">
-                          <label className="text-xs text-zinc-600">
-                            <span className="flex items-baseline justify-between">
-                              Video başlığı
-                              <span
-                                className={`tabular-nums ${
-                                  (drafts[p]?.title.length ?? 0) > YOUTUBE_TITLE_LIMIT ? "text-rose-600" : "text-zinc-400"
-                                }`}
-                              >
-                                {drafts[p]?.title.length ?? 0} / {YOUTUBE_TITLE_LIMIT}
-                              </span>
-                            </span>
-                            <input
-                              className={`${fieldClass} mt-1 w-full`}
-                              value={drafts[p]?.title ?? ""}
-                              maxLength={YOUTUBE_TITLE_LIMIT + 20}
-                              onChange={(e) => patchDraft(p, { title: e.target.value })}
-                              placeholder="YouTube'da görünecek başlık"
-                            />
-                          </label>
-                          <label className="text-xs text-zinc-600">
-                            Görünürlük
-                            <FilterListbox
-                              variant="field"
-                              label="Görünürlük"
-                              emptyLabel={null}
-                              className={`${fieldClass} mt-1 w-full`}
-                              value={drafts[p]?.privacy ?? defaultPrivacy(p)}
-                              onChange={(v) => patchDraft(p, { privacy: v })}
-                              options={PRIVACY_OPTIONS.youtube!}
-                            />
-                          </label>
-                          {formatOf(p) === "video" ? (
-                            <div className="text-xs text-zinc-600 sm:col-span-2">
-                              <p>
-                                Kapak görseli <span className="text-zinc-400">· isteğe bağlı · 16:9, en az 640 px genişlik</span>
-                              </p>
-                              <input
-                                ref={thumbInput}
-                                type="file"
-                                accept={ACCEPTED_IMAGE_TYPES.join(",")}
-                                className="hidden"
-                                onChange={(e) => pickThumb(e.target.files?.[0])}
-                              />
-                              <div className="mt-1 flex items-center gap-2">
-                                {drafts[p]?.thumbUrl ? (
-                                  <div className="relative aspect-video w-40 overflow-hidden rounded-lg bg-zinc-100">
-                                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                                    <img src={drafts[p]!.thumbUrl!} alt="Kapak" className="h-full w-full object-cover" />
-                                    <button
-                                      type="button"
-                                      aria-label="Kapağı kaldır"
-                                      className="absolute right-1 top-1 rounded-full bg-white/90 p-0.5 text-rose-600"
-                                      onClick={() => patchDraft(p, { thumbKey: null, thumbUrl: null, thumbFile: null })}
-                                    >
-                                      <X className="size-3.5" />
-                                    </button>
-                                  </div>
-                                ) : null}
-                                <button
-                                  type="button"
-                                  onClick={() => thumbInput.current?.click()}
-                                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white px-3 text-xs font-medium text-zinc-700 ring-1 ring-zinc-200 hover:ring-zinc-400"
-                                >
-                                  <ImagePlus className="size-4" aria-hidden />
-                                  {drafts[p]?.thumbUrl ? "Değiştir" : "Kapak seç"}
-                                </button>
-                              </div>
-                              {thumbError ? <p className="mt-1 text-rose-700">{thumbError}</p> : null}
-                              <p className="mt-1 text-zinc-400">Kanal YouTube&apos;da telefonla doğrulanmış olmalı; değilse video kapaksız yüklenir.</p>
-                            </div>
-                          ) : null}
-                        </div>
-                      ) : null}
-                      {p === "tiktok" ? (
-                        <TiktokPostSettings
-                          tenantId={tenantId}
-                          format={formatOf(p)}
-                          privacy={drafts[p]?.privacy ?? defaultPrivacy(p)}
-                          options={drafts[p]?.options}
-                          videoDurationSec={items.find((m) => m.kind === "video")?.durationSec}
-                          disabled={working}
-                          onChange={(patch) => patchDraft(p, patch)}
+                  {mode === "schedule" ? (
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="text-xs text-zinc-600">
+                        Paylaşım tarihi ve saati
+                        <DatePicker mode="datetime" className={`${fieldClass} mt-1 w-full`} value={when} onChange={setWhen} min={new Date().toISOString().slice(0, 10)} required />
+                      </label>
+                      <label className="text-xs text-zinc-600">
+                        Onay
+                        <FilterListbox
+                          variant="field"
+                          label="Onay"
+                          emptyLabel={null}
+                          className={`${fieldClass} mt-1 w-full`}
+                          value={status}
+                          onChange={(v) => setStatus(v as ContentPostStatus)}
+                          options={[
+                            { value: "approved", label: "Onaylandı — saatinde paylaşılsın" },
+                            { value: "review", label: "Onayda — onay bekleyecek" },
+                          ]}
                         />
-                      ) : null}
-                      {formatOf(p) === "story" ? (
-                        <p className="mt-1.5 text-xs text-zinc-500">Hikâyede açıklama paylaşılmaz; yalnızca tek görsel veya video gider.</p>
-                      ) : onlyStory ? null : (
-                      <details className="mt-1.5" open={Boolean(drafts[p]?.captionOverride)}>
-                        <summary className="cursor-pointer text-xs text-zinc-500">Bu platforma özel açıklama</summary>
-                        <textarea
-                          className="mt-1 min-h-16 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm focus:border-[#141111] focus:outline-none"
-                          placeholder="Boş bırakılırsa ortak açıklama kullanılır"
-                          value={drafts[p]?.captionOverride ?? ""}
-                          onChange={(e) => patchDraft(p, { captionOverride: e.target.value })}
+                      </label>
+                      <label className="text-xs text-zinc-600 sm:col-span-2">
+                        Takvim başlığı <span className="text-zinc-400">(isteğe bağlı, paylaşılmaz)</span>
+                        <input
+                          className={`${fieldClass} mt-1 w-full`}
+                          value={title}
+                          onChange={(e) => setTitle(e.target.value)}
+                          placeholder="Boşsa açıklamanın başı kullanılır"
                         />
-                      </details>
-                      )}
+                      </label>
                     </div>
-                  ))}
+                  ) : (
+                    <p className="px-1 text-xs text-zinc-500">
+                      Onaylayınca hemen paylaşılır. Paylaşım içerik takvimine de bugünün tarihiyle eklenir.
+                    </p>
+                  )}
                 </div>
-              ) : null}
-
-              {/* açıklama — yalnızca hikâye seçiliyse gizli */}
-              {onlyStory ? null : (
-              <label className="block text-xs text-zinc-600">
-                <span className="flex items-baseline justify-between">
-                  Açıklama
-                  {platforms.includes("instagram") ? (
-                    <span className={`tabular-nums ${caption.length > CAPTION_LIMIT.instagram ? "text-rose-600" : "text-zinc-400"}`}>
-                      {caption.length} / {CAPTION_LIMIT.instagram}
-                    </span>
-                  ) : null}
-                </span>
-                <textarea
-                  className="mt-1 min-h-32 w-full rounded-2xl border border-zinc-300 bg-white px-4 py-3 text-sm leading-relaxed text-[#141111] focus:border-[#141111] focus:outline-none"
-                  value={caption}
-                  onChange={(e) => setCaption(e.target.value)}
-                  placeholder="Paylaşım açıklaması, hashtag'ler, emojiler…"
-                />
-              </label>
-              )}
-
-              {/* zamanlama */}
-              <div className="space-y-3 rounded-2xl border border-zinc-200 p-3">
-                <div className="flex rounded-full bg-zinc-100 p-1" role="radiogroup" aria-label="Ne zaman">
-                  {(
-                    [
-                      { key: "now", label: "Şimdi paylaş", Icon: Send },
-                      { key: "schedule", label: "Planla", Icon: CalendarClock },
-                    ] as const
-                  ).map(({ key, label, Icon }) => {
-                    const on = mode === key;
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        role="radio"
-                        aria-checked={on}
-                        onClick={() => setMode(key)}
-                        className={`inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full text-sm font-medium transition ${
-                          on ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500 hover:text-zinc-800"
-                        }`}
-                      >
-                        <Icon className="size-4" aria-hidden />
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-                {mode === "schedule" ? (
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="text-xs text-zinc-600">
-                      Paylaşım tarihi ve saati
-                      <DatePicker mode="datetime" className={`${fieldClass} mt-1 w-full`} value={when} onChange={setWhen} min={new Date().toISOString().slice(0, 10)} required />
-                    </label>
-                    <label className="text-xs text-zinc-600">
-                      Onay
-                      <FilterListbox
-                        variant="field"
-                        label="Onay"
-                        emptyLabel={null}
-                        className={`${fieldClass} mt-1 w-full`}
-                        value={status}
-                        onChange={(v) => setStatus(v as ContentPostStatus)}
-                        options={[
-                          { value: "approved", label: "Onaylandı — saatinde paylaşılsın" },
-                          { value: "review", label: "Onayda — onay bekleyecek" },
-                        ]}
-                      />
-                    </label>
-                    <label className="text-xs text-zinc-600 sm:col-span-2">
-                      Takvim başlığı <span className="text-zinc-400">(isteğe bağlı, paylaşılmaz)</span>
-                      <input
-                        className={`${fieldClass} mt-1 w-full`}
-                        value={title}
-                        onChange={(e) => setTitle(e.target.value)}
-                        placeholder="Boşsa açıklamanın başı kullanılır"
-                      />
-                    </label>
-                  </div>
-                ) : (
-                  <p className="px-1 text-xs text-zinc-500">
-                    Onaylayınca hemen paylaşılır. Paylaşım içerik takvimine de bugünün tarihiyle eklenir.
-                  </p>
-                )}
-              </div>
+              </Section>
             </fieldset>
           )}
         </div>
 
         <div className="shrink-0 space-y-2 border-t border-zinc-100 px-5 py-3">
-          {phase.kind === "edit" && !locked && (blockers.length || publishIssues.length) ? (
-            <ul className="space-y-0.5 text-xs">
-              {blockers.map((m) => (
-                <li key={m} className="text-amber-800">
-                  • {m}
-                </li>
-              ))}
-              {publishIssues.map((m) => (
-                <li key={m} className={mode === "now" ? "text-amber-800" : "text-zinc-500"}>
-                  • {m}
-                  {mode === "schedule" ? " (plan kaydedilir, tamamlanmadan paylaşılmaz)" : ""}
-                </li>
-              ))}
-            </ul>
-          ) : null}
           <div className="flex flex-wrap items-center gap-3">
             {working ? (
               <p className="inline-flex items-center gap-2 text-xs text-zinc-600">

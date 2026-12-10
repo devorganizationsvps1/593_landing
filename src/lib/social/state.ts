@@ -32,7 +32,7 @@ export type SerializedTarget = {
   captionOverride: string | null;
   title: string | null;
   privacy: string | null;
-  /** YouTube kapak görseli. */
+  /** Kapak görseli (YouTube video, IG/FB Reels ve video). */
   thumbnailKey: string | null;
   thumbnailUrl: string | null;
   /** Platforma özel ayarlar (TikTok: `TiktokOptions`). */

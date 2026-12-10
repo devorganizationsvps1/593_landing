@@ -6,6 +6,7 @@ import { Prisma } from "@prisma/client";
 import {
   isFormatFor,
   isSocialPlatform,
+  coverSupport,
   parseTiktokOptions,
   PRIVACY_OPTIONS,
   type SocialPlatformKey,
@@ -38,7 +39,7 @@ type TargetInput = {
   captionOverride?: string | null;
   title?: string | null;
   privacy?: string | null;
-  /** YouTube kapak görseli (POST thumbnail'den dönen anahtar). */
+  /** Kapak görseli (POST thumbnail'den dönen anahtar) — YouTube video, IG/FB Reels ve video. */
   thumbnailKey?: string | null;
   /** Platforma özel ayarlar (TikTok etkileşim izinleri / ticari içerik). */
   options?: unknown;
@@ -86,13 +87,13 @@ export async function PUT(request: Request, ctx: Ctx) {
       captionOverride: t.captionOverride?.trim() || null,
       title: t.title?.trim().slice(0, 100) || null,
       privacy,
-      // Kapak yalnızca YouTube normal videoda; Shorts'ta YouTube kullanmıyor.
-      // Alan gönderilmezse (ör. takvimdeki panel) mevcut kapak korunur.
+      // Kapak yalnızca videolu biçimlerde (bkz. coverSupport).
+      // Alan gönderilmezse mevcut kapak korunur.
       thumbnailKey: (() => {
-        if (t.platform !== "youtube" || t.format !== "video") return null;
+        if (!coverSupport(t.platform, t.format, true)) return null;
         const key =
           t.thumbnailKey === undefined
-            ? (post.targets.find((x) => x.platform === "youtube")?.thumbnailKey ?? null)
+            ? (post.targets.find((x) => x.platform === t.platform)?.thumbnailKey ?? null)
             : t.thumbnailKey;
         return typeof key === "string" && key.endsWith(".jpg") && isValidMediaKey(key, id) ? key : null;
       })(),

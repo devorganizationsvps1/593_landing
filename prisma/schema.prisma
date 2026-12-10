@@ -1280,7 +1280,7 @@ model ContentPostTarget {
   title           String?
   /// TikTok / YouTube görünürlüğü (public | private | unlisted …).
   privacy         String?
-  /// YouTube özel kapak görseli (depolama anahtarı, JPEG). Yalnızca "video" formatında.
+  /// Özel kapak görseli (depolama anahtarı, JPEG): YouTube video, IG/FB Reels ve tek videolu gönderi.
   thumbnailKey    String?
   /// Platforma özel ayarlar (TikTok: yorum / düet / stitch izinleri, ticari içerik açıklaması).
   options         Json?
