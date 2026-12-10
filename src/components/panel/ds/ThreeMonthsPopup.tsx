@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Moon, X } from "lucide-react";
 import { threeMonthsNear } from "@/lib/date/special-days";
 
@@ -73,7 +74,8 @@ export default function ThreeMonthsPopup() {
         ? "Üç Aylar yaklaşıyor"
         : "Üç Aylar başladı";
 
-  return (
+  // Başlık çubuğu (backdrop-blur) fixed konumu bozduğundan doğrudan body'ye çizilir.
+  return createPortal(
     <div
       className="fixed inset-0 z-[900] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[1px]"
       onMouseDown={(e) => {
@@ -84,7 +86,7 @@ export default function ThreeMonthsPopup() {
         role="dialog"
         aria-modal="true"
         aria-labelledby="uc-aylar-title"
-        className="relative w-full max-w-md overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl"
+        className="relative max-h-[calc(100vh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-zinc-200 bg-white shadow-xl"
       >
         <div className="bg-gradient-to-br from-emerald-700 to-emerald-900 px-5 pb-5 pt-6 text-white">
           <button
@@ -126,6 +128,7 @@ export default function ThreeMonthsPopup() {
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
