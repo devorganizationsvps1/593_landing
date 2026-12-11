@@ -3,6 +3,7 @@ import {
   addRow,
   assess,
   creativeInterest,
+  destinationFromOptimization,
   destinationFromType,
   destinationFromUrl,
   emptyTotals,
@@ -177,6 +178,51 @@ describe("structure → goal", () => {
     // Etkileşim hedefi + markanın dönüşümünü üretiyor → dönüşüm hedefli okunur.
     expect(resolveStructure({ objective: "OUTCOME_ENGAGEMENT", conversions: 12 }).goal).toBe("sales");
     expect(resolveStructure({ objective: "OUTCOME_ENGAGEMENT", conversions: 0 }).goal).toBe("other");
+  });
+
+  it("separates form lead vs messaging when destination_type is missing", () => {
+    expect(
+      resolveStructure({
+        objective: "OUTCOME_LEADS",
+        optimizationGoal: "LEAD_GENERATION",
+      }),
+    ).toMatchObject({ goal: "sales", destination: "form" });
+
+    expect(
+      resolveStructure({
+        objective: "OUTCOME_ENGAGEMENT",
+        optimizationGoal: "CONVERSATIONS",
+      }),
+    ).toMatchObject({ goal: "sales", destination: "messaging" });
+
+    expect(
+      resolveStructure({
+        objective: "MESSAGES",
+        optimizationGoal: "LINK_CLICKS",
+      }),
+    ).toMatchObject({ goal: "sales", destination: "messaging" });
+
+    expect(
+      destinationFromOptimization({
+        optimizationGoal: "QUALITY_LEAD",
+      }),
+    ).toBe("form");
+    expect(
+      destinationFromOptimization({
+        name: "TR | WP | Mesaj",
+      }),
+    ).toBe("messaging");
+    expect(
+      destinationFromOptimization({
+        name: "TR | Anlık Form | Lead",
+      }),
+    ).toBe("form");
+    // OUTCOME_LEADS tek başına form/WP ayırt etmez.
+    expect(
+      destinationFromOptimization({
+        objective: "OUTCOME_LEADS",
+      }),
+    ).toBeNull();
   });
 });
 

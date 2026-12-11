@@ -274,6 +274,19 @@ const AWARENESS_OPTIMIZATIONS = new Set([
   "ENGAGED_USERS",
   "REMINDERS_SET",
 ]);
+/** destination_type boşken anlık form — LEAD_GENERATION / QUALITY_LEAD. */
+const FORM_OPTIMIZATIONS = new Set(["LEAD_GENERATION", "QUALITY_LEAD"]);
+/** destination_type boşken mesajlaşma — CONVERSATIONS / MESSAGING_*. */
+const MESSAGING_OPTIMIZATIONS = new Set([
+  "CONVERSATIONS",
+  "MESSAGING_PURCHASE_CONVERSION",
+  "MESSAGING_APPOINTMENT_CONVERSION",
+  "MESSAGING_DEEP_CONVERSATION_AND_FOLLOW",
+]);
+const MESSAGING_NAME =
+  /whatsapp|\bwp\b|\bwa\b|mesaj|messenger|\bdm\b|konu[şs]ma|chat/i;
+const FORM_NAME =
+  /anl[ıi]k\s*form|\blead\s*form|\binstant\s*form|\bform\b/i;
 
 /** Meta destination_type → yönlendirme sınıfı. Boş / tanımsızsa null. */
 export function destinationFromType(destinationType: string | null | undefined): AdDestination | null {
@@ -286,6 +299,26 @@ export function destinationFromType(destinationType: string | null | undefined):
   if (d === "ON_AD") return "form";
   if (d.startsWith("ON_") || d.endsWith("_LIVE")) return "onsite";
   if (d === "APP" || d === "APPLINKS_AUTOMATIC") return "app";
+  return null;
+}
+
+/**
+ * destination_type yokken optimizasyon / objektif / addan form ↔ mesaj ayrımı.
+ * OUTCOME_LEADS tek başına belirsiz (form veya WP olabilir) — dokunulmaz.
+ */
+export function destinationFromOptimization(opts: {
+  optimizationGoal?: string | null;
+  objective?: string | null;
+  name?: string | null;
+}): AdDestination | null {
+  const opt = (opts.optimizationGoal ?? "").trim().toUpperCase();
+  const objective = (opts.objective ?? "").trim().toUpperCase();
+  const name = opts.name ?? "";
+  if (FORM_OPTIMIZATIONS.has(opt)) return "form";
+  if (MESSAGING_OPTIMIZATIONS.has(opt) || opt.startsWith("MESSAGING")) return "messaging";
+  if (objective === "MESSAGES") return "messaging";
+  if (MESSAGING_NAME.test(name)) return "messaging";
+  if (FORM_NAME.test(name)) return "form";
   return null;
 }
 
@@ -339,6 +372,14 @@ export function resolveStructure(i: {
   const inferred = !opt && !destinationFromType(destType);
 
   let destination = destinationFromType(destType);
+  // destination_type boşsa form/mesaj ayrımı opt → objektif → addan (URL’den önce).
+  if (!destination) {
+    destination = destinationFromOptimization({
+      optimizationGoal: opt,
+      objective,
+      name: i.name,
+    });
+  }
   if (!destination && PROFILE_OPTIMIZATIONS.has(opt)) destination = "profile";
   if (!destination && PROFILE_NAME.test(i.name ?? "")) destination = "profile";
   if (!destination) {
