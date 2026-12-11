@@ -149,6 +149,22 @@ describe("structure → goal", () => {
     // Etkileşim hedefli kampanya ama set mesajlaşma dönüşümüne optimize: dönüşüm KPI'ları.
     const msg = resolveStructure({ objective: "OUTCOME_ENGAGEMENT", optimizationGoal: "CONVERSATIONS", destinationType: "WHATSAPP" });
     expect(msg).toMatchObject({ goal: "sales", destination: "messaging" });
+
+    // LINK_CLICKS + WhatsApp → trafik sayılmaz; mesaj CPA.
+    const waClick = resolveStructure({
+      objective: "OUTCOME_TRAFFIC",
+      optimizationGoal: "LINK_CLICKS",
+      destinationType: "WHATSAPP",
+    });
+    expect(waClick).toMatchObject({ goal: "sales", destination: "messaging" });
+
+    // Instagram profil yönlendirme → IG trafik (web LPV yok).
+    const ig = resolveStructure({
+      objective: "OUTCOME_TRAFFIC",
+      optimizationGoal: "LINK_CLICKS",
+      destinationType: "INSTAGRAM_PROFILE",
+    });
+    expect(ig).toMatchObject({ goal: "profile", destination: "profile" });
   });
 
   it("infers the structure when ad set fields are not synced yet", () => {

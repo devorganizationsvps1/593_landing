@@ -513,6 +513,7 @@ export async function loadControlSnapshot(opts: {
         adsetId: true,
         linkUrl: true,
         updatedTime: true,
+        syncedAt: true,
         objectType: true,
         creativeId: true,
         imageHash: true,
@@ -526,6 +527,7 @@ export async function loadControlSnapshot(opts: {
         optimizationGoal: true,
         destinationType: true,
         updatedTime: true,
+        syncedAt: true,
         dailyBudgetMinor: true,
         lifetimeBudgetMinor: true,
       },
@@ -697,22 +699,32 @@ export async function loadControlSnapshot(opts: {
           else addRow(g.beforeChange, raw);
         }
       }
-      if (change.metaUpdatedYmd) g.metaUpdatedYmd = change.metaUpdatedYmd;
+      if (change.metaUpdatedYmd) {
+        if (!g.metaUpdatedYmd || change.metaUpdatedYmd > g.metaUpdatedYmd) {
+          g.metaUpdatedYmd = change.metaUpdatedYmd;
+        }
+      }
     }
     if (raw.spend > 0) {
       if (g.firstSpendYmd == null || y < g.firstSpendYmd) g.firstSpendYmd = y;
     }
   };
 
+  const entityUpdatedYmd = (
+    updated: Date | null | undefined,
+    synced: Date | null | undefined,
+  ): string | null => metaYmd(updated) ?? metaYmd(synced);
+
   const adsetMap = new Map<string, Group>();
   for (const r of adsetRows) {
     const st = structureOf(r.adsetId, r.campaignId, r.campaignName);
     const setSnap = latestAdsetChange.get(r.adsetId);
+    const sm = adsetMetaById.get(r.adsetId);
     touch(group(adsetMap, r.adsetId, r.adsetName, r.campaignName, st), r, toRaw(r), {
       since: setSnap?.since ?? adsetChangeSince.get(r.adsetId) ?? null,
       kind: setSnap?.kind ?? "structure",
       summary: setSnap?.summary ?? null,
-      metaUpdatedYmd: metaYmd(adsetMetaById.get(r.adsetId)?.updatedTime),
+      metaUpdatedYmd: entityUpdatedYmd(sm?.updatedTime, sm?.syncedAt),
     });
   }
   const campaignMap = new Map<string, Group>();
@@ -746,14 +758,24 @@ export async function loadControlSnapshot(opts: {
     const setSnap = latestAdsetChange.get(r.adsetId);
     const useAd = Boolean(adSnap);
     const snap = useAd ? adSnap : setSnap;
+    const am = metaById.get(r.adId);
+    const sm = adsetMetaById.get(r.adsetId);
+    const adUpdated = entityUpdatedYmd(am?.updatedTime, am?.syncedAt);
+    const setUpdated = entityUpdatedYmd(sm?.updatedTime, sm?.syncedAt);
     touch(group(adMap, r.adId, r.adName, r.adsetName || r.campaignName, st), r, raw, {
       since: snap?.since ?? null,
       kind: snap?.kind ?? "creative",
       summary: snap?.summary ?? null,
-      metaUpdatedYmd: metaYmd(metaById.get(r.adId)?.updatedTime),
+      metaUpdatedYmd: adUpdated ?? setUpdated,
     });
     const campaignId = r.campaignId || r.campaignName;
-    touch(group(campaignMap, campaignId, r.campaignName, "", st), r, raw);
+    // Kampanya: en güncel Meta tarihi + varsa reklam/set cutover özeti.
+    touch(group(campaignMap, campaignId, r.campaignName, "", st), r, raw, {
+      since: snap?.since ?? null,
+      kind: snap?.kind ?? "meta",
+      summary: snap?.summary ?? null,
+      metaUpdatedYmd: adUpdated ?? setUpdated,
+    });
     if (cur) {
       const mix = campaignMix.get(campaignId) ?? new Map();
       const k = `${st.goal}|${st.destination}`;
@@ -779,11 +801,9 @@ export async function loadControlSnapshot(opts: {
     const learning = isLearning(g);
     const { goal, destination } = g.structure;
     const peer = structureCur.get(structureKey(goal, destination));
-    // Aynı hedef+yönlendirme yeterli harcama varsa o kıyas; değilse hedef grubu.
+    // Aynı kurgu (hedef+yönlendirme) kıyas tabanı — WP, IG ve web birbirine karışmaz.
     const benchmark =
-      peer && peer.spend >= minSpend && peer.impressions >= 1000
-        ? peer
-        : goalCur[goal];
+      peer && peer.spend > 0 && peer.impressions >= 200 ? peer : goalCur[goal];
     const changed =
       isMeaningfulChangeSince(g.changeSince) &&
       g.afterChange.spend > 0 &&
@@ -820,30 +840,32 @@ export async function loadControlSnapshot(opts: {
           g.changeSummary ||
           (g.changeKind === "creative" ? "Kreatif değişti" : "Reklam seti yapısı değişti"),
         previous: changePrev
-          ? { totals: changePrev, metrics: metricsOf(changePrev), days: prevDays }
-          : null,
+          ? {
+              totals: changePrev,
+              metrics: metricsOf(changePrev, metricOpts),
+              days: prevDays,
+            }
+          : calendarPrev
+            ? {
+                totals: calendarPrev,
+                metrics: metricsOf(calendarPrev, metricOpts),
+                days: daysInRangeYmd(prevRange.start, prevRange.end),
+              }
+            : null,
       };
     } else if (g.metaUpdatedYmd) {
-      // Sync henüz cutover üretmediyse bile Meta’daki son güncellemeyi göster.
-      // “Ne değişti” yalnızca sonraki sync cutover’ında (changeSummary) gelir.
-      const detailParts: string[] = [];
-      if (level === "adset") {
-        if (g.structure.optimizationGoal) {
-          detailParts.push(`optimizasyon ${g.structure.optimizationGoal}`);
-        }
-        if (g.structure.destinationType) {
-          detailParts.push(`yönlendirme ${g.structure.destinationType}`);
-        }
-      }
       changeWindow = {
         at: g.metaUpdatedYmd,
         since: null,
         kind: "meta",
-        summary: [
-          `Meta’da son güncelleme ${formatYmdTr(g.metaUpdatedYmd)}`,
-          ...detailParts,
-        ].join(" · "),
-        previous: null,
+        summary: `Son güncelleme ${formatYmdTr(g.metaUpdatedYmd)}`,
+        previous: calendarPrev
+          ? {
+              totals: calendarPrev,
+              metrics: metricsOf(calendarPrev, metricOpts),
+              days: daysInRangeYmd(prevRange.start, prevRange.end),
+            }
+          : null,
       };
     }
     return {

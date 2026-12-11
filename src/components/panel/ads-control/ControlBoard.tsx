@@ -268,9 +268,13 @@ function goalColumns(goal: AdGoal, kind: TenantKind, cur: string): Col[] {
   ];
 }
 
-/** Ana KPI (satır kartında büyük gösterilir). */
+/** Ana KPI (satır kartında büyük gösterilir) — yönlendirme kurgusuna göre. */
 function leadMetric(r: Row, goal: AdGoal, kind: TenantKind, currency: string): { label: string; value: string } {
   const money = (n: number) => unitMoney(n, currency);
+  if (r.destination === "messaging")
+    return { label: "Mesaj CPA", value: dash(r.metrics.cpa, money) };
+  if (r.destination === "form")
+    return { label: "Form CPA", value: dash(r.metrics.cpa, money) };
   if (goal === "sales") {
     const label = salesLeadLabel(kind, r.destination);
     if (label === "ROAS")
@@ -279,11 +283,65 @@ function leadMetric(r: Row, goal: AdGoal, kind: TenantKind, currency: string): {
   }
   if (goal === "traffic")
     return {
-      label: r.metrics.cpLpv != null ? "Web ziyaret mal." : "Bağl. tıklama mal.",
+      label: r.metrics.cpLpv != null ? "Web ziyaret maliyeti" : "Bağlantı tıklama maliyeti",
       value: dash(r.metrics.cpLpv ?? r.metrics.linkCpc, money),
     };
-  if (goal === "profile") return { label: "IG ziyaret mal.", value: dash(r.metrics.linkCpc, money) };
+  if (goal === "profile") return { label: "IG ziyaret maliyeti", value: dash(r.metrics.linkCpc, money) };
   return { label: "CPM", value: dash(r.metrics.cpm, money) };
+}
+
+/** Değişiklik tarihi + önceki dönem kıyası (net, tek blok). */
+function ChangeBlock({
+  row,
+  goal,
+  kind,
+  currency,
+}: {
+  row: Row;
+  goal: AdGoal;
+  kind: TenantKind;
+  currency: string;
+}) {
+  const w = row.changeWindow;
+  const money = (n: number) => unitMoney(n, currency);
+  const curLead = leadMetric(row, goal, kind, currency);
+  if (!w) {
+    return (
+      <p className="mt-1 text-[11px] text-zinc-400">
+        Değişiklik tarihi yok — panelde &quot;Veriyi çek&quot; çalıştırın.
+      </p>
+    );
+  }
+  const kindLabel =
+    w.kind === "creative" ? "Kreatif" : w.kind === "structure" ? "Yapı" : "Güncelleme";
+  let prevLead: string | null = null;
+  if (w.previous) {
+    const pm = w.previous.metrics;
+    if (row.destination === "messaging" || row.destination === "form" || (goal === "sales" && kind !== "ecommerce"))
+      prevLead = dash(pm.cpa, money);
+    else if (goal === "sales" && kind === "ecommerce" && row.destination === "website")
+      prevLead = dash(pm.roas, (n) => `${formatNumber(n, 2)}x`);
+    else if (goal === "profile") prevLead = dash(pm.linkCpc, money);
+    else if (goal === "traffic") prevLead = dash(pm.cpLpv ?? pm.linkCpc, money);
+    else prevLead = dash(pm.cpm, money);
+  }
+  return (
+    <div className="mt-1.5 rounded-md bg-zinc-50 px-2.5 py-1.5 text-[11px] text-zinc-700">
+      <p>
+        <span className="font-semibold text-zinc-900">Değişiklik:</span>{" "}
+        {formatYmdTr(w.at)}
+        {w.since ? "+" : ""} · {kindLabel}
+        {w.summary && w.kind !== "meta" ? ` · ${w.summary}` : ""}
+      </p>
+      {w.previous && prevLead != null ? (
+        <p className="mt-0.5 text-zinc-600">
+          {curLead.label}: şimdi {curLead.value} · önceki {w.previous.days}g {prevLead}
+        </p>
+      ) : (
+        <p className="mt-0.5 text-zinc-500">Önceki dönem kıyası yok.</p>
+      )}
+    </div>
+  );
 }
 
 /** Geniş tablo yerine tarama dostu satır kartları. */
@@ -350,63 +408,19 @@ function EntityList({
                   {r.parent ? (
                     <p className="truncate text-[11px] text-zinc-400" title={r.parent}>{r.parent}</p>
                   ) : null}
-                  <p className="mt-0.5 line-clamp-1 text-[11px] text-zinc-500">{structureText(r)}</p>
-                  {level === "ad" || level === "adset" ? (
-                    <p className="mt-0.5 text-[11px] text-zinc-500">
-                      {DESTINATION_LABEL[r.destination]}
-                      {level === "ad" ? ` · ${CREATIVE_FORMAT_LABEL[r.format]}` : ""}
-                    </p>
-                  ) : null}
-                  {level === "adset" || level === "ad" ? (
-                    r.changeWindow ? (
-                      <p className="mt-1 text-[11px] leading-snug text-zinc-700" title={r.changeWindow.summary}>
-                        <span className="font-medium text-zinc-900">Son değişiklik:</span>{" "}
-                        {r.changeWindow.summary}
-                        {r.changeWindow.previous ? (
-                          <span className="text-zinc-500">
-                            {" "}
-                            · önceki {r.changeWindow.previous.days}g ile kıyaslanıyor
-                          </span>
-                        ) : null}
-                      </p>
-                    ) : (
-                      <p className="mt-1 text-[11px] text-zinc-400">
-                        Son değişiklik kaydı yok — &quot;Veriyi çek&quot; sonrası Meta güncelleme tarihi gelir.
-                      </p>
-                    )
-                  ) : null}
+                  <p className="mt-0.5 line-clamp-1 text-[11px] text-zinc-500">
+                    {DESTINATION_LABEL[r.destination]}
+                    {level === "ad" ? ` · ${CREATIVE_FORMAT_LABEL[r.format]}` : ""}
+                    {" · "}
+                    {structureText(r)}
+                  </p>
+                  <ChangeBlock row={r} goal={goal} kind={kind} currency={currency} />
                   {r.decisionReason ? (
                     <p className="mt-1 text-[11px] text-zinc-500">{r.decisionReason}</p>
                   ) : null}
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {r.topAudience ? (
-                      <span className="rounded-md bg-zinc-100 px-2 py-0.5 text-[11px] text-zinc-700" title="En çok harcanan kitle">
-                        Kitle: {r.topAudience.summary}
-                      </span>
-                    ) : null}
-                    <span className="rounded-md bg-zinc-100 px-2 py-0.5 text-[11px] text-zinc-700">
-                      {r.format === "image" ? "Görsel" : r.format === "video" ? "Video" : "Kreatif"}
-                      :{" "}
-                      {r.creative.level === "high"
-                        ? "güçlü"
-                        : r.creative.level === "low"
-                          ? "zayıf"
-                          : r.creative.level === "medium"
-                            ? "orta"
-                            : "yetersiz"}
-                      {r.format === "video" && r.metrics.hookRate != null
-                        ? ` · kanca ${formatNumber(r.metrics.hookRate, 1)}%`
-                        : ""}
-                      {r.format === "image" && r.metrics.engagementRate != null
-                        ? ` · etkileşim ${formatNumber(r.metrics.engagementRate, 2)}%`
-                        : ""}
-                      {r.format !== "image" &&
-                      r.format !== "video" &&
-                      r.metrics.hookRate != null
-                        ? ` · kanca ${formatNumber(r.metrics.hookRate, 1)}%`
-                        : ""}
-                    </span>
-                  </div>
+                  {r.topAudience ? (
+                    <p className="mt-1 text-[11px] text-zinc-500">Kitle: {r.topAudience.summary}</p>
+                  ) : null}
                 </div>
               </div>
 

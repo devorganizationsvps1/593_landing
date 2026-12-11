@@ -85,15 +85,6 @@ export type GoogleView = "brand" | "all";
 const gLabel = (goal: AdGoal, kind: TenantKind) =>
   goal === "traffic" ? "Trafik (tıklama)" : goal === "other" ? "Bilinirlik" : goalLabel("sales", kind);
 
-const gNote = (goal: AdGoal, kind: TenantKind) =>
-  goal === "traffic"
-    ? `Tıklama odaklı teklif: ${TBM_LABEL} (CPC), CTR ve tıklama hacmiyle okunur; dönüşüm beklenmez.`
-    : goal === "other"
-      ? "Gösterim / izlenme odaklı teklif: gösterim ve maliyetle okunur."
-      : kind === "ecommerce"
-        ? `Dönüşüm odaklı teklif: ROAS, ${EBM_LABEL} (CPA) ve CVR ile okunur. Search ≠ PMax ayrı değerlendirilir.`
-        : `Dönüşüm odaklı teklif: ${EBM_LABEL} (CPA) ve CVR ile okunur. Search ≠ PMax ayrı değerlendirilir.`;
-
 const channelOf = (raw: string | null | undefined): ChannelFilter => {
   const c = (raw ?? "").toUpperCase();
   if (c === "SEARCH") return "SEARCH";
@@ -517,9 +508,8 @@ export default function GoogleControlBoard({
     <div className="space-y-6">
       <div>
         <h2 className="text-lg font-semibold tracking-tight">Google Ads kontrol</h2>
-        <p className="mt-1 max-w-3xl text-sm text-zinc-500">
-          Salt okunur kontrol: Search / PMax / diğer kanallar ayrı okunur. {TBM_LABEL} (tıklama maliyeti),{" "}
-          {EBM_LABEL} (dönüşüm maliyeti), bölgeler, açık artırma ve reklamlar. Hiçbir değişiklik yapılmaz.
+        <p className="mt-1 text-sm text-zinc-500">
+          Salt okunur · Search / PMax · {TBM_LABEL} / {EBM_LABEL}
         </p>
       </div>
 
@@ -624,26 +614,15 @@ function BrandView({
   return (
     <>
       <p className="text-xs text-zinc-500">
-        {snapshot.startDate} → {snapshot.endDate} (önceki dönem {snapshot.prevStart} → {snapshot.prevEnd}) · {cur} ·{" "}
-        {snapshot.daysOfData} gün
-        {brand.targetCpa != null ? ` · hedef ${EBM_LABEL} ${formatTry(brand.targetCpa, cur)}` : ` · hedef ${EBM_LABEL} tanımsız: grup ortalaması esas`}{" "}
-        · {TBM_LABEL}/{EBM_LABEL} kampanya türüne (Search / PMax) ve hedefe göre okunur.
+        {snapshot.startDate} → {snapshot.endDate}
+        {brand.targetCpa != null ? ` · hedef ${EBM_LABEL} ${formatTry(brand.targetCpa, cur)}` : ""}
+        {snapshot.endClamped ? ` · son ${snapshot.lagDays}g gecikme payı` : ""}
+        {snapshot.daysOfData < 14 ? " · kısa dönem" : ""}
       </p>
-      {snapshot.endClamped ? (
-        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          Dönüşümler tıklama tarihine gecikmeli yazılır: son {snapshot.lagDays} gün karar dışı bırakıldı (dönem{" "}
-          {snapshot.endDate} ile sınırlandı).
-        </p>
-      ) : null}
-      {snapshot.daysOfData < 14 ? (
-        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          Kitap: Google Ads kararları en az 2 haftalık veriyle verilir. Daha uzun bir dönem seçin.
-        </p>
-      ) : null}
       {snapshot.liveErrors.length > 0 ? (
         <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
-          Canlı veri alınamadı: {snapshot.liveErrors.join(" · ")}. Teklif stratejisi okunamayan kampanyaların
-          hedefi addan tahmin edilir.
+          Eksik canlı veri: {snapshot.liveErrors.slice(0, 3).join(" · ")}
+          {snapshot.liveErrors.length > 3 ? "…" : ""}
         </p>
       ) : null}
 
@@ -651,7 +630,7 @@ function BrandView({
         <EmptyState title="Bu dönemde harcama yok" description="Seçilen dönemde bu markanın Google Ads harcaması bulunmuyor." />
       ) : (
         <>
-          <Card title="Maliyet hangi hedefe gidiyor?" note="Kampanyalar teklif stratejisine göre gruplanır; her grup aşağıda kendi KPI'larıyla okunur.">
+          <Card title="Maliyet dağılımı">
             <SegmentedBar
               ariaLabel="Maliyetin hedeflere dağılımı"
               format={(v) => formatTry(v, cur)}
@@ -664,8 +643,7 @@ function BrandView({
               <Card
                 key={g.goal}
                 title={label(g.goal)}
-                note={gNote(g.goal, kind)}
-                right={<GoalTag goal={g.goal} label={`${g.campaigns} kampanya · maliyetin %${formatNumber(g.spendShare, 0)}'i`} />}
+                right={<GoalTag goal={g.goal} label={`${g.campaigns} kampanya`} />}
               >
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                   {goalKpis(g, kind, cur).map((k) => (
@@ -676,10 +654,7 @@ function BrandView({
             ))}
           </div>
 
-          <Card
-            title="Marka ↔ marka dışı"
-            note="Ayrı okunur: marka kampanyasının yüksek getirisi marka dışı zararı gizleyebilir. Ayrım kampanya adındaki “marka / brand” ifadesine göredir."
-          >
+          <Card title="Marka ↔ marka dışı">
             <SegmentedBar
               ariaLabel="Maliyetin marka ve marka dışı dağılımı"
               format={(v) => formatTry(v, cur)}
@@ -689,14 +664,14 @@ function BrandView({
               ]}
             />
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              <Stat label={`Marka — ${kind === "ecommerce" ? "ROAS" : "CPA"}`} value={eff(summary.brand.metrics)} hint={`CTR ${pct(summary.brand.metrics.ctr)} · CVR ${pct(summary.brand.metrics.cvr)}`} />
-              <Stat label={`Marka dışı — ${kind === "ecommerce" ? "ROAS" : "CPA"}`} value={eff(summary.nonBrand.metrics)} hint={`CTR ${pct(summary.nonBrand.metrics.ctr)} · CVR ${pct(summary.nonBrand.metrics.cvr)}`} />
+              <Stat label={`Marka — ${kind === "ecommerce" ? "ROAS" : EBM_LABEL}`} value={eff(summary.brand.metrics)} />
+              <Stat label={`Marka dışı — ${kind === "ecommerce" ? "ROAS" : EBM_LABEL}`} value={eff(summary.nonBrand.metrics)} />
             </div>
           </Card>
 
-          <Card title="Öncelikli aksiyonlar (en fazla 5)">
+          <Card title="Öncelikli aksiyonlar">
             {actions.length === 0 ? (
-              <p className="text-sm text-zinc-400">Bu dönemde kural kitabına göre öncelikli aksiyon yok.</p>
+              <p className="text-sm text-zinc-400">Öncelikli aksiyon yok.</p>
             ) : (
               <ol className="space-y-3">
                 {actions.map((a, i) => (
@@ -787,15 +762,12 @@ function BrandView({
                   <Card
                     key={g.goal}
                     title={`${label(g.goal)} · ${list.length} kampanya`}
-                    note={gNote(g.goal, kind)}
                     right={<GoalTag goal={g.goal} label={formatTry(g.cur.cost, cur)} />}
                     flush
                   >
                     {list.length > 1 ? (
                       <div className="border-b border-zinc-100 px-5 py-4">
-                        <p className="mb-3 text-xs font-medium text-zinc-700">
-                          Kampanyalara göre {kpi.title} <span className="font-normal text-zinc-500">· {kpi.better}</span>
-                        </p>
+                        <p className="mb-3 text-xs text-zinc-500">{kpi.title}</p>
                         <RankedBars
                           items={list.slice(0, 8).map((r) => ({
                             key: r.id,
@@ -810,7 +782,7 @@ function BrandView({
                           format={kpi.format}
                           color={GOAL_COLOR[g.goal]}
                           reference={kpi.ref}
-                          referenceLabel={`${label(g.goal)} · marka dışı ortalaması`}
+                          referenceLabel="Ortalama"
                           emptyText="Bu KPI için yeterli veri yok."
                         />
                       </div>
@@ -819,25 +791,16 @@ function BrandView({
                   </Card>
                 );
               })}
-              <p className="text-[11px] text-zinc-500">
-                {TBM_LABEL} = tıklama maliyeti · {EBM_LABEL} = dönüşüm maliyeti. Search’te kayıp gösterim payı
-                (bütçe/sıralama) ve açık artırma kritik; PMax’te varlık/sinyal ve bölge EBM’si. Marka / marka
-                dışı ayrı kıyaslanır.
-              </p>
             </div>
           )}
           {tab === "ads" && (
-            <Card
-              title="Reklamlar"
-              note={`Harcamaya göre ilk 50. Search RSA ve diğer reklamlar ${TBM_LABEL}/${EBM_LABEL} ile değerlendirilir.`}
-              flush
-            >
+            <Card title="Reklamlar" flush>
               <RowsTable
                 rows={inChannel(inGoal(snapshot.ads as GAdRow[]))}
                 nameLabel="Reklam"
                 kind={kind}
                 currency={cur}
-                emptyText="Reklam verisi yok veya canlı sorgu alınamadı."
+                emptyText="Reklam verisi yok."
                 subLine={(r) => {
                   const ad = r as GAdRow;
                   return `${channelLabel(ad.channelType)}${ad.adType ? ` · ${ad.adType}` : ""}`;
@@ -846,41 +809,30 @@ function BrandView({
             </Card>
           )}
           {tab === "geo" && (
-            <Card
-              title="Bölgeler"
-              note={`Kullanıcı konumuna göre harcama (Search + PMax). Pahalı ${EBM_LABEL} / ${TBM_LABEL} bölgeler teşhis edilir.`}
-              flush
-            >
+            <Card title="Bölgeler" flush>
               <RowsTable
                 rows={inChannel(inGoal(snapshot.geos as GGeoRow[]))}
                 nameLabel="Bölge"
                 kind={kind}
                 currency={cur}
-                emptyText="Bölge verisi yok veya canlı sorgu alınamadı."
+                emptyText="Bölge verisi yok."
                 subLine={(r) => channelLabel((r as GGeoRow).channelType)}
               />
             </Card>
           )}
           {tab === "auction" && (
-            <Card
-              title="Açık artırma"
-              note="Yalnızca Search. Rakip domain gösterim payı, örtüşme, üst sıra ve outrank — TBM / kalite aksiyonu için."
-              flush
-            >
-              <AuctionTable
-                rows={snapshot.auctions}
-                emptyText="Açık artırma verisi yok (Search kampanyası yok, API erişimi kısıtlı veya canlı sorgu alınamadı)."
-              />
+            <Card title="Açık artırma (Search)" flush>
+              <AuctionTable rows={snapshot.auctions} emptyText="Açık artırma verisi yok." />
             </Card>
           )}
           {tab === "terms" && (
-            <Card title="Arama terimleri" note="Harcamaya göre ilk 50. Tıklama hedefli kampanyanın terimleri dönüşümle yargılanmaz." flush>
-              <RowsTable rows={inGoal(snapshot.terms)} nameLabel="Arama terimi" kind={kind} currency={cur} emptyText="Arama terimi verisi yok (Arama kampanyası yok veya canlı veri alınamadı)." />
+            <Card title="Arama terimleri" flush>
+              <RowsTable rows={inGoal(snapshot.terms)} nameLabel="Arama terimi" kind={kind} currency={cur} emptyText="Arama terimi yok." />
             </Card>
           )}
           {tab === "keywords" && (
-            <Card title="Anahtar kelimeler" note="Harcamaya göre ilk 50." flush>
-              <RowsTable rows={inGoal(snapshot.keywords)} nameLabel="Anahtar kelime" kind={kind} currency={cur} emptyText="Anahtar kelime verisi yok." />
+            <Card title="Anahtar kelimeler" flush>
+              <RowsTable rows={inGoal(snapshot.keywords)} nameLabel="Anahtar kelime" kind={kind} currency={cur} emptyText="Anahtar kelime yok." />
             </Card>
           )}
         </>

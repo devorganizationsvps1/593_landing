@@ -357,18 +357,20 @@ export function resolveStructure(i: {
   }
 
   let goal: AdGoal;
-  // Instagram / profil yönlendirme her zaman kendi grubunda (web LPV KPI'larıyla karışmaz).
-  if (destination === "profile" || PROFILE_OPTIMIZATIONS.has(opt)) goal = "profile";
+  // Yönlendirme kurguyu belirler: WP/form = satış KPI; profil = IG trafik; web LPV = site trafik.
+  if (destination === "messaging" || destination === "form") goal = "sales";
+  else if (destination === "profile" || PROFILE_OPTIMIZATIONS.has(opt)) goal = "profile";
   else if (CONVERSION_OPTIMIZATIONS.has(opt)) goal = "sales";
   else if (TRAFFIC_OPTIMIZATIONS.has(opt)) goal = "traffic";
   else if (AWARENESS_OPTIMIZATIONS.has(opt)) goal = "other";
   else {
     goal = metaGoal(objective, i.name);
-    // Etkileşim hedefli görünüp markanın dönüşümünü üretiyorsa (ör. mesajlaşma) dönüşüm KPI'larıyla okunur.
     if (goal === "other" && (i.conversions ?? 0) > 0) goal = "sales";
   }
   // Trafik objektifi + web yönlendirme netse Instagram grubuna kaçmasın.
   if (goal === "profile" && destination === "website") goal = "traffic";
+  // LINK_CLICKS + WhatsApp gibi sapmaları düzelt.
+  if (destination === "messaging" || destination === "form") goal = "sales";
   return { goal, destination, objective, optimizationGoal: opt, destinationType: destType, inferred };
 }
 
