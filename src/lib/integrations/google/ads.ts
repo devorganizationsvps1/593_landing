@@ -452,6 +452,7 @@ export async function fetchAdsAdGroups(opts: {
     SELECT
       campaign.id,
       campaign.name,
+      campaign.status,
       ad_group.id,
       ad_group.name,
       ${METRIC_SELECT}
@@ -510,6 +511,7 @@ export async function fetchAdsKeywords(opts: {
     SELECT
       campaign.id,
       campaign.name,
+      campaign.status,
       ad_group.id,
       ad_group.name,
       ad_group_criterion.criterion_id,
@@ -594,6 +596,7 @@ export async function fetchAdsSearchTerms(opts: {
       search_term_view.search_term,
       campaign.id,
       campaign.name,
+      campaign.status,
       ad_group.id,
       ad_group.name,
       ${METRIC_SELECT}
@@ -706,6 +709,7 @@ export async function fetchAdsAds(opts: {
     SELECT
       campaign.id,
       campaign.name,
+      campaign.status,
       campaign.advertising_channel_type,
       ad_group.id,
       ad_group.name,
@@ -835,10 +839,12 @@ export async function fetchAdsGeoPerformance(opts: {
 }): Promise<AdsGeoRow[]> {
   const customerId = opts.customerId.replace(/-/g, "");
   const limit = opts.limit ?? 60;
+  // user_location_view: WHERE’deki campaign.status SELECT’te zorunlu.
   const query = `
     SELECT
       campaign.id,
       campaign.name,
+      campaign.status,
       campaign.advertising_channel_type,
       segments.geo_target_region,
       ${METRIC_SELECT}
@@ -881,20 +887,22 @@ export async function fetchAdsGeoPerformance(opts: {
 
 /**
  * Search açık artırma analizi — rakip domain × gösterim payı.
- * Yalnızca Arama kampanyalarında dolu gelir; API erişimi yoksa hata fırlatır.
+ * Developer token / erişim seviyesinde metrik yoksa boş dizi döner (throw etmez).
  */
 export async function fetchAdsAuctionInsights(opts: {
   customerId: string;
   from: string;
   to: string;
   limit?: number;
-}): Promise<AdsAuctionInsightRow[]> {
+}): Promise<{ rows: AdsAuctionInsightRow[]; unavailableReason: string | null }> {
   const customerId = opts.customerId.replace(/-/g, "");
   const limit = opts.limit ?? 80;
   const query = `
     SELECT
       campaign.id,
       campaign.name,
+      campaign.status,
+      campaign.advertising_channel_type,
       segments.auction_insight_domain,
       metrics.auction_insight_search_impression_share,
       metrics.auction_insight_search_overlap_rate,
@@ -908,44 +916,64 @@ export async function fetchAdsAuctionInsights(opts: {
       AND campaign.advertising_channel_type = 'SEARCH'
     LIMIT ${limit}
   `;
-  const { json } = await adsSearch({ customerId, query });
-  return ((json.results ?? []) as Array<{
-    campaign?: { id?: string; name?: string };
-    segments?: { auctionInsightDomain?: string };
-    metrics?: {
-      auctionInsightSearchImpressionShare?: number | string;
-      auctionInsightSearchOverlapRate?: number | string;
-      auctionInsightSearchPositionAboveRate?: number | string;
-      auctionInsightSearchTopImpressionPercentage?: number | string;
-      auctionInsightSearchAbsoluteTopImpressionPercentage?: number | string;
-      auctionInsightSearchOutrankingShare?: number | string;
-    };
-  }>)
-    .map((row) => {
-      const campaign = row.campaign?.name || "(kampanya)";
-      const m = row.metrics;
-      const domain = row.segments?.auctionInsightDomain || "";
-      return {
-        campaignId: row.campaign?.id || campaign,
-        campaign,
-        domain,
-        searchImpressionShare: parseShare(m?.auctionInsightSearchImpressionShare),
-        overlapRate: parseShare(m?.auctionInsightSearchOverlapRate),
-        positionAboveRate: parseShare(m?.auctionInsightSearchPositionAboveRate),
-        topImpressionPercentage: parseShare(
-          m?.auctionInsightSearchTopImpressionPercentage,
-        ),
-        absoluteTopImpressionPercentage: parseShare(
-          m?.auctionInsightSearchAbsoluteTopImpressionPercentage,
-        ),
-        outrankingShare: parseShare(m?.auctionInsightSearchOutrankingShare),
+  try {
+    const { json } = await adsSearch({ customerId, query });
+    const rows = ((json.results ?? []) as Array<{
+      campaign?: { id?: string; name?: string };
+      segments?: { auctionInsightDomain?: string };
+      metrics?: {
+        auctionInsightSearchImpressionShare?: number | string;
+        auctionInsightSearchOverlapRate?: number | string;
+        auctionInsightSearchPositionAboveRate?: number | string;
+        auctionInsightSearchTopImpressionPercentage?: number | string;
+        auctionInsightSearchAbsoluteTopImpressionPercentage?: number | string;
+        auctionInsightSearchOutrankingShare?: number | string;
       };
-    })
-    .filter((r) => Boolean(r.domain))
-    .sort(
-      (a, b) =>
-        (b.searchImpressionShare ?? 0) - (a.searchImpressionShare ?? 0),
-    );
+    }>)
+      .map((row) => {
+        const campaign = row.campaign?.name || "(kampanya)";
+        const m = row.metrics;
+        const domain = row.segments?.auctionInsightDomain || "";
+        return {
+          campaignId: row.campaign?.id || campaign,
+          campaign,
+          domain,
+          searchImpressionShare: parseShare(
+            m?.auctionInsightSearchImpressionShare,
+          ),
+          overlapRate: parseShare(m?.auctionInsightSearchOverlapRate),
+          positionAboveRate: parseShare(m?.auctionInsightSearchPositionAboveRate),
+          topImpressionPercentage: parseShare(
+            m?.auctionInsightSearchTopImpressionPercentage,
+          ),
+          absoluteTopImpressionPercentage: parseShare(
+            m?.auctionInsightSearchAbsoluteTopImpressionPercentage,
+          ),
+          outrankingShare: parseShare(m?.auctionInsightSearchOutrankingShare),
+        };
+      })
+      .filter((r) => Boolean(r.domain))
+      .sort(
+        (a, b) =>
+          (b.searchImpressionShare ?? 0) - (a.searchImpressionShare ?? 0),
+      );
+    return { rows, unavailableReason: null };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    // Auction insight çoğu Basic/Explorer token’da kapalı — sayfayı kırmızı hataya boğma.
+    if (
+      /METRIC_ACCESS_DENIED|PERMISSION_DENIED|does not have permission|authorizationError/i.test(
+        message,
+      )
+    ) {
+      return {
+        rows: [],
+        unavailableReason:
+          "Açık artırma metrikleri bu Google Ads API erişiminde kapalı. Kampanya sekmesindeki kayıp gösterim payı (bütçe / sıralama) kullanılır.",
+      };
+    }
+    throw err;
+  }
 }
 
 /** Period-level search lost impression share (rank + budget). Not date-summable. */
@@ -987,6 +1015,7 @@ export async function fetchAdsCampaignLostShare(opts: {
     SELECT
       campaign.id,
       campaign.name,
+      campaign.status,
       campaign.advertising_channel_type,
       campaign.bidding_strategy_type,
       metrics.search_rank_lost_impression_share,

@@ -621,8 +621,14 @@ function BrandView({
       </p>
       {snapshot.liveErrors.length > 0 ? (
         <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
-          Eksik canlı veri: {snapshot.liveErrors.slice(0, 3).join(" · ")}
-          {snapshot.liveErrors.length > 3 ? "…" : ""}
+          Eksik canlı veri: {snapshot.liveErrors.slice(0, 2).join(" · ")}
+          {snapshot.liveErrors.length > 2 ? "…" : ""}
+        </p>
+      ) : null}
+      {snapshot.liveNotes.length > 0 ? (
+        <p className="rounded-lg bg-zinc-100 px-3 py-2 text-xs text-zinc-600">
+          {snapshot.liveNotes.slice(0, 2).join(" · ")}
+          {snapshot.liveNotes.length > 2 ? "…" : ""}
         </p>
       ) : null}
 
@@ -822,7 +828,14 @@ function BrandView({
           )}
           {tab === "auction" && (
             <Card title="Açık artırma (Search)" flush>
-              <AuctionTable rows={snapshot.auctions} emptyText="Açık artırma verisi yok." />
+              <AuctionTable
+                rows={snapshot.auctions}
+                emptyText={
+                  snapshot.liveNotes.some((n) => /açık artırma/i.test(n))
+                    ? "Açık artırma metrikleri bu API erişiminde kapalı. Kampanya sekmesindeki kayıp gösterim payı (bütçe / sıralama) kullanılır."
+                    : "Bu dönemde açık artırma satırı yok (yalnızca Search)."
+                }
+              />
             </Card>
           )}
           {tab === "terms" && (

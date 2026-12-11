@@ -154,7 +154,25 @@ export type GoogleControlSnapshot = {
   actions: GAction[];
   /** Canlı Google Ads sorgularında oluşan hatalar (veri eksik olabilir). */
   liveErrors: string[];
+  /** İzin/erişim kısıtı gibi yumuşak uyarılar (kırmızı banner değil). */
+  liveNotes: string[];
 };
+
+/** API izin / erişim hataları sayfayı kırmızı banner’a boğmaz. */
+function isSoftLiveFailure(message: string): boolean {
+  return /METRIC_ACCESS_DENIED|PERMISSION_DENIED|does not have permission|authorizationError|developer doesn't have access/i.test(
+    message,
+  );
+}
+
+function classifyLiveFailure(label: string, message: string, liveErrors: string[], liveNotes: string[]) {
+  const short = message.length > 180 ? `${message.slice(0, 180)}…` : message;
+  if (isSoftLiveFailure(message)) {
+    liveNotes.push(`${label}: bu API erişiminde kapalı`);
+    return;
+  }
+  liveErrors.push(`${label}: ${short}`);
+}
 
 const num = (v: unknown): number => (v == null ? 0 : Number(v));
 
@@ -249,6 +267,7 @@ export async function loadGoogleControlSnapshot(opts: {
     irrelevantSharePct: null,
     actions: [] as GAction[],
     liveErrors: [] as string[],
+    liveNotes: [] as string[],
   };
   if (!tenant) return { ...base, brand: null, summary: null };
 
@@ -282,8 +301,9 @@ export async function loadGoogleControlSnapshot(opts: {
     if (isCur) addG(isBrandCampaign(r.campaignName) ? brandT : nonBrandT, t);
   }
 
-  // Canlı detay (arama terimi, anahtar kelime, kaybedilen IS) — hatalar veriyi eksik bırakabilir.
+  // Canlı detay — gerçek hatalar liveErrors; API izin kısıtları liveNotes.
   const liveErrors: string[] = [];
+  const liveNotes: string[] = [];
   let shares = new Map<
     string,
     {
@@ -297,7 +317,7 @@ export async function loadGoogleControlSnapshot(opts: {
   let kwRows: Awaited<ReturnType<typeof fetchAdsKeywords>> = [];
   let adRows: Awaited<ReturnType<typeof fetchAdsAds>> = [];
   let geoRows: Awaited<ReturnType<typeof fetchAdsGeoPerformance>> = [];
-  let auctionRows: Awaited<ReturnType<typeof fetchAdsAuctionInsights>> = [];
+  let auctionRows: Awaited<ReturnType<typeof fetchAdsAuctionInsights>>["rows"] = [];
   if (customerId) {
     const [sh, st, kw, adsLive, geoLive, auctionLive] = await Promise.allSettled([
       fetchAdsCampaignLostShare({ customerId, from: startDate, to: endDate }),
@@ -307,7 +327,8 @@ export async function loadGoogleControlSnapshot(opts: {
       fetchAdsGeoPerformance({ customerId, from: startDate, to: endDate }),
       fetchAdsAuctionInsights({ customerId, from: startDate, to: endDate }),
     ]);
-    const msg = (r: PromiseRejectedResult) => (r.reason instanceof Error ? r.reason.message : String(r.reason));
+    const msg = (r: PromiseRejectedResult) =>
+      r.reason instanceof Error ? r.reason.message : String(r.reason);
     if (sh.status === "fulfilled") {
       shares = new Map(
         sh.value.map((s) => [
@@ -320,19 +341,25 @@ export async function loadGoogleControlSnapshot(opts: {
           },
         ]),
       );
-    } else liveErrors.push(`Kaybedilen gösterim payı: ${msg(sh)}`);
+    } else classifyLiveFailure("Kaybedilen gösterim payı", msg(sh), liveErrors, liveNotes);
     if (st.status === "fulfilled") termRows = st.value;
-    else liveErrors.push(`Arama terimleri: ${msg(st)}`);
+    else classifyLiveFailure("Arama terimleri", msg(st), liveErrors, liveNotes);
     if (kw.status === "fulfilled") kwRows = kw.value;
-    else liveErrors.push(`Anahtar kelimeler: ${msg(kw)}`);
+    else classifyLiveFailure("Anahtar kelimeler", msg(kw), liveErrors, liveNotes);
     if (adsLive.status === "fulfilled") adRows = adsLive.value;
-    else liveErrors.push(`Reklamlar: ${msg(adsLive)}`);
+    else classifyLiveFailure("Reklamlar", msg(adsLive), liveErrors, liveNotes);
     if (geoLive.status === "fulfilled") geoRows = geoLive.value;
-    else liveErrors.push(`Bölgeler: ${msg(geoLive)}`);
-    if (auctionLive.status === "fulfilled") auctionRows = auctionLive.value;
-    else liveErrors.push(`Açık artırma: ${msg(auctionLive)}`);
+    else classifyLiveFailure("Bölgeler", msg(geoLive), liveErrors, liveNotes);
+    if (auctionLive.status === "fulfilled") {
+      auctionRows = auctionLive.value.rows;
+      if (auctionLive.value.unavailableReason) {
+        liveNotes.push(auctionLive.value.unavailableReason);
+      }
+    } else {
+      classifyLiveFailure("Açık artırma", msg(auctionLive), liveErrors, liveNotes);
+    }
   } else {
-    liveErrors.push("Google Ads hesabı bağlı değil");
+    liveNotes.push("Google Ads hesabı bağlı değil — özet metrikler sınırlı olabilir");
   }
 
   // Hedef: kampanyanın teklif stratejisinden (yapı); okunamadıysa addan.
@@ -613,5 +640,6 @@ export async function loadGoogleControlSnapshot(opts: {
     irrelevantSharePct: irr.total > 0 ? irr.sharePct : null,
     actions,
     liveErrors,
+    liveNotes,
   };
 }
