@@ -37,8 +37,11 @@ import {
 import { goalLabel, type AdGoal, type TenantKind } from "@/lib/panel/ads-control/core";
 import {
   G_DECISION_LABEL,
+  type GAdRow,
+  type GAuctionRow,
   type GCampaignRow,
   type GDay,
+  type GGeoRow,
   type GGoalSummary,
   type GoogleControlSnapshot,
   type GRow,
@@ -46,6 +49,8 @@ import {
 import {
   biddingLabel,
   channelLabel,
+  EBM_LABEL,
+  TBM_LABEL,
   type GDecision,
   type GMetrics,
   type GTotals,
@@ -65,11 +70,15 @@ const CAPTURED = "#d4d4d8";
 
 const TABS = [
   { id: "campaigns", label: "Kampanyalar" },
+  { id: "ads", label: "Reklamlar" },
+  { id: "geo", label: "Bölgeler" },
+  { id: "auction", label: "Açık artırma" },
   { id: "terms", label: "Arama terimleri" },
   { id: "keywords", label: "Anahtar kelimeler" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 type GoalFilter = "all" | AdGoal;
+type ChannelFilter = "all" | "SEARCH" | "PERFORMANCE_MAX" | "other";
 export type GoogleView = "brand" | "all";
 
 /** Google'da hedef adı: tıklama odaklı teklif "trafik", dönüşüm odaklı "satış". */
@@ -78,12 +87,19 @@ const gLabel = (goal: AdGoal, kind: TenantKind) =>
 
 const gNote = (goal: AdGoal, kind: TenantKind) =>
   goal === "traffic"
-    ? "Tıklama odaklı teklif: CPC, CTR ve tıklama hacmiyle okunur; dönüşüm beklenmez."
+    ? `Tıklama odaklı teklif: ${TBM_LABEL} (CPC), CTR ve tıklama hacmiyle okunur; dönüşüm beklenmez.`
     : goal === "other"
       ? "Gösterim / izlenme odaklı teklif: gösterim ve maliyetle okunur."
       : kind === "ecommerce"
-        ? "Dönüşüm odaklı teklif: ROAS, CPA ve dönüşüm oranıyla (CVR) okunur."
-        : "Dönüşüm odaklı teklif: CPA ve dönüşüm oranıyla (CVR) okunur.";
+        ? `Dönüşüm odaklı teklif: ROAS, ${EBM_LABEL} (CPA) ve CVR ile okunur. Search ≠ PMax ayrı değerlendirilir.`
+        : `Dönüşüm odaklı teklif: ${EBM_LABEL} (CPA) ve CVR ile okunur. Search ≠ PMax ayrı değerlendirilir.`;
+
+const channelOf = (raw: string | null | undefined): ChannelFilter => {
+  const c = (raw ?? "").toUpperCase();
+  if (c === "SEARCH") return "SEARCH";
+  if (c === "PERFORMANCE_MAX") return "PERFORMANCE_MAX";
+  return "other";
+};
 
 type Kpi = { label: string; value: string; delta?: ReactNode };
 
@@ -91,7 +107,7 @@ function goalKpis(g: GGoalSummary, kind: TenantKind, cur: string): Kpi[] {
   const { cur: t, prev: p, metrics: m, prevMetrics: pm } = g;
   const money = (n: number) => formatTry(n, cur);
   const cost: Kpi = { label: "Maliyet", value: money(t.cost), delta: <Delta cur={t.cost} prev={p.cost} /> };
-  const cpc: Kpi = { label: "CPC", value: dash(m.cpc, (n) => unitMoney(n, cur)), delta: <Delta cur={m.cpc} prev={pm.cpc} inverse /> };
+  const cpc: Kpi = { label: TBM_LABEL, value: dash(m.cpc, (n) => unitMoney(n, cur)), delta: <Delta cur={m.cpc} prev={pm.cpc} inverse /> };
   const ctr: Kpi = { label: "CTR", value: pct(m.ctr), delta: <Delta cur={m.ctr} prev={pm.ctr} /> };
   if (g.goal === "traffic") {
     return [cost, cpc, { label: "Tıklama", value: formatNumber(t.clicks), delta: <Delta cur={t.clicks} prev={p.clicks} /> }, ctr, { label: "Gösterim", value: formatNumber(t.impr), delta: <Delta cur={t.impr} prev={p.impr} /> }];
@@ -99,7 +115,7 @@ function goalKpis(g: GGoalSummary, kind: TenantKind, cur: string): Kpi[] {
   if (g.goal === "other") {
     return [cost, { label: "Gösterim", value: formatNumber(t.impr), delta: <Delta cur={t.impr} prev={p.impr} /> }, ctr, cpc];
   }
-  const cpa: Kpi = { label: "CPA", value: dash(m.cpa, (n) => unitMoney(n, cur)), delta: <Delta cur={m.cpa} prev={pm.cpa} inverse /> };
+  const cpa: Kpi = { label: EBM_LABEL, value: dash(m.cpa, (n) => unitMoney(n, cur)), delta: <Delta cur={m.cpa} prev={pm.cpa} inverse /> };
   const conv: Kpi = { label: "Dönüşüm", value: formatConv(t.conv), delta: <Delta cur={t.conv} prev={p.conv} /> };
   const cvr: Kpi = { label: "CVR", value: pct(m.cvr), delta: <Delta cur={m.cvr} prev={pm.cvr} /> };
   return kind === "ecommerce"
@@ -110,6 +126,7 @@ function goalKpis(g: GGoalSummary, kind: TenantKind, cur: string): Kpi[] {
         conv,
         cpa,
         cvr,
+        cpc,
       ]
     : [cost, cpa, conv, cvr, cpc];
 }
@@ -118,7 +135,7 @@ type Col<R> = { head: string; cell: (r: R) => ReactNode };
 
 function campaignColumns(goal: AdGoal, kind: TenantKind, cur: string): Col<GCampaignRow>[] {
   const money = (n: number) => unitMoney(n, cur);
-  const cpc: Col<GCampaignRow> = { head: "CPC", cell: (r) => <>{dash(r.metrics.cpc, money)}<Delta cur={r.metrics.cpc} prev={r.prevMetrics?.cpc ?? null} inverse /></> };
+  const cpc: Col<GCampaignRow> = { head: TBM_LABEL, cell: (r) => <>{dash(r.metrics.cpc, money)}<Delta cur={r.metrics.cpc} prev={r.prevMetrics?.cpc ?? null} inverse /></> };
   const ctr: Col<GCampaignRow> = { head: "CTR", cell: (r) => <>{pct(r.metrics.ctr)}<Delta cur={r.metrics.ctr} prev={r.prevMetrics?.ctr ?? null} /></> };
   const impr: Col<GCampaignRow> = { head: "Gösterim", cell: (r) => formatNumber(r.totals.impr) };
   if (goal === "traffic") return [cpc, { head: "Tıklama", cell: (r) => formatNumber(r.totals.clicks) }, ctr, impr];
@@ -126,7 +143,7 @@ function campaignColumns(goal: AdGoal, kind: TenantKind, cur: string): Col<GCamp
   return [
     kind === "ecommerce"
       ? { head: "ROAS", cell: (r) => <>{dash(r.metrics.roas, (n) => `${formatNumber(n, 2)}x`)}<Delta cur={r.metrics.roas} prev={r.prevMetrics?.roas ?? null} /></> }
-      : { head: "CPA", cell: (r) => <>{dash(r.metrics.cpa, money)}<Delta cur={r.metrics.cpa} prev={r.prevMetrics?.cpa ?? null} inverse /></> },
+      : { head: EBM_LABEL, cell: (r) => <>{dash(r.metrics.cpa, money)}<Delta cur={r.metrics.cpa} prev={r.prevMetrics?.cpa ?? null} inverse /></> },
     { head: "Dönüşüm", cell: (r) => formatConv(r.totals.conv) },
     { head: "CVR", cell: (r) => <>{pct(r.metrics.cvr)}<Delta cur={r.metrics.cvr} prev={r.prevMetrics?.cvr ?? null} /></> },
     cpc,
@@ -227,12 +244,14 @@ function RowsTable({
   kind,
   currency,
   emptyText,
+  subLine,
 }: {
   rows: GRow[];
   nameLabel: string;
   kind: TenantKind;
   currency: string;
   emptyText: string;
+  subLine?: (r: GRow) => ReactNode;
 }) {
   if (rows.length === 0) return <p className="px-5 py-4 text-sm text-zinc-400">{emptyText}</p>;
   const max = Math.max(...rows.map((r) => r.totals.cost), 0);
@@ -245,10 +264,10 @@ function RowsTable({
             <Th right>Maliyet</Th>
             <Th right>Tıklama</Th>
             <Th right>CTR</Th>
-            <Th right>CPC</Th>
+            <Th right>{TBM_LABEL}</Th>
             <Th right>Dönüşüm</Th>
             <Th right>CVR</Th>
-            <Th right>{kind === "ecommerce" ? "ROAS" : "CPA"}</Th>
+            <Th right>{kind === "ecommerce" ? "ROAS" : EBM_LABEL}</Th>
           </tr>
         </thead>
         {rows.map((r) => {
@@ -260,6 +279,7 @@ function RowsTable({
                 <Td>
                   <p className="max-w-[260px] truncate font-medium" title={r.name}>{r.name}</p>
                   <p className="max-w-[260px] truncate text-[11px] text-zinc-400" title={r.parent}>{r.parent}</p>
+                  {subLine ? <p className="text-[11px] text-zinc-500">{subLine(r)}</p> : null}
                   {r.goal !== "sales" ? <GoalTag goal={r.goal} label={gLabel(r.goal, kind)} /> : null}
                 </Td>
                 <Td right>
@@ -283,6 +303,45 @@ function RowsTable({
             </tbody>
           );
         })}
+      </table>
+    </div>
+  );
+}
+
+function AuctionTable({ rows, emptyText }: { rows: GAuctionRow[]; emptyText: string }) {
+  if (rows.length === 0) return <p className="px-5 py-4 text-sm text-zinc-400">{emptyText}</p>;
+  const sharePct = (n: number | null) => (n == null ? "–" : `%${formatNumber(n * 100, 0)}`);
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead className="border-b border-zinc-100">
+          <tr>
+            <Th>Rakip / kampanya</Th>
+            <Th right>Gösterim payı</Th>
+            <Th right>Örtüşme</Th>
+            <Th right>Üst sıra</Th>
+            <Th right>Outrank</Th>
+            <Th right>Üst IS</Th>
+            <Th right>Mutlak üst</Th>
+          </tr>
+        </thead>
+        {rows.map((r) => (
+          <tbody key={r.id} className="border-t border-zinc-100">
+            <tr>
+              <Td>
+                <p className="max-w-[240px] truncate font-medium" title={r.domain}>{r.domain}</p>
+                <p className="max-w-[240px] truncate text-[11px] text-zinc-400" title={r.campaign}>{r.campaign}</p>
+              </Td>
+              <Td right>{sharePct(r.searchImpressionShare)}</Td>
+              <Td right>{sharePct(r.overlapRate)}</Td>
+              <Td right>{sharePct(r.positionAboveRate)}</Td>
+              <Td right>{sharePct(r.outrankingShare)}</Td>
+              <Td right>{sharePct(r.topImpressionPercentage)}</Td>
+              <Td right>{sharePct(r.absoluteTopImpressionPercentage)}</Td>
+            </tr>
+            <FindingsRow colSpan={7} items={r.findings} />
+          </tbody>
+        ))}
       </table>
     </div>
   );
@@ -312,8 +371,8 @@ function primaryKpi(goal: AdGoal, kind: TenantKind, cur: string, bench: GGoalSum
   if (goal === "sales" && kind === "ecommerce")
     return { title: "ROAS", pick: (m: GMetrics) => m.roas, ref: bench.nonBrandMetrics.roas, format: (n: number) => `${formatNumber(n, 2)}x`, better: "Yüksek daha iyi." };
   if (goal === "sales")
-    return { title: "CPA", pick: (m: GMetrics) => m.cpa, ref: bench.nonBrandMetrics.cpa, format: money, better: "Düşük daha iyi." };
-  return { title: "CPC", pick: (m: GMetrics) => m.cpc, ref: bench.nonBrandMetrics.cpc, format: money, better: "Düşük daha iyi." };
+    return { title: EBM_LABEL, pick: (m: GMetrics) => m.cpa, ref: bench.nonBrandMetrics.cpa, format: money, better: "Düşük daha iyi." };
+  return { title: TBM_LABEL, pick: (m: GMetrics) => m.cpc, ref: bench.nonBrandMetrics.cpc, format: money, better: "Düşük daha iyi." };
 }
 
 /** Tüm markalar — eski "Google analiz" ekranı: marka bazında kampanya metrikleri. */
@@ -459,8 +518,8 @@ export default function GoogleControlBoard({
       <div>
         <h2 className="text-lg font-semibold tracking-tight">Google Ads kontrol</h2>
         <p className="mt-1 max-w-3xl text-sm text-zinc-500">
-          Google Ads&apos;in salt okunur analizi. Kampanyalar teklif stratejisine göre okunur: dönüşüm odaklı
-          kampanya ROAS/CPA ile, tıklama odaklı kampanya CPC ve CTR ile. Hiçbir reklam değişikliği yapılmaz.
+          Salt okunur kontrol: Search / PMax / diğer kanallar ayrı okunur. {TBM_LABEL} (tıklama maliyeti),{" "}
+          {EBM_LABEL} (dönüşüm maliyeti), bölgeler, açık artırma ve reklamlar. Hiçbir değişiklik yapılmaz.
         </p>
       </div>
 
@@ -527,6 +586,7 @@ function BrandView({
   tab: TabId;
   setTab: (t: TabId) => void;
 }) {
+  const [channelFilter, setChannelFilter] = useState<ChannelFilter>("all");
   const brand = snapshot.brand;
   const summary = snapshot.summary;
   if (!brand || !summary) return null;
@@ -539,6 +599,12 @@ function BrandView({
   const visibleKeys = visibleGoals.map((g) => g.goal);
   const actions = snapshot.actions.filter((a) => active === "all" || a.goal === active);
   const inGoal = <R extends { goal: AdGoal }>(rows: R[]) => rows.filter((r) => active === "all" || r.goal === active);
+  const inChannel = <R extends { channelType?: string | null }>(rows: R[]) =>
+    rows.filter((r) => {
+      if (channelFilter === "all") return true;
+      const ch = channelOf(r.channelType);
+      return channelFilter === "other" ? ch === "other" : ch === channelFilter;
+    });
 
   const cost = series(snapshot.daily, snapshot.prevDaily, visibleKeys, (t) => t.cost);
   const outcomes = visibleGoals
@@ -560,8 +626,8 @@ function BrandView({
       <p className="text-xs text-zinc-500">
         {snapshot.startDate} → {snapshot.endDate} (önceki dönem {snapshot.prevStart} → {snapshot.prevEnd}) · {cur} ·{" "}
         {snapshot.daysOfData} gün
-        {brand.targetCpa != null ? ` · hedef CPA ${formatTry(brand.targetCpa, cur)}` : " · hedef CPA tanımsız: grup ortalaması esas"}{" "}
-        · her kampanya kendi hedef grubunun (marka / marka dışı ayrı) ortalamasıyla kıyaslanır.
+        {brand.targetCpa != null ? ` · hedef ${EBM_LABEL} ${formatTry(brand.targetCpa, cur)}` : ` · hedef ${EBM_LABEL} tanımsız: grup ortalaması esas`}{" "}
+        · {TBM_LABEL}/{EBM_LABEL} kampanya türüne (Search / PMax) ve hedefe göre okunur.
       </p>
       {snapshot.endClamped ? (
         <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
@@ -639,7 +705,17 @@ function BrandView({
                     <div>
                       <p className="flex flex-wrap items-baseline gap-x-2">
                         <span className="text-[11px] uppercase tracking-wide text-zinc-400">
-                          {a.level === "campaign" ? "Kampanya" : a.level === "term" ? "Arama terimi" : "Anahtar kelime"}
+                          {a.level === "campaign"
+                            ? "Kampanya"
+                            : a.level === "ad"
+                              ? "Reklam"
+                              : a.level === "geo"
+                                ? "Bölge"
+                                : a.level === "auction"
+                                  ? "Açık artırma"
+                                  : a.level === "term"
+                                    ? "Arama terimi"
+                                    : "Anahtar kelime"}
                         </span>
                         <span className="font-medium">{a.name}</span>
                         <GoalTag goal={a.goal} label={label(a.goal)} />
@@ -684,12 +760,27 @@ function BrandView({
             ))}
           </div>
 
-          <Tabs tabs={TABS} active={tab} onChange={setTab} />
+          <div className="flex flex-wrap items-center gap-3">
+            <Tabs tabs={TABS} active={tab} onChange={setTab} />
+            {tab === "campaigns" || tab === "ads" || tab === "geo" ? (
+              <Pills
+                ariaLabel="Kanal filtresi"
+                active={channelFilter}
+                onChange={setChannelFilter}
+                options={[
+                  { id: "all" as ChannelFilter, label: "Tüm kanallar" },
+                  { id: "SEARCH" as ChannelFilter, label: "Search" },
+                  { id: "PERFORMANCE_MAX" as ChannelFilter, label: "PMax" },
+                  { id: "other" as ChannelFilter, label: "Diğer" },
+                ]}
+              />
+            ) : null}
+          </div>
 
           {tab === "campaigns" && (
             <div className="space-y-4">
               {visibleGoals.map((g) => {
-                const list = snapshot.campaigns.filter((c) => c.goal === g.goal);
+                const list = inChannel(snapshot.campaigns.filter((c) => c.goal === g.goal));
                 if (list.length === 0) return null;
                 const kpi = primaryKpi(g.goal, kind, cur, g);
                 return (
@@ -706,7 +797,16 @@ function BrandView({
                           Kampanyalara göre {kpi.title} <span className="font-normal text-zinc-500">· {kpi.better}</span>
                         </p>
                         <RankedBars
-                          items={list.slice(0, 8).map((r) => ({ key: r.id, label: r.name, value: kpi.pick(r.metrics), sub: r.brand ? "· marka" : undefined }))}
+                          items={list.slice(0, 8).map((r) => ({
+                            key: r.id,
+                            label: r.name,
+                            value: kpi.pick(r.metrics),
+                            sub: r.brand
+                              ? "· marka"
+                              : r.channelType
+                                ? `· ${channelLabel(r.channelType)}`
+                                : undefined,
+                          }))}
                           format={kpi.format}
                           color={GOAL_COLOR[g.goal]}
                           reference={kpi.ref}
@@ -720,12 +820,58 @@ function BrandView({
                 );
               })}
               <p className="text-[11px] text-zinc-500">
-                Karar kampanyanın kendi hedef grubuna göredir; marka kampanyaları marka, marka dışı kampanyalar
-                marka dışı ortalamasıyla kıyaslanır. En az 2 haftalık, kapatma için 4+ haftalık veri
-                gerekir. Gösterim payı çubuğu: gri kazanılan, turuncu bütçeden kayıp, mavi sıralamadan kayıp
-                (yalnızca Arama). PMax ve Görüntülü/YouTube kampanyalarına Arama CTR eşikleri uygulanmaz.
+                {TBM_LABEL} = tıklama maliyeti · {EBM_LABEL} = dönüşüm maliyeti. Search’te kayıp gösterim payı
+                (bütçe/sıralama) ve açık artırma kritik; PMax’te varlık/sinyal ve bölge EBM’si. Marka / marka
+                dışı ayrı kıyaslanır.
               </p>
             </div>
+          )}
+          {tab === "ads" && (
+            <Card
+              title="Reklamlar"
+              note={`Harcamaya göre ilk 50. Search RSA ve diğer reklamlar ${TBM_LABEL}/${EBM_LABEL} ile değerlendirilir.`}
+              flush
+            >
+              <RowsTable
+                rows={inChannel(inGoal(snapshot.ads as GAdRow[]))}
+                nameLabel="Reklam"
+                kind={kind}
+                currency={cur}
+                emptyText="Reklam verisi yok veya canlı sorgu alınamadı."
+                subLine={(r) => {
+                  const ad = r as GAdRow;
+                  return `${channelLabel(ad.channelType)}${ad.adType ? ` · ${ad.adType}` : ""}`;
+                }}
+              />
+            </Card>
+          )}
+          {tab === "geo" && (
+            <Card
+              title="Bölgeler"
+              note={`Kullanıcı konumuna göre harcama (Search + PMax). Pahalı ${EBM_LABEL} / ${TBM_LABEL} bölgeler teşhis edilir.`}
+              flush
+            >
+              <RowsTable
+                rows={inChannel(inGoal(snapshot.geos as GGeoRow[]))}
+                nameLabel="Bölge"
+                kind={kind}
+                currency={cur}
+                emptyText="Bölge verisi yok veya canlı sorgu alınamadı."
+                subLine={(r) => channelLabel((r as GGeoRow).channelType)}
+              />
+            </Card>
+          )}
+          {tab === "auction" && (
+            <Card
+              title="Açık artırma"
+              note="Yalnızca Search. Rakip domain gösterim payı, örtüşme, üst sıra ve outrank — TBM / kalite aksiyonu için."
+              flush
+            >
+              <AuctionTable
+                rows={snapshot.auctions}
+                emptyText="Açık artırma verisi yok (Search kampanyası yok, API erişimi kısıtlı veya canlı sorgu alınamadı)."
+              />
+            </Card>
           )}
           {tab === "terms" && (
             <Card title="Arama terimleri" note="Harcamaya göre ilk 50. Tıklama hedefli kampanyanın terimleri dönüşümle yargılanmaz." flush>

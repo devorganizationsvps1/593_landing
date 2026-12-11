@@ -13,11 +13,13 @@ import {
 import PeriodFilterBar from "@/components/panel/PeriodFilterBar";
 import SyncButton from "@/components/panel/SyncButton";
 import {
+  CREATIVE_FORMAT_LABEL,
   DESTINATION_LABEL,
   destinationTypeLabel,
   goalLabel,
   objectiveLabel,
   optimizationLabel,
+  salesLeadLabel,
   THRESHOLDS,
   VERDICT_LABEL,
   type AdGoal,
@@ -195,12 +197,45 @@ function goalColumns(goal: AdGoal, kind: TenantKind, cur: string): Col[] {
     ),
   };
   if (goal === "sales") {
-    const cpa: Col = { head: "CPA", cell: (r) => <>{dash(r.metrics.cpa, money)}<Delta cur={r.metrics.cpa} prev={r.prevMetrics?.cpa ?? null} inverse /></> };
-    const conv: Col = { head: "Dönüşüm", cell: (r) => formatConv(r.totals.conversions) };
+    const cpa: Col = {
+      head: "CPA",
+      cell: (r) => (
+        <>
+          {dash(r.metrics.cpa, money)}
+          <Delta cur={r.metrics.cpa} prev={r.prevMetrics?.cpa ?? null} inverse />
+        </>
+      ),
+    };
+    const conv: Col = {
+      head: "Dönüşüm",
+      cell: (r) =>
+        formatConv(
+          r.destination === "messaging"
+            ? r.totals.messagingStarts || r.totals.conversions
+            : r.destination === "form"
+              ? r.totals.formLeads || r.totals.conversions
+              : r.totals.conversions,
+        ),
+    };
     const cvr: Col = { head: "Dönüşüm oranı", cell: (r) => pct(r.metrics.cvr) };
+    // Site e-ticaret ROAS; mesaj/form her zaman CPA (satın alma hunisi yok).
     return kind === "ecommerce"
       ? [
-          { head: "ROAS", cell: (r) => <>{dash(r.metrics.roas, (n) => `${formatNumber(n, 2)}x`)}<Delta cur={r.metrics.roas} prev={r.prevMetrics?.roas ?? null} /></> },
+          {
+            head: "ROAS / CPA",
+            cell: (r) =>
+              r.destination === "messaging" || r.destination === "form" ? (
+                <>
+                  {dash(r.metrics.cpa, money)}
+                  <Delta cur={r.metrics.cpa} prev={r.prevMetrics?.cpa ?? null} inverse />
+                </>
+              ) : (
+                <>
+                  {dash(r.metrics.roas, (n) => `${formatNumber(n, 2)}x`)}
+                  <Delta cur={r.metrics.roas} prev={r.prevMetrics?.roas ?? null} />
+                </>
+              ),
+          },
           conv,
           cpa,
           cvr,
@@ -236,9 +271,12 @@ function goalColumns(goal: AdGoal, kind: TenantKind, cur: string): Col[] {
 /** Ana KPI (satır kartında büyük gösterilir). */
 function leadMetric(r: Row, goal: AdGoal, kind: TenantKind, currency: string): { label: string; value: string } {
   const money = (n: number) => unitMoney(n, currency);
-  if (goal === "sales" && kind === "ecommerce")
-    return { label: "ROAS", value: dash(r.metrics.roas, (n) => `${formatNumber(n, 2)}x`) };
-  if (goal === "sales") return { label: "CPA", value: dash(r.metrics.cpa, money) };
+  if (goal === "sales") {
+    const label = salesLeadLabel(kind, r.destination);
+    if (label === "ROAS")
+      return { label, value: dash(r.metrics.roas, (n) => `${formatNumber(n, 2)}x`) };
+    return { label, value: dash(r.metrics.cpa, money) };
+  }
   if (goal === "traffic")
     return {
       label: r.metrics.cpLpv != null ? "Web ziyaret mal." : "Bağl. tıklama mal.",
@@ -313,6 +351,12 @@ function EntityList({
                     <p className="truncate text-[11px] text-zinc-400" title={r.parent}>{r.parent}</p>
                   ) : null}
                   <p className="mt-0.5 line-clamp-1 text-[11px] text-zinc-500">{structureText(r)}</p>
+                  {level === "ad" || level === "adset" ? (
+                    <p className="mt-0.5 text-[11px] text-zinc-500">
+                      {DESTINATION_LABEL[r.destination]}
+                      {level === "ad" ? ` · ${CREATIVE_FORMAT_LABEL[r.format]}` : ""}
+                    </p>
+                  ) : null}
                   {level === "adset" || level === "ad" ? (
                     r.changeWindow ? (
                       <p className="mt-1 text-[11px] leading-snug text-zinc-700" title={r.changeWindow.summary}>
@@ -341,8 +385,26 @@ function EntityList({
                       </span>
                     ) : null}
                     <span className="rounded-md bg-zinc-100 px-2 py-0.5 text-[11px] text-zinc-700">
-                      Kreatif: {r.creative.level === "high" ? "güçlü" : r.creative.level === "low" ? "zayıf" : r.creative.level === "medium" ? "orta" : "yetersiz"}
-                      {r.metrics.hookRate != null ? ` · kanca ${formatNumber(r.metrics.hookRate, 1)}%` : ""}
+                      {r.format === "image" ? "Görsel" : r.format === "video" ? "Video" : "Kreatif"}
+                      :{" "}
+                      {r.creative.level === "high"
+                        ? "güçlü"
+                        : r.creative.level === "low"
+                          ? "zayıf"
+                          : r.creative.level === "medium"
+                            ? "orta"
+                            : "yetersiz"}
+                      {r.format === "video" && r.metrics.hookRate != null
+                        ? ` · kanca ${formatNumber(r.metrics.hookRate, 1)}%`
+                        : ""}
+                      {r.format === "image" && r.metrics.engagementRate != null
+                        ? ` · etkileşim ${formatNumber(r.metrics.engagementRate, 2)}%`
+                        : ""}
+                      {r.format !== "image" &&
+                      r.format !== "video" &&
+                      r.metrics.hookRate != null
+                        ? ` · kanca ${formatNumber(r.metrics.hookRate, 1)}%`
+                        : ""}
                     </span>
                   </div>
                 </div>

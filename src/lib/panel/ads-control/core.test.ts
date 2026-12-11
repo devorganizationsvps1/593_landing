@@ -10,7 +10,10 @@ import {
   metaGoal,
   metricsOf,
   previousRange,
+  primaryConversions,
+  resolveCreativeFormat,
   resolveStructure,
+  salesLeadLabel,
   trafficCost,
   type Totals,
 } from "./core";
@@ -214,9 +217,53 @@ describe("creativeInterest parts", () => {
   it("returns component ratios and the weakest part", () => {
     const benchC = t({ impressions: 100_000, clicks: 2000, linkClicks: 1000, videoPlay: 30_000, engagement: 5000 });
     const weakHook = t({ impressions: 10_000, clicks: 220, linkClicks: 110, videoPlay: 900, engagement: 480 });
-    const r = creativeInterest({ cur: weakHook, benchmark: benchC });
+    const r = creativeInterest({ cur: weakHook, benchmark: benchC, format: "video" });
     expect(r.weakest).toBe("hook");
     expect(r.parts.hook).toBeCloseTo(0.3, 5);
     expect(r.parts.ctr).toBeCloseTo(1.1, 5);
+  });
+
+  it("skips hook for image creatives", () => {
+    const benchC = t({ impressions: 100_000, clicks: 2000, linkClicks: 1000, videoPlay: 30_000, engagement: 5000 });
+    const img = t({ impressions: 10_000, clicks: 220, linkClicks: 110, videoPlay: 0, engagement: 200 });
+    const r = creativeInterest({ cur: img, benchmark: benchC, format: "image" });
+    expect(r.parts.hook).toBeNull();
+    expect(r.parts.ctr).not.toBeNull();
+    expect(r.parts.engagement).not.toBeNull();
+  });
+});
+
+describe("creative format + sales destination KPI", () => {
+  it("classifies video/image from object_type and play signal", () => {
+    expect(resolveCreativeFormat({ objectType: "VIDEO" })).toBe("video");
+    expect(resolveCreativeFormat({ objectType: "SHARE" })).toBe("image");
+    expect(resolveCreativeFormat({ videoPlay: 2000, impressions: 10_000 })).toBe("video");
+    expect(resolveCreativeFormat({ videoPlay: 10, impressions: 10_000 })).toBe("image");
+  });
+
+  it("uses messaging/form conversion counters and labels", () => {
+    const row = t({ conversions: 1, messagingStarts: 12, formLeads: 8 });
+    expect(primaryConversions(row, "messaging")).toBe(12);
+    expect(primaryConversions(row, "form")).toBe(8);
+    expect(primaryConversions(row, "website")).toBe(1);
+    expect(salesLeadLabel("lead", "messaging")).toBe("Mesaj CPA");
+    expect(salesLeadLabel("lead", "form")).toBe("Form CPA");
+    expect(salesLeadLabel("ecommerce", "website")).toBe("ROAS");
+  });
+
+  it("judges WhatsApp sales by message CPA, not website ROAS", () => {
+    const peer = t({ spend: 1000, impressions: 100_000, reach: 50_000, clicks: 2000, conversions: 50, messagingStarts: 50 });
+    const cheap = t({ spend: 200, impressions: 20_000, reach: 10_000, clicks: 400, conversions: 0, messagingStarts: 20 });
+    const a = assess({
+      cur: cheap,
+      benchmark: peer,
+      kind: "ecommerce",
+      minSpend: 100,
+      goal: "sales",
+      destination: "messaging",
+      format: "image",
+    });
+    expect(a.verdict).toBe("good");
+    expect(a.reasons[0]).toMatch(/Mesaj CPA/);
   });
 });

@@ -3,6 +3,8 @@
  * Yalnızca okuma: hiçbir platform yazması yapmaz.
  */
 
+import { deriveMetaLeadParts } from "@/lib/integrations/meta/metrics";
+
 export type TenantKind = "ecommerce" | "lead";
 
 /**
@@ -29,13 +31,74 @@ export function goalLabel(goal: AdGoal, kind: TenantKind): string {
 export function goalKpiNote(goal: AdGoal, kind: TenantKind): string {
   if (goal === "sales")
     return kind === "ecommerce"
-      ? "ROAS, CPA, dönüşüm oranı ve satın alma hunisiyle okunur."
-      : "CPA (dönüşüm başına maliyet) ve dönüşüm oranıyla okunur.";
+      ? "ROAS, CPA, dönüşüm oranı ve satın alma hunisiyle okunur; mesaj/form setleri kendi CPA’sıyla ayrılır."
+      : "CPA (dönüşüm başına maliyet) ve dönüşüm oranıyla okunur; WhatsApp mesaj ile anlık form ayrı kıyaslanır.";
   if (goal === "traffic")
     return "Web sitesi trafik: ziyaret (LPV) maliyeti, tıklamanın sayfaya ulaşma oranı ve bağlantı CTR'ıyla okunur; Instagram KPI'larıyla karıştırılmaz.";
   if (goal === "profile")
     return "Instagram trafik: profil ziyareti maliyeti, bağlantı CTR'ı ve etkileşimle okunur; LPV / site hunisi beklenmez.";
   return "CPM, kanca / tutma ve etkileşim oranıyla okunur; tıklama ve satış beklenmez.";
+}
+
+/**
+ * Satış satırının yönlendirmesine göre ana KPI adı.
+ * Site e-ticaret → ROAS; mesaj → mesaj CPA; form → form CPA; aksi CPA.
+ */
+export function salesLeadLabel(
+  kind: TenantKind,
+  destination: AdDestination,
+): string {
+  if (destination === "messaging") return "Mesaj CPA";
+  if (destination === "form") return "Form CPA";
+  if (kind === "ecommerce" && (destination === "website" || destination === "unknown"))
+    return "ROAS";
+  return "CPA";
+}
+
+/** Kreatif medya tipi — görselde kanca (hook) yoktur. */
+export type CreativeFormat = "video" | "image" | "unknown";
+
+export const CREATIVE_FORMAT_LABEL: Record<CreativeFormat, string> = {
+  video: "Video",
+  image: "Görsel",
+  unknown: "Kreatif",
+};
+
+/**
+ * Meta object_type + video oynatma sinyalinden format.
+ * Görsel reklamda hook/hold yorumlanmaz.
+ */
+export function resolveCreativeFormat(opts: {
+  objectType?: string | null;
+  videoPlay?: number;
+  impressions?: number;
+}): CreativeFormat {
+  const ot = (opts.objectType ?? "").trim().toUpperCase();
+  if (
+    ot === "VIDEO" ||
+    ot.includes("VIDEO") ||
+    ot === "VIDEO_INLINE" ||
+    ot === "ANIMATED_IMAGE_VIDEO"
+  ) {
+    return "video";
+  }
+  if (
+    ot === "SHARE" ||
+    ot === "PHOTO" ||
+    ot === "STATUS" ||
+    ot === "COVER_PHOTO" ||
+    ot === "MULTI_SHARE" ||
+    ot === "CAROUSEL" ||
+    ot === "COLLECTION" ||
+    ot === "EVENT"
+  ) {
+    return "image";
+  }
+  const plays = opts.videoPlay ?? 0;
+  const imps = opts.impressions ?? 0;
+  if (plays >= 100 && imps > 0 && plays / imps >= 0.05) return "video";
+  if (imps >= 1000 && plays < 50) return "image";
+  return "unknown";
 }
 
 /** Reklamın kullanıcıyı götürdüğü yer. */
@@ -333,6 +396,10 @@ export type Totals = {
   addToCart: number;
   checkout: number;
   purchases: number;
+  /** Anlık form lead (Meta lead / lead_grouped). */
+  formLeads: number;
+  /** WhatsApp / DM başlayan konuşma. */
+  messagingStarts: number;
 };
 
 export function emptyTotals(): Totals {
@@ -351,7 +418,26 @@ export function emptyTotals(): Totals {
     addToCart: 0,
     checkout: 0,
     purchases: 0,
+    formLeads: 0,
+    messagingStarts: 0,
   };
+}
+
+/**
+ * Yapıya göre “dönüşüm” sayacı: mesaj → konuşma, form → lead, site → sync KPI.
+ * Lead tenant sync’i formu saymaz; form setlerinde actions’tan formLeads kullanılır.
+ */
+export function primaryConversions(
+  t: Totals,
+  destination: AdDestination,
+): number {
+  if (destination === "messaging") {
+    return t.messagingStarts > 0 ? t.messagingStarts : t.conversions;
+  }
+  if (destination === "form") {
+    return t.formLeads > 0 ? t.formLeads : t.conversions;
+  }
+  return t.conversions;
 }
 
 export type RawRow = {
@@ -380,6 +466,9 @@ export function addRow(t: Totals, r: RawRow): void {
   t.addToCart += Number(a.add_to_cart ?? a.omni_add_to_cart ?? 0);
   t.checkout += Number(a.initiate_checkout ?? a.omni_initiated_checkout ?? 0);
   t.purchases += Number(a.purchase ?? a.omni_purchase ?? 0);
+  const leads = deriveMetaLeadParts(a);
+  t.formLeads += leads.form;
+  t.messagingStarts += leads.messaging;
 }
 
 export type Metrics = {
@@ -409,7 +498,7 @@ export type Metrics = {
   frequency: number | null;
   cpa: number | null;
   roas: number | null;
-  /** Video oynatma / gösterim. */
+  /** Video oynatma / gösterim — yalnızca video kreatifte anlamlı. */
   hookRate: number | null;
   /** ThruPlay / video oynatma. */
   holdRate: number | null;
@@ -419,10 +508,17 @@ export type Metrics = {
 
 const div = (a: number, b: number): number | null => (b > 0 ? a / b : null);
 
-export function metricsOf(t: Totals): Metrics {
+export function metricsOf(
+  t: Totals,
+  opts: { destination?: AdDestination; format?: CreativeFormat } = {},
+): Metrics {
   // Bağlantı tıklaması verisi yoksa (eski satırlar) null — ctrEff tüm tıklama CTR'ına düşer.
   const linkCtr = t.linkClicks > 0 ? div(t.linkClicks * 100, t.impressions) : null;
   const ctr = div(t.clicks * 100, t.impressions);
+  const dest = opts.destination ?? "unknown";
+  const conv = primaryConversions(t, dest);
+  const format = opts.format ?? "unknown";
+  const videoMetrics = format !== "image";
   return {
     ctr,
     linkCtr,
@@ -433,14 +529,14 @@ export function metricsOf(t: Totals): Metrics {
     atcRate: div(t.addToCart * 100, t.lpv),
     icRate: div(t.checkout * 100, t.addToCart),
     buyRate: div(t.purchases * 100, t.checkout),
-    cvr: div(t.conversions * 100, t.linkClicks),
+    cvr: div(conv * 100, t.linkClicks > 0 ? t.linkClicks : t.clicks),
     cpc: div(t.spend, t.clicks),
     cpm: div(t.spend * 1000, t.impressions),
     frequency: div(t.impressions, t.reach),
-    cpa: div(t.spend, t.conversions),
+    cpa: div(t.spend, conv),
     roas: t.convValue > 0 ? div(t.convValue, t.spend) : null,
-    hookRate: div(t.videoPlay * 100, t.impressions),
-    holdRate: div(t.thruplay * 100, t.videoPlay),
+    hookRate: videoMetrics ? div(t.videoPlay * 100, t.impressions) : null,
+    holdRate: videoMetrics ? div(t.thruplay * 100, t.videoPlay) : null,
     engagementRate: div(t.engagement * 100, t.impressions),
   };
 }
@@ -543,17 +639,28 @@ export function assess(opts: {
   goal?: AdGoal;
   /** Yönlendirme — LPV kuralları yalnızca sayfa ölçülen yapıda uygulanır. */
   destination?: AdDestination;
+  /** Kreatif formatı — görselde hook yok. */
+  format?: CreativeFormat;
 }): Assessment {
   const { cur, prev, benchmark, kind, minSpend } = opts;
   const goal = opts.goal ?? "sales";
-  const lpv = tracksLpv(goal, opts.destination ?? "unknown", cur.lpv);
+  const destination = opts.destination ?? "unknown";
+  const format = opts.format ?? "unknown";
+  const metricOpts = { destination, format };
+  const lpv = tracksLpv(goal, destination, cur.lpv);
   const reasons: string[] = [];
   if (cur.spend < minSpend) return { verdict: "insufficient", reasons };
 
-  const m = metricsOf(cur);
-  const b = metricsOf(benchmark);
+  const m = metricsOf(cur, metricOpts);
+  const b = metricsOf(benchmark, metricOpts);
   let verdict: Verdict = "watch";
   const warnings: string[] = [];
+  const conv = primaryConversions(cur, destination);
+  const salesLabel = salesLeadLabel(kind, destination);
+  const useRoas =
+    goal === "sales" &&
+    kind === "ecommerce" &&
+    (destination === "website" || destination === "unknown");
 
   /** Maliyet metriği: oran = ortalama / satır (yüksek = daha ucuz). */
   const judgeCost = (ratio: number | null, label: string, group: string) => {
@@ -590,32 +697,37 @@ export function assess(opts: {
     }
   } else if (goal === "other") {
     judgeCost(m.cpm != null && b.cpm != null && m.cpm > 0 ? b.cpm / m.cpm : null, "CPM", "grup");
-  } else if (cur.conversions <= 0 && cur.spend >= minSpend * 2) {
+  } else if (conv <= 0 && cur.spend >= minSpend * 2) {
     verdict = "bad";
-    reasons.push("Harcama var, dönüşüm yok");
+    reasons.push(
+      destination === "messaging"
+        ? "Harcama var, başlayan mesaj yok"
+        : destination === "form"
+          ? "Harcama var, form lead yok"
+          : "Harcama var, dönüşüm yok",
+    );
   } else {
-    const ratio =
-      kind === "ecommerce"
-        ? m.roas != null && b.roas != null
-          ? m.roas / b.roas
-          : null
-        : m.cpa != null && b.cpa != null
-          ? b.cpa / m.cpa
-          : null;
+    const ratio = useRoas
+      ? m.roas != null && b.roas != null
+        ? m.roas / b.roas
+        : null
+      : m.cpa != null && b.cpa != null
+        ? b.cpa / m.cpa
+        : null;
     if (ratio != null) {
       if (ratio >= THRESHOLDS.goodRatio) {
         verdict = "good";
         reasons.push(
-          kind === "ecommerce"
-            ? `ROAS marka ortalamasının %${fmt((ratio - 1) * 100, 0)} üstünde`
-            : `CPA marka ortalamasının %${fmt((1 - 1 / ratio) * 100, 0)} altında`,
+          useRoas
+            ? `ROAS aynı yapı ortalamasının %${fmt((ratio - 1) * 100, 0)} üstünde`
+            : `${salesLabel} aynı yapı ortalamasının %${fmt((1 - 1 / ratio) * 100, 0)} altında`,
         );
       } else if (ratio < THRESHOLDS.badRatio) {
         verdict = "bad";
         reasons.push(
-          kind === "ecommerce"
-            ? `ROAS marka ortalamasının %${fmt((1 - ratio) * 100, 0)} altında`
-            : `CPA marka ortalamasının %${fmt((1 / ratio - 1) * 100, 0)} üstünde`,
+          useRoas
+            ? `ROAS aynı yapı ortalamasının %${fmt((1 - ratio) * 100, 0)} altında`
+            : `${salesLabel} aynı yapı ortalamasının %${fmt((1 / ratio - 1) * 100, 0)} üstünde`,
         );
       }
     }
@@ -625,7 +737,7 @@ export function assess(opts: {
     warnings.push(`Sıklık yüksek (${fmt(m.frequency)})`);
   }
   if (prev && prev.impressions >= THRESHOLDS.trendMinImpressions) {
-    const p = metricsOf(prev);
+    const p = metricsOf(prev, metricOpts);
     const ctrCh = pctChange(m.ctrEff, p.ctrEff);
     if (ctrCh != null && ctrCh <= -THRESHOLDS.trendDropPct) {
       warnings.push(`CTR %${fmt(Math.abs(ctrCh), 0)} düştü`);
@@ -645,7 +757,7 @@ export function assess(opts: {
       if (ch != null && ch >= THRESHOLDS.trendDropPct) {
         warnings.push(`CPM %${fmt(ch, 0)} arttı`);
       }
-    } else if (kind === "ecommerce") {
+    } else if (useRoas) {
       const ch = pctChange(m.roas, p.roas);
       if (ch != null && ch <= -THRESHOLDS.trendDropPct) {
         warnings.push(`ROAS %${fmt(Math.abs(ch), 0)} düştü`);
@@ -653,7 +765,7 @@ export function assess(opts: {
     } else {
       const ch = pctChange(m.cpa, p.cpa);
       if (ch != null && ch >= THRESHOLDS.trendDropPct) {
-        warnings.push(`CPA %${fmt(ch, 0)} arttı`);
+        warnings.push(`${salesLabel} %${fmt(ch, 0)} arttı`);
       }
     }
   }
@@ -689,23 +801,37 @@ export type CreativeRead = {
 };
 
 /**
- * Kreatif ilgisi: CTR, kanca oranı (video oynatma/gösterim) ve etkileşim oranını
- * hedef grubunun ortalamasına böler; mevcut oranların ortalamasına göre sınıflar.
- * Her kampanya, set ve reklam için hesaplanır.
+ * Kreatif ilgisi — format ve yönlendirmeye göre bileşenler:
+ *  - video: CTR + kanca + (etkileşim)
+ *  - görsel: CTR + etkileşim (kanca yok)
+ *  - mesaj/form: CTR + etkileşim öncelikli
+ * Kıyas: aynı yapı grubunun ortalaması.
  */
-export function creativeInterest(opts: { cur: Totals; benchmark: Totals }): CreativeRead {
+export function creativeInterest(opts: {
+  cur: Totals;
+  benchmark: Totals;
+  format?: CreativeFormat;
+  destination?: AdDestination;
+}): CreativeRead {
   const { cur, benchmark } = opts;
+  const format = opts.format ?? resolveCreativeFormat({
+    videoPlay: cur.videoPlay,
+    impressions: cur.impressions,
+  });
+  const destination = opts.destination ?? "unknown";
   const parts: Record<CreativePart, number | null> = { ctr: null, hook: null, engagement: null };
   if (cur.impressions < THRESHOLDS.creativeMinImpressions) {
     return { level: "insufficient", score: null, parts, weakest: null };
   }
-  const m = metricsOf(cur);
-  const b = metricsOf(benchmark);
+  const m = metricsOf(cur, { destination, format });
+  const b = metricsOf(benchmark, { destination, format });
+  const useHook = format === "video" || (format === "unknown" && cur.videoPlay >= 100);
   const pairs: Array<[CreativePart, number | null, number | null]> = [
     ["ctr", m.ctrEff, b.ctrEff],
-    ["hook", m.hookRate, b.hookRate],
-    ["engagement", m.engagementRate, b.engagementRate],
   ];
+  if (useHook) pairs.push(["hook", m.hookRate, b.hookRate]);
+  // Görsel, mesaj ve formda etkileşim CTR kadar ayırt edicidir; videoda ikincil.
+  pairs.push(["engagement", m.engagementRate, b.engagementRate]);
   const ratios: number[] = [];
   let weakest: CreativePart | null = null;
   for (const [k, cv, bv] of pairs) {

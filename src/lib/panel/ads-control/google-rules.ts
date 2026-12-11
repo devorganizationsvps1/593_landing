@@ -44,6 +44,19 @@ export function gMetrics(t: GTotals): GMetrics {
   };
 }
 
+/** UI: TBM = tıklama başına maliyet (CPC). */
+export const TBM_LABEL = "TBM";
+/** UI: EBM = eylem / dönüşüm başına maliyet (CPA). */
+export const EBM_LABEL = "EBM";
+
+/** Hedefe göre ana maliyet etiketi. */
+export function googleCostLabel(goal: AdGoal, kind: TenantKind): string {
+  if (goal === "traffic") return TBM_LABEL;
+  if (goal === "other") return "CPM / maliyet";
+  if (kind === "ecommerce") return "ROAS / EBM";
+  return EBM_LABEL;
+}
+
 export const G_THRESHOLDS = {
   minImprCtr: 300,
   minClicksCvr: 100,
@@ -240,14 +253,25 @@ export function evaluateGoogleCampaign(i: GCampaignEval): Finding[] {
   if (goal !== "other" && b.cpc != null && m.cpc != null && m.cpc > b.cpc * (1 + T.cpcAboveAvgPct / 100) && i.cur.clicks >= 30) {
     out.push({
       code: "g-cpc-high",
-      // Trafik hedefinde tıklama maliyeti ana KPI'dır: uyarı düzeyi.
+      // Trafik hedefinde TBM ana KPI'dır: uyarı düzeyi.
       severity: goal === "traffic" ? "warning" : "info",
-      title: `CPC (${f1(m.cpc)}) ${goal === "traffic" ? "trafik" : "hesap"} ortalamasının %${f0((m.cpc / b.cpc - 1) * 100)} üstünde`,
-      action: "Kalite Puanı ve açık artırma analizi; marka dışıysa eşleme türü kontrol edilir.",
+      title: `TBM (${f1(m.cpc)}) ${goal === "traffic" ? "trafik" : "aynı yapı"} ortalamasının %${f0((m.cpc / b.cpc - 1) * 100)} üstünde`,
+      action: "Kalite Puanı ve açık artırma analizi; marka dışıysa eşleme türü kontrol edilir. PMax’te varlık grubu / sinyal gözden geçirilir.",
     });
   }
   if (goal === "traffic" && b.cpc != null && m.cpc != null && i.cur.clicks >= 30 && m.cpc <= b.cpc * 0.8) {
-    out.push({ code: "g-traffic-cheap", severity: "positive", title: `CPC trafik ortalamasının %${f0((1 - m.cpc / b.cpc) * 100)} altında: verimli tıklama`, action: "Bütçe kademeli artırılır; ziyaret kalitesi (GA4 etkileşim süresi) doğrulanır." });
+    out.push({ code: "g-traffic-cheap", severity: "positive", title: `TBM trafik ortalamasının %${f0((1 - m.cpc / b.cpc) * 100)} altında: verimli tıklama`, action: "Bütçe kademeli artırılır; ziyaret kalitesi (GA4 etkileşim süresi) doğrulanır." });
+  }
+  // PMax: Arama CTR / IS yok — varlık ve sinyal odaklı teşhis.
+  if ((i.channelType ?? "").toUpperCase() === "PERFORMANCE_MAX" || isPmaxCampaign(i.name)) {
+    if (sales && m.cpa != null && b.cpa != null && b.cpa > 0 && m.cpa >= b.cpa * 1.5 && i.cur.conv > 0) {
+      out.push({
+        code: "g-pmax-ebm-high",
+        severity: "warning",
+        title: `PMax EBM aynı yapı ortalamasının ${f1(m.cpa / b.cpa)} katı`,
+        action: "Öğe grubu varlıkları, kitle sinyalleri ve marka dışı arama terimleri (varsa) incelenir; hedef EBM sıkılaştırılabilir.",
+      });
+    }
   }
   if (goal === "traffic" && i.cur.conv > 0) {
     out.push({ code: "g-traffic-converts", severity: "info", title: `Tıklama hedefli ama ${f1(i.cur.conv)} dönüşüm getirdi`, action: "Dönüşüm tabanlı teklif stratejisiyle test edilebilir; bu kampanya satış KPI'larıyla yargılanmaz." });
@@ -472,3 +496,225 @@ export function evaluateKeywords(opts: { rows: KeywordRow[]; targetCpa: number |
   }
   return { byKey, general };
 }
+
+export type AdEvalRow = {
+  adId: string;
+  adName: string;
+  campaign: string;
+  adGroup: string;
+  channelType: string | null;
+  totals: GTotals;
+  goal: AdGoal;
+};
+
+/** Reklam düzeyi: zayıf CTR / pahalı EBM (Search RSA + diğer). */
+export function evaluateAds(opts: {
+  rows: AdEvalRow[];
+  targetCpa: number | null;
+  benchmark: GTotals;
+}): Map<string, Finding[]> {
+  const T = G_THRESHOLDS;
+  const out = new Map<string, Finding[]>();
+  const avg = gMetrics(opts.benchmark);
+  const refCpa = opts.targetCpa ?? avg.cpa;
+  const add = (k: string, f: Finding) => out.set(k, [...(out.get(k) ?? []), f]);
+
+  for (const r of opts.rows) {
+    const m = gMetrics(r.totals);
+    const search =
+      (r.channelType ?? "").toUpperCase() === "SEARCH" ||
+      (!r.channelType && !isPmaxCampaign(r.campaign) && !isNonSearchCampaign(r.campaign));
+    if (r.totals.impr < T.minImprCtr) continue;
+    if (search && m.ctr != null && avg.ctr != null && avg.ctr > 0 && m.ctr < avg.ctr / 2) {
+      add(r.adId, {
+        code: "g-ad-ctr-weak",
+        severity: "warning",
+        title: `Reklam CTR’ı (%${f1(m.ctr)}) hesap ortalamasının yarısının altında`,
+        action: "RSA başlık/açıklama yenilenir; zayıf varlıklar duraklatılır.",
+      });
+    }
+    if (
+      r.goal === "sales" &&
+      refCpa != null &&
+      r.totals.conv <= 0 &&
+      r.totals.cost >= refCpa * T.closeCpaMultiple
+    ) {
+      add(r.adId, {
+        code: "g-ad-no-conv",
+        severity: "critical",
+        title: `Reklam maliyeti EBM eşiğinin ${T.closeCpaMultiple} katını geçti, dönüşüm yok`,
+        action: "Duraklatılır veya RSA varyasyonu değiştirilir (önce dönüşüm takibi kontrol edilir).",
+      });
+    }
+    if (
+      r.goal === "sales" &&
+      m.cpa != null &&
+      avg.cpa != null &&
+      avg.cpa > 0 &&
+      r.totals.conv > 0 &&
+      m.cpa >= avg.cpa * 1.5
+    ) {
+      add(r.adId, {
+        code: "g-ad-ebm-high",
+        severity: "warning",
+        title: `Reklam EBM ortalamanın ${f1(m.cpa / avg.cpa)} katı`,
+        action: "Kazanan reklam korunur; pahalı varyasyon duraklatılır.",
+      });
+    }
+  }
+  return out;
+}
+
+export type GeoEvalRow = {
+  id: string;
+  locationName: string;
+  campaign: string;
+  channelType: string | null;
+  totals: GTotals;
+  goal: AdGoal;
+};
+
+/** Bölge: pahalı EBM / verimsiz TBM — Search ve PMax. */
+export function evaluateGeo(opts: {
+  rows: GeoEvalRow[];
+  targetCpa: number | null;
+  benchmark: GTotals;
+}): Map<string, Finding[]> {
+  const out = new Map<string, Finding[]>();
+  const avg = gMetrics(opts.benchmark);
+  const refCpa = opts.targetCpa ?? avg.cpa;
+  const add = (k: string, f: Finding) => out.set(k, [...(out.get(k) ?? []), f]);
+  const totalCost = opts.rows.reduce((s, r) => s + r.totals.cost, 0);
+
+  for (const r of opts.rows) {
+    const m = gMetrics(r.totals);
+    const share = totalCost > 0 ? (r.totals.cost / totalCost) * 100 : 0;
+    if (r.totals.clicks < 20 && r.totals.impr < 300) continue;
+    if (
+      r.goal === "sales" &&
+      m.cpa != null &&
+      refCpa != null &&
+      refCpa > 0 &&
+      r.totals.conv > 0 &&
+      m.cpa >= refCpa * 1.5 &&
+      share >= 5
+    ) {
+      add(r.id, {
+        code: "g-geo-ebm-high",
+        severity: "warning",
+        title: `${r.locationName}: EBM hedef/ortalamanın ${f1(m.cpa / refCpa)} katı (maliyet payı %${f0(share)})`,
+        action:
+          (r.channelType ?? "").toUpperCase() === "PERFORMANCE_MAX"
+            ? "PMax’te konum dışlaması veya teklif ayarı değerlendirilir; sinyal güçlendirilir."
+            : "Konum teklif ayarı düşürülür veya bölge hariç tutulur.",
+      });
+    }
+    if (
+      r.goal === "sales" &&
+      refCpa != null &&
+      r.totals.conv <= 0 &&
+      r.totals.cost >= refCpa * 2 &&
+      share >= 5
+    ) {
+      add(r.id, {
+        code: "g-geo-no-conv",
+        severity: "critical",
+        title: `${r.locationName}: harcama var, dönüşüm yok (pay %${f0(share)})`,
+        action: "Bölge hariç tutulur veya teklif önemli ölçüde düşürülür.",
+      });
+    }
+    if (
+      r.goal === "traffic" &&
+      m.cpc != null &&
+      avg.cpc != null &&
+      avg.cpc > 0 &&
+      m.cpc >= avg.cpc * 1.5 &&
+      share >= 5
+    ) {
+      add(r.id, {
+        code: "g-geo-tbm-high",
+        severity: "warning",
+        title: `${r.locationName}: TBM ortalamanın ${f1(m.cpc / avg.cpc)} katı`,
+        action: "Konum teklif çarpanı düşürülür.",
+      });
+    }
+  }
+  return out;
+}
+
+export type AuctionEvalRow = {
+  id: string;
+  campaign: string;
+  domain: string;
+  searchImpressionShare: number | null;
+  overlapRate: number | null;
+  positionAboveRate: number | null;
+  outrankingShare: number | null;
+};
+
+/**
+ * Açık artırma: yüksek rakip payı / üstümüzde pozisyon → TBM ve kalite aksiyonu.
+ * You = kendi domain değil; rakipler listelenir.
+ */
+export function evaluateAuction(opts: {
+  rows: AuctionEvalRow[];
+  ownDomains?: string[];
+}): { byKey: Map<string, Finding[]>; general: Finding[] } {
+  const byKey = new Map<string, Finding[]>();
+  const general: Finding[] = [];
+  const add = (k: string, f: Finding) => byKey.set(k, [...(byKey.get(k) ?? []), f]);
+  const own = new Set((opts.ownDomains ?? []).map((d) => d.toLowerCase()));
+
+  const rivals = opts.rows.filter((r) => !own.has(r.domain.toLowerCase()));
+  if (rivals.length === 0) return { byKey, general };
+
+  // Kampanya bazında en güçlü rakip.
+  const byCamp = new Map<string, AuctionEvalRow[]>();
+  for (const r of rivals) {
+    const list = byCamp.get(r.campaign) ?? [];
+    list.push(r);
+    byCamp.set(r.campaign, list);
+  }
+  for (const [campaign, list] of byCamp) {
+    const top = [...list].sort(
+      (a, b) => (b.searchImpressionShare ?? 0) - (a.searchImpressionShare ?? 0),
+    )[0];
+    if (!top || top.searchImpressionShare == null) continue;
+    if (top.searchImpressionShare >= 0.25) {
+      add(top.id, {
+        code: "g-auction-rival-share",
+        severity: "warning",
+        title: `${campaign}: ${top.domain} arama gösterim payı %${f0(top.searchImpressionShare * 100)}`,
+        action: "Kalite Puanı, reklam alakası ve TBM gözden geçirilir; gerekirse hedef EBM gevşetilerek görünürlük alınır.",
+      });
+    }
+    if ((top.positionAboveRate ?? 0) >= 0.4) {
+      add(top.id, {
+        code: "g-auction-above",
+        severity: "info",
+        title: `${top.domain} örtüşmede %${f0((top.positionAboveRate ?? 0) * 100)} üst sırada`,
+        action: "Üst/mutlak üst IS hedeflenir; marka kampanyası bütçesi korunur.",
+      });
+    }
+    if ((top.outrankingShare ?? 0) >= 0.35) {
+      add(top.id, {
+        code: "g-auction-outrank",
+        severity: "warning",
+        title: `${top.domain} açık artırmada sık önde (outrank %${f0((top.outrankingShare ?? 0) * 100)})`,
+        action: "Teklif stratejisi ve Kalite Puanı iyileştirilir; zayıf kelimeler daraltılır.",
+      });
+    }
+  }
+
+  const bigRivals = rivals.filter((r) => (r.searchImpressionShare ?? 0) >= 0.3);
+  if (bigRivals.length >= 3) {
+    general.push({
+      code: "g-auction-crowded",
+      severity: "info",
+      title: `${bigRivals.length} rakip domain %30+ gösterim payı gösteriyor`,
+      action: "Açık artırma yoğun: uzun kuyruk kelimeler ve marka savunması önceliklendirilir.",
+    });
+  }
+  return { byKey, general };
+}
+

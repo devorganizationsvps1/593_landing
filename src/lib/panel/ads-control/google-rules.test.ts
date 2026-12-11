@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   addG,
   emptyG,
+  evaluateAds,
+  evaluateAuction,
+  evaluateGeo,
   evaluateGoogleCampaign,
   evaluateKeywords,
   evaluateSearchTerms,
@@ -171,5 +174,89 @@ describe("traffic campaigns are judged by clicks, not conversions", () => {
     expect(codes(sales.get("Trafik~AG~ürün fiyat") ?? [])).toContain("g-term-no-conv");
     const traffic = evaluateSearchTerms({ rows: [{ ...row, goal: "traffic" }], keywordTexts: new Set(), targetCpa: 100, benchmark: trafficBench });
     expect(traffic.get("Trafik~AG~ürün fiyat") ?? []).toEqual([]);
+  });
+});
+
+describe("ads / geo / auction control rules", () => {
+  it("flags weak Search ad CTR and no-conversion ads", () => {
+    const f = evaluateAds({
+      rows: [
+        {
+          adId: "1",
+          adName: "RSA A",
+          campaign: "Arama",
+          adGroup: "AG",
+          channelType: "SEARCH",
+          totals: g({ cost: 250, impr: 20_000, clicks: 100 }),
+          goal: "sales",
+        },
+      ],
+      targetCpa: 100,
+      benchmark: bench,
+    });
+    expect(codes(f.get("1") ?? [])).toContain("g-ad-no-conv");
+  });
+
+  it("flags expensive geo EBM on sales campaigns", () => {
+    const f = evaluateGeo({
+      rows: [
+        {
+          id: "c~istanbul",
+          locationName: "İstanbul",
+          campaign: "PMax",
+          channelType: "PERFORMANCE_MAX",
+          totals: g({ cost: 500, impr: 10_000, clicks: 200, conv: 2 }),
+          goal: "sales",
+        },
+        {
+          id: "c~izmir",
+          locationName: "İzmir",
+          campaign: "PMax",
+          channelType: "PERFORMANCE_MAX",
+          totals: g({ cost: 100, impr: 5_000, clicks: 80, conv: 5 }),
+          goal: "sales",
+        },
+      ],
+      targetCpa: 50,
+      benchmark: bench,
+    });
+    expect(codes(f.get("c~istanbul") ?? [])).toContain("g-geo-ebm-high");
+  });
+
+  it("flags rival auction share", () => {
+    const { byKey, general } = evaluateAuction({
+      rows: [
+        {
+          id: "c~rakip.com",
+          campaign: "Arama Marka",
+          domain: "rakip.com",
+          searchImpressionShare: 0.4,
+          overlapRate: 0.5,
+          positionAboveRate: 0.5,
+          outrankingShare: 0.4,
+        },
+      ],
+    });
+    expect(codes(byKey.get("c~rakip.com") ?? [])).toContain("g-auction-rival-share");
+    expect(codes(byKey.get("c~rakip.com") ?? [])).toContain("g-auction-above");
+    expect(general.length).toBe(0);
+  });
+
+  it("adds PMax EBM finding on expensive performance max", () => {
+    const cur = g({ cost: 900, impr: 30_000, clicks: 600, conv: 10, convValue: 1000 });
+    const f = codes(
+      evaluateGoogleCampaign({
+        cur,
+        prev: null,
+        benchmark: bench,
+        kind: "ecommerce",
+        targetCpa: 40,
+        name: "PMax Feed",
+        shares: null,
+        goal: "sales",
+        channelType: "PERFORMANCE_MAX",
+      }),
+    );
+    expect(f).toContain("g-pmax-ebm-high");
   });
 });

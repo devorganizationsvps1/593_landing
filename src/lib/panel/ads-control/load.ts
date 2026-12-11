@@ -17,11 +17,13 @@ import {
   emptyTotals,
   metricsOf,
   previousRange,
+  resolveCreativeFormat,
   resolveStructure,
   type AdDestination,
   type AdGoal,
   type AdStructure,
   type Assessment,
+  type CreativeFormat,
   type CreativeRead,
   type Metrics,
   type RawRow,
@@ -71,6 +73,8 @@ export type ControlRow = {
   goal: AdGoal;
   /** Reklamın götürdüğü yer (web sitesi / profil / mesaj …). */
   destination: AdDestination;
+  /** Video / görsel — hook yalnızca videoda. */
+  format: CreativeFormat;
   /** Ham yapı: kampanya hedefi, set optimizasyonu, yönlendirme. */
   structure: {
     objective: string;
@@ -81,7 +85,7 @@ export type ControlRow = {
     /** Kampanyada farklı hedef/yönlendirmede setler var (baskın olan gösterilir). */
     mixed: boolean;
   };
-  /** Kreatif okuması (CTR, kanca, etkileşim grup ortalamasına göre) — her satırda. */
+  /** Kreatif okuması — format + aynı yapı ortalamasına göre. */
   creative: CreativeRead;
   totals: Totals;
   metrics: Metrics;
@@ -509,6 +513,7 @@ export async function loadControlSnapshot(opts: {
         adsetId: true,
         linkUrl: true,
         updatedTime: true,
+        objectType: true,
         creativeId: true,
         imageHash: true,
         effectiveObjectStoryId: true,
@@ -658,6 +663,10 @@ export async function loadControlSnapshot(opts: {
   // Kıyas tabanı hedef grubudur: trafik / profil kampanyası satış ortalamasıyla yargılanmaz.
   const goalCur = byGoal(emptyTotals);
   const goalPrev = byGoal(emptyTotals);
+  /** Satış içinde site / mesaj / form ayrı kıyaslanır. */
+  const structureCur = new Map<string, Totals>();
+  const structureKey = (goal: AdGoal, destination: AdDestination) =>
+    `${goal}|${destination}`;
   const daily = emptySeries(startDate, endDate);
   const prevDaily = emptySeries(prevRange.start, prevRange.end);
   const dayIndex = new Map<string, DayTotals[]>();
@@ -716,6 +725,12 @@ export async function loadControlSnapshot(opts: {
     const cur = inCur(r.date);
     addRow(cur ? summaryCur : summaryPrev, raw);
     addRow(cur ? goalCur[st.goal] : goalPrev[st.goal], raw);
+    if (cur) {
+      const sk = structureKey(st.goal, st.destination);
+      const peer = structureCur.get(sk) ?? emptyTotals();
+      addRow(peer, raw);
+      structureCur.set(sk, peer);
+    }
     const day = dayIndex.get(ymdOf(r.date))?.[AD_GOALS.indexOf(st.goal)];
     if (day) {
       const a = raw.actions ?? {};
@@ -763,7 +778,12 @@ export async function loadControlSnapshot(opts: {
   const rowOf = (g: Group, level: "campaign" | "adset" | "ad", remarketing: boolean): ControlRow => {
     const learning = isLearning(g);
     const { goal, destination } = g.structure;
-    const benchmark = goalCur[goal];
+    const peer = structureCur.get(structureKey(goal, destination));
+    // Aynı hedef+yönlendirme yeterli harcama varsa o kıyas; değilse hedef grubu.
+    const benchmark =
+      peer && peer.spend >= minSpend && peer.impressions >= 1000
+        ? peer
+        : goalCur[goal];
     const changed =
       isMeaningfulChangeSince(g.changeSince) &&
       g.afterChange.spend > 0 &&
@@ -775,6 +795,12 @@ export async function loadControlSnapshot(opts: {
     const calendarPrev = g.prev.impressions > 0 ? g.prev : null;
     // Değişiklik varsa gidişat önce “önceki kreatif/yapı” ile; yoksa takvim önceki dönem.
     const trendPrev = changePrev ?? calendarPrev;
+    const format = resolveCreativeFormat({
+      objectType: level === "ad" ? metaById.get(g.id)?.objectType : null,
+      videoPlay: primary.videoPlay,
+      impressions: primary.impressions,
+    });
+    const metricOpts = { destination, format };
     let changeWindow: ControlChangeWindow | null = null;
     if (isMeaningfulChangeSince(g.changeSince) && g.changeSince && g.changeKind && g.changeKind !== "meta") {
       let prevDays = 0;
@@ -826,6 +852,7 @@ export async function loadControlSnapshot(opts: {
       parent: g.parent,
       goal,
       destination,
+      format,
       structure: {
         objective: g.structure.objective,
         optimizationGoal: g.structure.optimizationGoal,
@@ -833,10 +860,15 @@ export async function loadControlSnapshot(opts: {
         inferred: g.structure.inferred,
         mixed: g.mixed,
       },
-      creative: creativeInterest({ cur: primary, benchmark }),
+      creative: creativeInterest({
+        cur: primary,
+        benchmark,
+        format,
+        destination,
+      }),
       totals: primary,
-      metrics: metricsOf(primary),
-      prevMetrics: trendPrev ? metricsOf(trendPrev) : null,
+      metrics: metricsOf(primary, metricOpts),
+      prevMetrics: trendPrev ? metricsOf(trendPrev, metricOpts) : null,
       assessment: assess({
         cur: primary,
         prev: trendPrev,
@@ -845,6 +877,7 @@ export async function loadControlSnapshot(opts: {
         minSpend,
         goal,
         destination,
+        format,
       }),
       findings:
         primary.spend >= minSpend
@@ -855,6 +888,7 @@ export async function loadControlSnapshot(opts: {
               kind,
               goal,
               destination,
+              format,
               objective: g.structure.objective,
               targetCpa,
               remarketing,

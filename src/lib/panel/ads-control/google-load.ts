@@ -1,7 +1,10 @@
 import { prisma } from "@/lib/db";
 import { istanbulYmd, ymdToUtcDate } from "@/lib/date/tr";
 import {
+  fetchAdsAds,
+  fetchAdsAuctionInsights,
   fetchAdsCampaignLostShare,
+  fetchAdsGeoPerformance,
   fetchAdsKeywords,
   fetchAdsSearchTerms,
 } from "@/lib/integrations/google/ads";
@@ -11,6 +14,9 @@ import { AD_GOALS, previousRange, type AdGoal, type TenantKind } from "./core";
 import {
   addG,
   emptyG,
+  evaluateAds,
+  evaluateAuction,
+  evaluateGeo,
   evaluateGoogleCampaign,
   evaluateKeywords,
   evaluateSearchTerms,
@@ -69,7 +75,7 @@ export type GGoalSummary = {
 export type GDay = { date: string; goals: Record<AdGoal, GTotals> };
 
 export type GAction = {
-  level: "campaign" | "term" | "keyword";
+  level: "campaign" | "term" | "keyword" | "ad" | "geo" | "auction";
   goal: AdGoal;
   name: string;
   parent: string;
@@ -77,6 +83,33 @@ export type GAction = {
   spend: number;
   title: string;
   action: string;
+};
+
+/** Reklam satırı (RSA / diğer). */
+export type GAdRow = GRow & {
+  channelType: string | null;
+  adType: string | null;
+};
+
+/** Bölge satırı. */
+export type GGeoRow = GRow & {
+  channelType: string | null;
+  locationName: string;
+};
+
+/** Açık artırma rakip satırı. */
+export type GAuctionRow = {
+  id: string;
+  campaign: string;
+  campaignId: string;
+  domain: string;
+  searchImpressionShare: number | null;
+  overlapRate: number | null;
+  positionAboveRate: number | null;
+  topImpressionPercentage: number | null;
+  absoluteTopImpressionPercentage: number | null;
+  outrankingShare: number | null;
+  findings: Finding[];
 };
 
 export type GoogleControlSnapshot = {
@@ -113,6 +146,9 @@ export type GoogleControlSnapshot = {
   campaigns: GCampaignRow[];
   terms: GRow[];
   keywords: GRow[];
+  ads: GAdRow[];
+  geos: GGeoRow[];
+  auctions: GAuctionRow[];
   generalFindings: Finding[];
   irrelevantSharePct: number | null;
   actions: GAction[];
@@ -206,6 +242,9 @@ export async function loadGoogleControlSnapshot(opts: {
     campaigns: [] as GCampaignRow[],
     terms: [] as GRow[],
     keywords: [] as GRow[],
+    ads: [] as GAdRow[],
+    geos: [] as GGeoRow[],
+    auctions: [] as GAuctionRow[],
     generalFindings: [] as Finding[],
     irrelevantSharePct: null,
     actions: [] as GAction[],
@@ -256,11 +295,17 @@ export async function loadGoogleControlSnapshot(opts: {
   >();
   let termRows: Awaited<ReturnType<typeof fetchAdsSearchTerms>> = [];
   let kwRows: Awaited<ReturnType<typeof fetchAdsKeywords>> = [];
+  let adRows: Awaited<ReturnType<typeof fetchAdsAds>> = [];
+  let geoRows: Awaited<ReturnType<typeof fetchAdsGeoPerformance>> = [];
+  let auctionRows: Awaited<ReturnType<typeof fetchAdsAuctionInsights>> = [];
   if (customerId) {
-    const [sh, st, kw] = await Promise.allSettled([
+    const [sh, st, kw, adsLive, geoLive, auctionLive] = await Promise.allSettled([
       fetchAdsCampaignLostShare({ customerId, from: startDate, to: endDate }),
       fetchAdsSearchTerms({ customerId, from: startDate, to: endDate, tenantType: kind }),
       fetchAdsKeywords({ customerId, from: startDate, to: endDate, tenantType: kind }),
+      fetchAdsAds({ customerId, from: startDate, to: endDate, tenantType: kind }),
+      fetchAdsGeoPerformance({ customerId, from: startDate, to: endDate }),
+      fetchAdsAuctionInsights({ customerId, from: startDate, to: endDate }),
     ]);
     const msg = (r: PromiseRejectedResult) => (r.reason instanceof Error ? r.reason.message : String(r.reason));
     if (sh.status === "fulfilled") {
@@ -280,6 +325,12 @@ export async function loadGoogleControlSnapshot(opts: {
     else liveErrors.push(`Arama terimleri: ${msg(st)}`);
     if (kw.status === "fulfilled") kwRows = kw.value;
     else liveErrors.push(`Anahtar kelimeler: ${msg(kw)}`);
+    if (adsLive.status === "fulfilled") adRows = adsLive.value;
+    else liveErrors.push(`Reklamlar: ${msg(adsLive)}`);
+    if (geoLive.status === "fulfilled") geoRows = geoLive.value;
+    else liveErrors.push(`Bölgeler: ${msg(geoLive)}`);
+    if (auctionLive.status === "fulfilled") auctionRows = auctionLive.value;
+    else liveErrors.push(`Açık artırma: ${msg(auctionLive)}`);
   } else {
     liveErrors.push("Google Ads hesabı bağlı değil");
   }
@@ -402,7 +453,85 @@ export async function loadGoogleControlSnapshot(opts: {
     }))
     .sort(bySpend);
 
-  const generalFindings = [...kwFind.general];
+  const adInputs = adRows.map((r) => ({
+    adId: r.adId,
+    adName: r.adName,
+    campaign: r.campaign,
+    adGroup: r.adGroup,
+    channelType: r.channelType,
+    totals: toT(r),
+    goal: goalOfName(r.campaign),
+  }));
+  const adFind = evaluateAds({ rows: adInputs, targetCpa, benchmark: salesBench });
+  const ads: GAdRow[] = adInputs
+    .map((r) => ({
+      id: r.adId,
+      name: r.adName,
+      parent: `${r.campaign} › ${r.adGroup}`,
+      goal: r.goal,
+      channelType: r.channelType,
+      adType: adRows.find((a) => a.adId === r.adId)?.adType ?? null,
+      totals: r.totals,
+      metrics: gMetrics(r.totals),
+      prevMetrics: null,
+      findings: adFind.get(r.adId) ?? [],
+    }))
+    .sort(bySpend);
+
+  const geoInputs = geoRows.map((r) => ({
+    id: `${r.campaignId}~${r.locationId}`,
+    locationName: r.locationName,
+    campaign: r.campaign,
+    channelType: r.channelType,
+    totals: toT(r),
+    goal: goalOfName(r.campaign),
+  }));
+  const geoFind = evaluateGeo({ rows: geoInputs, targetCpa, benchmark: salesBench });
+  const geos: GGeoRow[] = geoInputs
+    .map((r) => ({
+      id: r.id,
+      name: r.locationName,
+      parent: r.campaign,
+      goal: r.goal,
+      channelType: r.channelType,
+      locationName: r.locationName,
+      totals: r.totals,
+      metrics: gMetrics(r.totals),
+      prevMetrics: null,
+      findings: geoFind.get(r.id) ?? [],
+    }))
+    .sort(bySpend);
+
+  const auctionInputs = auctionRows.map((r) => ({
+    id: `${r.campaignId}~${r.domain}`,
+    campaign: r.campaign,
+    domain: r.domain,
+    searchImpressionShare: r.searchImpressionShare,
+    overlapRate: r.overlapRate,
+    positionAboveRate: r.positionAboveRate,
+    outrankingShare: r.outrankingShare,
+  }));
+  const auctionFind = evaluateAuction({ rows: auctionInputs });
+  const auctions: GAuctionRow[] = auctionRows
+    .map((r) => ({
+      id: `${r.campaignId}~${r.domain}`,
+      campaign: r.campaign,
+      campaignId: r.campaignId,
+      domain: r.domain,
+      searchImpressionShare: r.searchImpressionShare,
+      overlapRate: r.overlapRate,
+      positionAboveRate: r.positionAboveRate,
+      topImpressionPercentage: r.topImpressionPercentage,
+      absoluteTopImpressionPercentage: r.absoluteTopImpressionPercentage,
+      outrankingShare: r.outrankingShare,
+      findings: auctionFind.byKey.get(`${r.campaignId}~${r.domain}`) ?? [],
+    }))
+    .sort(
+      (a, b) =>
+        (b.searchImpressionShare ?? 0) - (a.searchImpressionShare ?? 0),
+    );
+
+  const generalFindings = [...kwFind.general, ...auctionFind.general];
   if (irr.total > 0 && irr.sharePct >= 15) {
     generalFindings.push({ code: "g-irrelevant-share", severity: "warning", title: `İlk 50 arama teriminde harcamanın %${Math.round(irr.sharePct)}'i bilgi amaçlı/alakasız terimlerde (eşik %15–20)`, action: "Hesap düzeyi negatif listesi genişletilir." });
   }
@@ -411,11 +540,27 @@ export async function loadGoogleControlSnapshot(opts: {
     ...campaigns.map((r) => ({ level: "campaign" as const, r })),
     ...terms.map((r) => ({ level: "term" as const, r })),
     ...keywords.map((r) => ({ level: "keyword" as const, r })),
+    ...ads.map((r) => ({ level: "ad" as const, r })),
+    ...geos.map((r) => ({ level: "geo" as const, r })),
   ].flatMap(({ level, r }) =>
     r.findings
       .filter((f) => f.severity === "critical" || f.severity === "warning")
       .map((f) => ({ level, goal: r.goal, name: r.name, parent: r.parent, severity: f.severity, spend: r.totals.cost, title: f.title, action: f.action })),
   );
+  for (const a of auctions) {
+    for (const f of a.findings.filter((x) => x.severity === "critical" || x.severity === "warning")) {
+      cand.push({
+        level: "auction",
+        goal: goalOfName(a.campaign),
+        name: a.domain,
+        parent: a.campaign,
+        severity: f.severity,
+        spend: 0,
+        title: f.title,
+        action: f.action,
+      });
+    }
+  }
   const seen = new Set<string>();
   const actions = topActions(cand, 500)
     .filter((a) => {
@@ -461,6 +606,9 @@ export async function loadGoogleControlSnapshot(opts: {
     campaigns,
     terms,
     keywords,
+    ads,
+    geos,
+    auctions,
     generalFindings,
     irrelevantSharePct: irr.total > 0 ? irr.sharePct : null,
     actions,

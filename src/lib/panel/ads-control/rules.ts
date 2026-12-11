@@ -6,14 +6,19 @@
 import {
   CREATIVE_PART_LABEL,
   creativeInterest,
+  DESTINATION_LABEL,
   goalGroupName,
   metricsOf,
+  primaryConversions,
+  resolveCreativeFormat,
+  salesLeadLabel,
   THRESHOLDS,
   tracksLpv,
   trafficCost,
   visitCostLabel,
   type AdDestination,
   type AdGoal,
+  type CreativeFormat,
   type CreativePart,
   type TenantKind,
   type Totals,
@@ -92,16 +97,18 @@ export function isRemarketingName(...names: string[]): boolean {
 export type EvalInput = {
   cur: Totals;
   prev: Totals | null;
-  /** Kıyas tabanı: satırın hedef grubunun (satış / trafik / diğer) marka toplamı. */
+  /** Kıyas tabanı: satırın hedef+yönlendirme yapısının marka toplamı. */
   benchmark: Totals;
   kind: TenantKind;
   /** Analiz hedefi (reklam seti yapısından) — varsayılan "sales". */
   goal?: AdGoal;
   /** Yönlendirme — LPV / huni kuralları yalnızca web sitesinde uygulanır. */
   destination?: AdDestination;
+  /** Video / görsel — hook yalnızca videoda. */
+  format?: CreativeFormat;
   /** Kampanya hedefi (Meta objective) — yapı uyumsuzluğu teşhisi için. */
   objective?: string;
-  /** Hedef CPA (TenantThreshold.cplTarget) — yoksa null, marka ortalaması kullanılır. */
+  /** Hedef CPA (TenantThreshold.cplTarget) — yoksa null, yapı ortalaması kullanılır. */
   targetCpa: number | null;
   remarketing: boolean;
   /** İlk harcama son 7 günde ve önceki dönemde veri yok. */
@@ -229,42 +236,104 @@ const CREATIVE_WEAK_ACTION: Record<CreativePart, string> = {
 };
 
 /**
- * Kreatif okuması — hedef ne olursa olsun her kampanya, set ve reklamda çalışır.
- * CTR, kanca ve etkileşim hedef grubunun ortalamasına oranlanır.
+ * Kreatif okuması — format (video/görsel) ve yönlendirmeye göre bileşenler.
+ * Görselde kanca yok; mesaj/formda etkileşim CTR kadar kritik.
  */
-export function creativeFindings(opts: { cur: Totals; benchmark: Totals }): Finding[] {
-  const c = creativeInterest(opts);
+export function creativeFindings(opts: {
+  cur: Totals;
+  benchmark: Totals;
+  format?: CreativeFormat;
+  destination?: AdDestination;
+}): Finding[] {
+  const format =
+    opts.format ??
+    resolveCreativeFormat({
+      videoPlay: opts.cur.videoPlay,
+      impressions: opts.cur.impressions,
+    });
+  const c = creativeInterest({
+    cur: opts.cur,
+    benchmark: opts.benchmark,
+    format,
+    destination: opts.destination,
+  });
   if (c.score == null) return [];
   const part = c.weakest;
   const partText =
     part && c.parts[part] != null
       ? ` (en zayıf: ${CREATIVE_PART_LABEL[part]} ${f1(c.parts[part] ?? 0)}×)`
       : "";
+  const formatNote = format === "image" ? "görsel" : format === "video" ? "video" : "kreatif";
   if (c.level === "low") {
-    return [{ code: "creative-weak", severity: "warning", title: `Kreatif ilgisi zayıf: grup ortalamasının ${f1(c.score)} katı${partText}`, action: part ? CREATIVE_WEAK_ACTION[part] : "Hook ve görsel yenilenir." }];
+    return [
+      {
+        code: "creative-weak",
+        severity: "warning",
+        title: `${formatNote} ilgisi zayıf: aynı yapı ortalamasının ${f1(c.score)} katı${partText}`,
+        action:
+          part === "hook" && format === "image"
+            ? CREATIVE_WEAK_ACTION.ctr
+            : part
+              ? CREATIVE_WEAK_ACTION[part]
+              : format === "video"
+                ? "İlk 3 sn ve CTA yenilenir."
+                : "Görsel, başlık ve CTA yenilenir.",
+      },
+    ];
   }
   if (c.level === "high") {
-    return [{ code: "creative-strong", severity: "positive", title: `Kreatif ilgi çekiyor: grup ortalamasının ${f1(c.score)} katı`, action: "Varyasyonları üretilir ve diğer setlere taşınır; yorulmaya karşı sıklık izlenir." }];
+    return [
+      {
+        code: "creative-strong",
+        severity: "positive",
+        title: `${formatNote} ilgi çekiyor: aynı yapı ortalamasının ${f1(c.score)} katı`,
+        action: "Varyasyonları üretilir ve aynı yapıdaki diğer setlere taşınır; sıklık izlenir.",
+      },
+    ];
   }
   return [];
 }
 
 /**
- * Tek satır (kampanya / set / reklam) için teşhisler: yapıya (hedef + yönlendirme)
+ * Tek satır (kampanya / set / reklam) için teşhisler: yapıya (hedef + yönlendirme + format)
  * göre KPI kuralları + her satırda kreatif okuması.
  */
 export function evaluateEntity(i: EvalInput): Finding[] {
-  const out = evaluateStructure(i);
+  const format =
+    i.format ??
+    resolveCreativeFormat({
+      videoPlay: i.cur.videoPlay,
+      impressions: i.cur.impressions,
+    });
+  const out = evaluateStructure({ ...i, format });
   if (out.some((f) => f.code === "min-data")) return out;
-  return [...out, ...creativeFindings({ cur: i.cur, benchmark: i.benchmark })];
+  return [
+    ...out,
+    ...creativeFindings({
+      cur: i.cur,
+      benchmark: i.benchmark,
+      format,
+      destination: i.destination,
+    }),
+  ];
 }
 
 function evaluateStructure(i: EvalInput): Finding[] {
   const T = RULE_THRESHOLDS;
   const out: Finding[] = [];
-  const m = metricsOf(i.cur);
-  const b = metricsOf(i.benchmark);
   const goal = i.goal ?? "sales";
+  const destination = i.destination ?? "unknown";
+  const format =
+    i.format ??
+    resolveCreativeFormat({
+      videoPlay: i.cur.videoPlay,
+      impressions: i.cur.impressions,
+    });
+  const metricOpts = { destination, format };
+  const m = metricsOf(i.cur, metricOpts);
+  const b = metricsOf(i.benchmark, metricOpts);
+  const conv = primaryConversions(i.cur, destination);
+  const salesLabel = salesLeadLabel(i.kind, destination);
 
   if (i.cur.impressions < T.minImpressionsCtr) {
     return [{ code: "min-data", severity: "info", title: `Veri az (${i.cur.impressions} gösterim; CTR yorumu için en az ${T.minImpressionsCtr})`, action: "Karar verilmez; veri biriktirilir." }];
@@ -273,7 +342,10 @@ function evaluateStructure(i: EvalInput): Finding[] {
     out.push({ code: "learning", severity: "info", title: "Öğrenme aşamasında olabilir (ilk 7 gün): dalgalanma normal", action: "3–7 gün dokunulmaz; sadece ciddi kayıpta müdahale." });
   }
 
-  const p = i.prev && i.prev.impressions >= T.minImpressionsCtr ? metricsOf(i.prev) : null;
+  const p =
+    i.prev && i.prev.impressions >= T.minImpressionsCtr
+      ? metricsOf(i.prev, metricOpts)
+      : null;
 
   // Trend tabloları
   if (p) {
@@ -297,7 +369,7 @@ function evaluateStructure(i: EvalInput): Finding[] {
     }
     const ctrCh = pctDelta(m.ctrEff, p.ctrEff);
     if (ctrCh != null && ctrCh <= -T.ctrDropActionPct && !out.some((f) => f.code === "creative-fatigue")) {
-      out.push({ code: "ctr-drop", severity: "warning", title: `CTR %${f1(Math.abs(ctrCh))} düştü (erken uyarı: önce CTR düşer, CPA en son bozulur)`, action: "CPA'nın bozulması beklenmez; %20 düşüş aksiyon sinyalidir." });
+      out.push({ code: "ctr-drop", severity: "warning", title: `CTR %${f1(Math.abs(ctrCh))} düştü (erken uyarı: önce CTR düşer, ${salesLabel} en son bozulur)`, action: `${salesLabel} bozulması beklenmez; %20 düşüş aksiyon sinyalidir.` });
     }
   }
 
@@ -309,21 +381,47 @@ function evaluateStructure(i: EvalInput): Finding[] {
     out.push({ code: "freq-high", severity: "warning", title: `Sıklık yüksek (${f1(m.frequency)}; sınır ${freqLimit}). Not: günlük ortalama hesaplanır, 7 günlük sıklık daha yüksek olabilir`, action: "CTR'ı izle; düşüyorsa yeni kreatif." });
   }
 
-  // İlgi çekmeme (sayfa 8) — bilinirlik/etkileşim hedefinde tıklama beklenmez, kurallar atlanır.
+  // İlgi çekmeme — bilinirlik/etkileşim hedefinde tıklama beklenmez.
   const clickGoal = goal !== "other";
+  const websiteLike = destination === "website" || destination === "unknown";
   if (clickGoal) {
     if (m.linkCtr != null && b.linkCtr != null && b.linkCtr > 0 && m.linkCtr < b.linkCtr / 2) {
-      out.push({ code: "ctr-half-of-avg", severity: "warning", title: `Bağlantı CTR'ı (%${f1(m.linkCtr)}) grup ortalamasının (%${f1(b.linkCtr)}) yarısının altında: kreatif tutmamış`, action: "Kapat veya hook/görseli kökten değiştir." });
+      out.push({
+        code: "ctr-half-of-avg",
+        severity: "warning",
+        title: `Bağlantı CTR'ı (%${f1(m.linkCtr)}) aynı yapı ortalamasının (%${f1(b.linkCtr)}) yarısının altında: kreatif tutmamış`,
+        action:
+          format === "video"
+            ? "Kapat veya ilk 3 sn / CTA kökten değiştir."
+            : "Kapat veya görsel/başlık kökten değiştir.",
+      });
     } else if (m.linkCtr != null && m.linkCtr < T.weakLinkCtr) {
-      out.push({ code: "link-ctr-weak", severity: "info", title: `Bağlantı CTR'ı %${f1(m.linkCtr)} (zayıf eşik %${T.weakLinkCtr})`, action: "Remarketing değilse hook ve görsel gözden geçirilir." });
+      out.push({
+        code: "link-ctr-weak",
+        severity: "info",
+        title: `Bağlantı CTR'ı %${f1(m.linkCtr)} (zayıf eşik %${T.weakLinkCtr})`,
+        action:
+          format === "video"
+            ? "Remarketing değilse hook ve CTA gözden geçirilir."
+            : "Remarketing değilse görsel ve CTA gözden geçirilir.",
+      });
     }
-    if (m.ctr != null && m.linkCtr != null && m.linkCtr > 0 && m.ctr / m.linkCtr > T.allCtrToLinkRatio) {
+    // Site dışı yapılarda “tıklama siteye gitmiyor” teşhisi yanıltıcıdır.
+    if (
+      websiteLike &&
+      m.ctr != null &&
+      m.linkCtr != null &&
+      m.linkCtr > 0 &&
+      m.ctr / m.linkCtr > T.allCtrToLinkRatio
+    ) {
       out.push({ code: "all-ctr-gap", severity: "warning", title: "Tüm CTR, bağlantı CTR'ının 3 katından fazla: tıklamalar siteye gitmiyor (profil/yorum/görsel)", action: "CTA ve yerleşim kontrol edilir." });
     }
   }
 
-  // Hook / hold (video)
-  if (i.cur.videoPlay >= 100 && m.hookRate != null) {
+  // Hook / hold — yalnızca video kreatif.
+  const videoCreative =
+    format === "video" || (format === "unknown" && i.cur.videoPlay >= 100);
+  if (videoCreative && i.cur.videoPlay >= 100 && m.hookRate != null) {
     const hook = m.hookRate;
     const hold = m.holdRate;
     if (hook < T.hookWeak) {
@@ -331,53 +429,193 @@ function evaluateStructure(i: EvalInput): Finding[] {
     } else if (hook >= T.hookGood && hold != null && hold < T.holdWeak) {
       out.push({ code: "hold-weak", severity: "warning", title: `Hook iyi (%${f1(hook)}) ama hold kötü (%${f1(hold)}): video uzun veya yavaş`, action: "Kısalt, ürünü ve faydayı erkene al." });
     } else if (clickGoal && hook >= T.hookGood && hold != null && hold >= T.holdWeak && m.linkCtr != null && m.linkCtr < T.weakLinkCtr) {
-      out.push({ code: "watch-no-click", severity: "warning", title: "Hook ve hold iyi, CTR kötü: izleniyor ama eyleme dönmüyor", action: "Net CTA, fiyat/teklif, aciliyet (stok, süre)." });
+      out.push({
+        code: "watch-no-click",
+        severity: "warning",
+        title:
+          destination === "messaging"
+            ? "Hook ve hold iyi, CTR kötü: izleniyor ama mesaja dönmüyor"
+            : destination === "form"
+              ? "Hook ve hold iyi, CTR kötü: izleniyor ama form açılmıyor"
+              : "Hook ve hold iyi, CTR kötü: izleniyor ama eyleme dönmüyor",
+        action:
+          destination === "messaging"
+            ? "WhatsApp CTA netleştirilir; teklif ve ilk mesaj metni güçlendirilir."
+            : destination === "form"
+              ? "Form açma CTA’sı ve teklif netleştirilir; form alan sayısı azaltılır."
+              : "Net CTA, fiyat/teklif, aciliyet (stok, süre).",
+      });
     }
   }
 
-  // Ziyaret hedefi (web trafiği / profil): ziyaret maliyeti — satış KPI'larıyla yargılanmaz.
+  // Ziyaret hedefi (web / profil): satış KPI'larıyla yargılanmaz.
   if (goal === "traffic" || goal === "profile") {
     out.push(...evaluateVisits(i, out));
     return out;
   }
   if (goal === "other") return out;
 
-  // Huni: yalnızca e-ticaret ve web sitesine yönlenen yapı (form / mesajda sayfa adımı yoktur).
-  const destination = i.destination ?? "unknown";
-  if (i.kind === "ecommerce" && (destination === "website" || destination === "unknown")) {
-    const steps: Array<{ name: string; v: number | null; weak: number; den: number; action: string }> = [
-      { name: "LPV / bağlantı tıklaması", v: m.lpvRate, weak: T.lpvRateWeak, den: i.cur.linkClicks, action: "PageSpeed testi, yerleşim kırılımı, link kontrolü; optimizasyonu LPV'ye almayı düşün." },
-      { name: "Sepete ekleme / LPV", v: m.atcRate, weak: T.atcRateWeak, den: i.cur.lpv, action: "Reklam-sayfa eşleşmesi, stok, fiyat, fotoğraf, yorum ve iade bilgisi kontrolü (kreatif değil, sayfa ve teklif)." },
-      { name: "Ödeme başlatma / sepete ekleme", v: m.icRate, weak: T.icRateWeak, den: i.cur.addToCart, action: "Kargo bilgisini ürün sayfasına taşı, misafir ödeme aç, minimum tutarı kontrol et." },
-      { name: "Satın alma / ödeme başlatma", v: m.buyRate, weak: T.buyRateWeak, den: i.cur.checkout, action: "Ödeme sayfası test satın alması; taksit/kapıda ödeme, 3D Secure, güven. Bütçe artırmak parayı boşa harcar." },
-    ];
-    let worst: { s: (typeof steps)[number]; gap: number } | null = null;
-    for (const s of steps) {
-      if (s.v == null || s.den < T.minLinkClicksCvr / 2) continue;
-      if (s.v < s.weak) {
-        const gap = s.v / s.weak;
-        if (!worst || gap < worst.gap) worst = { s, gap };
-      }
-    }
-    if (worst) {
-      out.push({ code: "funnel-leak", severity: "warning", title: `Huni: ${worst.s.name} %${f1(worst.s.v ?? 0)} (zayıf eşik %${worst.s.weak}) — en büyük kayıp burada`, action: worst.s.action });
-    }
-    if (m.linkCtr != null && m.linkCtr >= 1 && m.cvr != null && i.cur.linkClicks >= T.minLinkClicksCvr && m.cvr < 1) {
-      out.push({ code: "ctr-high-cvr-low", severity: "warning", title: `CTR yüksek (%${f1(m.linkCtr)}) ama dönüşüm oranı düşük (%${f1(m.cvr)}): reklam vaadi ile sayfa uyuşmuyor / clickbait / fiyat şoku`, action: "Açılış sayfası, fiyat, teklif ve mesaj uyumu kontrol edilir." });
-    } else if (m.linkCtr != null && m.linkCtr < T.weakLinkCtr && m.cvr != null && i.cur.linkClicks >= T.minLinkClicksCvr && m.cvr >= 2) {
-      out.push({ code: "ctr-low-cvr-high", severity: "info", title: "CTR düşük, dönüşüm oranı yüksek: kreatif doğru kişiyi seçiyor ama az kişiyi çekiyor", action: "Mesaj korunur; sadece hook ve görsel test edilir." });
-    }
+  // Satış — yönlendirmeye göre ayrı teşhis.
+  if (destination === "messaging") {
+    out.push(...evaluateMessagingSales(i, m, b, conv, salesLabel));
+  } else if (destination === "form") {
+    out.push(...evaluateFormSales(i, m, b, conv, salesLabel));
+  } else if (i.kind === "ecommerce" && websiteLike) {
+    out.push(...evaluateWebsiteSalesFunnel(i, m, T));
   }
 
-  // Kapatma / bekleme (hedef CPA veya marka ortalaması)
+  // Kapatma / bekleme (hedef CPA veya aynı yapı ortalaması)
   const refCpa = i.targetCpa ?? b.cpa;
-  const refName = i.targetCpa != null ? "hedef CPA" : "marka ortalama CPA";
+  const refName = i.targetCpa != null ? "hedef CPA" : `${DESTINATION_LABEL[destination]} ortalama ${salesLabel}`;
   if (refCpa != null && !i.learning) {
-    if (i.level !== "campaign" && i.cur.conversions <= 0 && i.cur.spend >= refCpa * 2) {
-      out.push({ code: "close-no-sales", severity: "critical", title: `Harcama ${refName}'nın 2 katını geçti, hiç dönüşüm yok`, action: "Kapatılır (kitap: kapat)." });
+    if (i.level !== "campaign" && conv <= 0 && i.cur.spend >= refCpa * 2) {
+      out.push({
+        code: "close-no-sales",
+        severity: "critical",
+        title:
+          destination === "messaging"
+            ? `Harcama ${refName} eşiğinin 2 katını geçti, başlayan mesaj yok`
+            : destination === "form"
+              ? `Harcama ${refName} eşiğinin 2 katını geçti, form lead yok`
+              : `Harcama ${refName}'nın 2 katını geçti, hiç dönüşüm yok`,
+        action: "Kapatılır (kitap: kapat).",
+      });
     } else if (m.cpa != null && m.cpa >= refCpa * 1.5 && p && direction(m.ctrEff, p.ctrEff) === "down") {
-      out.push({ code: "close-cpa-ctr", severity: "critical", title: `CPA ${refName}'nın ${f1(m.cpa / refCpa)} katı ve CTR düşüyor`, action: "Kapatılır veya varyasyonu yapılır." });
+      out.push({
+        code: "close-cpa-ctr",
+        severity: "critical",
+        title: `${salesLabel} ${refName}'nın ${f1(m.cpa / refCpa)} katı ve CTR düşüyor`,
+        action: "Kapatılır veya varyasyonu yapılır.",
+      });
     }
+  }
+  return out;
+}
+
+/** WhatsApp / DM satış: site hunisi yok; konuşma CPA + CTR/etkileşim. */
+function evaluateMessagingSales(
+  i: EvalInput,
+  m: ReturnType<typeof metricsOf>,
+  b: ReturnType<typeof metricsOf>,
+  conv: number,
+  salesLabel: string,
+): Finding[] {
+  const out: Finding[] = [];
+  const T = RULE_THRESHOLDS;
+  if (m.cpa != null && b.cpa != null && b.cpa > 0 && m.cpa >= b.cpa * T.trafficCostHighMultiple) {
+    out.push({
+      code: "msg-cpa-high",
+      severity: "warning",
+      title: `${salesLabel} aynı yapı ortalamasının ${f1(m.cpa / b.cpa)} katı: pahalı mesaj`,
+      action: "CTA (WhatsApp), teklif ve kitle test edilir; ucuz konuşma getiren setlere bütçe kaydırılır.",
+    });
+  } else if (
+    conv > 0 &&
+    m.cpa != null &&
+    b.cpa != null &&
+    b.cpa > 0 &&
+    m.cpa <= b.cpa * T.trafficCostGoodMultiple
+  ) {
+    out.push({
+      code: "msg-cpa-good",
+      severity: "positive",
+      title: `${salesLabel} aynı yapı ortalamasının %${f1((1 - m.cpa / b.cpa) * 100)} altında: verimli mesaj`,
+      action: "Bütçe kademeli artırılır; yanıt süresi ve ilk mesaj kalitesi ayrıca izlenir.",
+    });
+  }
+  if (
+    m.linkCtr != null &&
+    m.linkCtr >= 1 &&
+    m.cvr != null &&
+    (i.cur.linkClicks >= T.minLinkClicksCvr || i.cur.clicks >= T.minLinkClicksCvr) &&
+    m.cvr < 2
+  ) {
+    out.push({
+      code: "msg-click-no-start",
+      severity: "warning",
+      title: `CTR iyi ama konuşma oranı düşük (%${f1(m.cvr)}): tıklanıyor, sohbet açılmıyor`,
+      action: "Click-to-WhatsApp akışı, ön doldurulmuş mesaj ve çalışma saatleri kontrol edilir.",
+    });
+  }
+  return out;
+}
+
+/** Anlık form satış: site hunisi yok; form lead CPA. */
+function evaluateFormSales(
+  i: EvalInput,
+  m: ReturnType<typeof metricsOf>,
+  b: ReturnType<typeof metricsOf>,
+  conv: number,
+  salesLabel: string,
+): Finding[] {
+  const out: Finding[] = [];
+  const T = RULE_THRESHOLDS;
+  if (m.cpa != null && b.cpa != null && b.cpa > 0 && m.cpa >= b.cpa * T.trafficCostHighMultiple) {
+    out.push({
+      code: "form-cpa-high",
+      severity: "warning",
+      title: `${salesLabel} aynı yapı ortalamasının ${f1(m.cpa / b.cpa)} katı: pahalı lead`,
+      action: "Form alan sayısı azaltılır; teklif ve kreatif test edilir.",
+    });
+  } else if (
+    conv > 0 &&
+    m.cpa != null &&
+    b.cpa != null &&
+    b.cpa > 0 &&
+    m.cpa <= b.cpa * T.trafficCostGoodMultiple
+  ) {
+    out.push({
+      code: "form-cpa-good",
+      severity: "positive",
+      title: `${salesLabel} aynı yapı ortalamasının %${f1((1 - m.cpa / b.cpa) * 100)} altında: verimli form`,
+      action: "Bütçe kademeli artırılır; lead kalitesi (iletişim / randevu) ayrıca doğrulanır.",
+    });
+  }
+  if (
+    m.linkCtr != null &&
+    m.linkCtr >= 1 &&
+    m.cvr != null &&
+    (i.cur.linkClicks >= T.minLinkClicksCvr || i.cur.clicks >= T.minLinkClicksCvr) &&
+    m.cvr < 5
+  ) {
+    out.push({
+      code: "form-open-no-submit",
+      severity: "warning",
+      title: `CTR iyi ama form tamamlanma oranı düşük (%${f1(m.cvr)}): form açılıyor ama bitmiyor olabilir`,
+      action: "Zorunlu alanlar sadeleştirilir; gizlilik metni ve teşvik netleştirilir.",
+    });
+  }
+  return out;
+}
+
+/** Web sitesi e-ticaret hunisi. */
+function evaluateWebsiteSalesFunnel(
+  i: EvalInput,
+  m: ReturnType<typeof metricsOf>,
+  T: typeof RULE_THRESHOLDS,
+): Finding[] {
+  const out: Finding[] = [];
+  const steps: Array<{ name: string; v: number | null; weak: number; den: number; action: string }> = [
+    { name: "LPV / bağlantı tıklaması", v: m.lpvRate, weak: T.lpvRateWeak, den: i.cur.linkClicks, action: "PageSpeed testi, yerleşim kırılımı, link kontrolü; optimizasyonu LPV'ye almayı düşün." },
+    { name: "Sepete ekleme / LPV", v: m.atcRate, weak: T.atcRateWeak, den: i.cur.lpv, action: "Reklam-sayfa eşleşmesi, stok, fiyat, fotoğraf, yorum ve iade bilgisi kontrolü (kreatif değil, sayfa ve teklif)." },
+    { name: "Ödeme başlatma / sepete ekleme", v: m.icRate, weak: T.icRateWeak, den: i.cur.addToCart, action: "Kargo bilgisini ürün sayfasına taşı, misafir ödeme aç, minimum tutarı kontrol et." },
+    { name: "Satın alma / ödeme başlatma", v: m.buyRate, weak: T.buyRateWeak, den: i.cur.checkout, action: "Ödeme sayfası test satın alması; taksit/kapıda ödeme, 3D Secure, güven. Bütçe artırmak parayı boşa harcar." },
+  ];
+  let worst: { s: (typeof steps)[number]; gap: number } | null = null;
+  for (const s of steps) {
+    if (s.v == null || s.den < T.minLinkClicksCvr / 2) continue;
+    if (s.v < s.weak) {
+      const gap = s.v / s.weak;
+      if (!worst || gap < worst.gap) worst = { s, gap };
+    }
+  }
+  if (worst) {
+    out.push({ code: "funnel-leak", severity: "warning", title: `Huni: ${worst.s.name} %${f1(worst.s.v ?? 0)} (zayıf eşik %${worst.s.weak}) — en büyük kayıp burada`, action: worst.s.action });
+  }
+  if (m.linkCtr != null && m.linkCtr >= 1 && m.cvr != null && i.cur.linkClicks >= T.minLinkClicksCvr && m.cvr < 1) {
+    out.push({ code: "ctr-high-cvr-low", severity: "warning", title: `CTR yüksek (%${f1(m.linkCtr)}) ama dönüşüm oranı düşük (%${f1(m.cvr)}): reklam vaadi ile sayfa uyuşmuyor / clickbait / fiyat şoku`, action: "Açılış sayfası, fiyat, teklif ve mesaj uyumu kontrol edilir." });
+  } else if (m.linkCtr != null && m.linkCtr < T.weakLinkCtr && m.cvr != null && i.cur.linkClicks >= T.minLinkClicksCvr && m.cvr >= 2) {
+    out.push({ code: "ctr-low-cvr-high", severity: "info", title: "CTR düşük, dönüşüm oranı yüksek: kreatif doğru kişiyi seçiyor ama az kişiyi çekiyor", action: "Mesaj korunur; sadece görsel/hook test edilir." });
   }
   return out;
 }
@@ -408,9 +646,15 @@ export function campaignDecision(opts: {
 }): { decision: CampaignDecision; reason: string } {
   const { cur, prev, benchmark, kind, targetCpa, learning } = opts;
   const goal = opts.goal ?? "sales";
-  const m = metricsOf(cur);
-  const b = metricsOf(benchmark);
+  const destination = opts.destination ?? "unknown";
+  const m = metricsOf(cur, { destination });
+  const b = metricsOf(benchmark, { destination });
   const refCpa = targetCpa ?? b.cpa;
+  const conv = primaryConversions(cur, destination);
+  const salesLabel = salesLeadLabel(kind, destination);
+  const useRoas =
+    kind === "ecommerce" &&
+    (destination === "website" || destination === "unknown");
   if (learning) return { decision: "wait", reason: "Öğrenme aşaması: 3–7 gün beklenir" };
 
   if (goal === "traffic" || goal === "profile") {
@@ -448,26 +692,54 @@ export function campaignDecision(opts: {
     return { decision: "fix", reason: `CPM grup ortalamasının %${f1((1 / r - 1) * 100)} üstünde: kitle ve yerleşim gözden geçirilir` };
   }
 
-  if (cur.conversions <= 0 && refCpa != null && cur.spend >= refCpa * 2) {
-    return { decision: "close", reason: "Harcama hedef CPA'nın 2 katını geçti, dönüşüm yok" };
+  if (conv <= 0 && refCpa != null && cur.spend >= refCpa * 2) {
+    return {
+      decision: "close",
+      reason:
+        destination === "messaging"
+          ? `Harcama ${salesLabel} eşiğinin 2 katını geçti, başlayan mesaj yok`
+          : destination === "form"
+            ? `Harcama ${salesLabel} eşiğinin 2 katını geçti, form lead yok`
+            : "Harcama hedef CPA'nın 2 katını geçti, dönüşüm yok",
+    };
   }
   const freqLow = m.frequency == null || m.frequency < RULE_THRESHOLDS.freqNew;
   const ctrGood = m.ctrEff != null && b.ctrEff != null && m.ctrEff >= b.ctrEff;
   let ratio: number | null = null;
   let basis = "";
-  if (kind === "ecommerce" && m.roas != null && b.roas != null) {
+  if (useRoas && m.roas != null && b.roas != null) {
     ratio = m.roas / b.roas;
-    basis = "ROAS marka ortalamasına göre";
+    basis = "ROAS aynı yapı ortalamasına göre";
   } else if (m.cpa != null && refCpa != null) {
     ratio = refCpa / m.cpa;
-    basis = targetCpa != null ? "CPA hedefe göre" : "CPA marka ortalamasına göre";
+    basis =
+      targetCpa != null
+        ? `${salesLabel} hedefe göre`
+        : `${salesLabel} aynı yapı ortalamasına göre`;
   }
   if (ratio == null) return { decision: "wait", reason: "Karar için yeterli dönüşüm verisi yok" };
-  const ctrTrendDown = prev && direction(m.ctrEff, metricsOf(prev).ctrEff) === "down";
-  if (ratio >= 1.3 && freqLow && !ctrTrendDown) return { decision: "scale", reason: `${basis} %${f1((ratio - 1) * 100)} üstte, sıklık düşük: bütçe %20 artırılır, 2–3 gün beklenir` };
-  if (ratio >= 1) return { decision: "keep", reason: `${basis} dengede/üstte: dokunulmaz, yeni kreatif eklenir` };
-  if (ratio >= 0.7 && ctrGood) return { decision: "fix", reason: `${basis} biraz altta ama CTR iyi: sorun sitede/teklifte, huni incelenir` };
-  return { decision: "close", reason: `${basis} %${f1((1 - ratio) * 100)} altta: set bazında kapatma/bütçe kaydırma değerlendirilir (en az 7–14 gün veriyle)` };
+  const ctrTrendDown =
+    prev && direction(m.ctrEff, metricsOf(prev, { destination }).ctrEff) === "down";
+  if (ratio >= 1.3 && freqLow && !ctrTrendDown)
+    return {
+      decision: "scale",
+      reason: `${basis} %${f1((ratio - 1) * 100)} üstte, sıklık düşük: bütçe %20 artırılır, 2–3 gün beklenir`,
+    };
+  if (ratio >= 1)
+    return { decision: "keep", reason: `${basis} dengede/üstte: dokunulmaz, yeni kreatif eklenir` };
+  if (ratio >= 0.7 && ctrGood) {
+    const fixHint =
+      destination === "messaging"
+        ? "sorun mesaj akışında/yanıtta olabilir"
+        : destination === "form"
+          ? "sorun form alanlarında/teklifte olabilir"
+          : "sorun sitede/teklifte, huni incelenir";
+    return { decision: "fix", reason: `${basis} biraz altta ama CTR iyi: ${fixHint}` };
+  }
+  return {
+    decision: "close",
+    reason: `${basis} %${f1((1 - ratio) * 100)} altta: set bazında kapatma/bütçe kaydırma değerlendirilir (en az 7–14 gün veriyle)`,
+  };
 }
 
 /** Set içi reklam harcama dağılımı (sayfa 9). */

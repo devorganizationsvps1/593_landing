@@ -88,7 +88,104 @@ describe("evaluateEntity", () => {
 
   it("weak hook is reported for video ads", () => {
     const cur = t({ spend: 100, impressions: 20000, reach: 15000, linkClicks: 200, clicks: 250, videoPlay: 3000, thruplay: 1000 });
-    expect(codes(evaluateEntity({ ...base, cur, prev: null }))).toContain("hook-weak");
+    expect(codes(evaluateEntity({ ...base, cur, prev: null, format: "video" }))).toContain("hook-weak");
+  });
+
+  it("does not apply hook rules to image ads", () => {
+    const cur = t({ spend: 100, impressions: 20000, reach: 15000, linkClicks: 200, clicks: 250, videoPlay: 3000, thruplay: 1000 });
+    expect(codes(evaluateEntity({ ...base, cur, prev: null, format: "image", destination: "website" }))).not.toContain("hook-weak");
+  });
+
+  it("evaluates WhatsApp sales without website funnel", () => {
+    const cur = t({
+      spend: 300,
+      impressions: 30000,
+      reach: 20000,
+      linkClicks: 400,
+      clicks: 450,
+      lpv: 0,
+      conversions: 0,
+      messagingStarts: 5,
+    });
+    const f = evaluateEntity({
+      ...base,
+      cur,
+      prev: null,
+      destination: "messaging",
+      format: "image",
+      goal: "sales",
+    });
+    expect(codes(f)).not.toContain("funnel-leak");
+    expect(codes(f)).not.toContain("all-ctr-gap");
+  });
+
+  it("flags expensive messaging CPA vs peer structure", () => {
+    const peer = t({
+      spend: 1000,
+      impressions: 100_000,
+      reach: 50_000,
+      linkClicks: 2000,
+      clicks: 2200,
+      messagingStarts: 100,
+      conversions: 100,
+    });
+    const cur = t({
+      spend: 400,
+      impressions: 30_000,
+      reach: 20_000,
+      linkClicks: 500,
+      clicks: 550,
+      messagingStarts: 10,
+      conversions: 10,
+    });
+    expect(
+      codes(
+        evaluateEntity({
+          ...base,
+          benchmark: peer,
+          cur,
+          prev: null,
+          destination: "messaging",
+          format: "image",
+          goal: "sales",
+        }),
+      ),
+    ).toContain("msg-cpa-high");
+  });
+
+  it("evaluates form sales with form lead CPA", () => {
+    const peer = t({
+      spend: 1000,
+      impressions: 100_000,
+      reach: 50_000,
+      linkClicks: 2000,
+      clicks: 2200,
+      formLeads: 100,
+      conversions: 0,
+    });
+    const cur = t({
+      spend: 400,
+      impressions: 30_000,
+      reach: 20_000,
+      linkClicks: 500,
+      clicks: 550,
+      formLeads: 10,
+      conversions: 0,
+    });
+    expect(
+      codes(
+        evaluateEntity({
+          ...base,
+          kind: "lead",
+          benchmark: peer,
+          cur,
+          prev: null,
+          destination: "form",
+          format: "image",
+          goal: "sales",
+        }),
+      ),
+    ).toContain("form-cpa-high");
   });
 });
 

@@ -646,6 +646,308 @@ export async function fetchAdsSearchTerms(opts: {
   return applyCounted(rows, counted, (r) => `${r.adGroupId}~${r.searchTerm}`);
 }
 
+/** Search RSA / reklam satırı (ad_group_ad), harcamaya göre üst N. */
+export type AdsAdRow = {
+  campaignId: string;
+  campaign: string;
+  channelType: string | null;
+  adGroupId: string;
+  adGroup: string;
+  adId: string;
+  adName: string;
+  adType: string | null;
+  status: string | null;
+  spend: number;
+  impr: number;
+  clicks: number;
+  conv: number;
+  convValue: number;
+};
+
+/** Bölge / konum performansı (user_location_view). */
+export type AdsGeoRow = {
+  campaignId: string;
+  campaign: string;
+  channelType: string | null;
+  locationId: string;
+  locationName: string;
+  spend: number;
+  impr: number;
+  clicks: number;
+  conv: number;
+  convValue: number;
+};
+
+/** Açık artırma analizi (Search auction insights). */
+export type AdsAuctionInsightRow = {
+  campaignId: string;
+  campaign: string;
+  domain: string;
+  /** Rakibin arama gösterim payı 0–1. */
+  searchImpressionShare: number | null;
+  overlapRate: number | null;
+  positionAboveRate: number | null;
+  topImpressionPercentage: number | null;
+  absoluteTopImpressionPercentage: number | null;
+  outrankingShare: number | null;
+};
+
+/** Active-campaign ads (ad_group_ad), top N by spend. */
+export async function fetchAdsAds(opts: {
+  customerId: string;
+  from: string;
+  to: string;
+  tenantType: AdsTenantType;
+  limit?: number;
+}): Promise<AdsAdRow[]> {
+  const customerId = opts.customerId.replace(/-/g, "");
+  const limit = opts.limit ?? 50;
+  const query = `
+    SELECT
+      campaign.id,
+      campaign.name,
+      campaign.advertising_channel_type,
+      ad_group.id,
+      ad_group.name,
+      ad_group_ad.ad.id,
+      ad_group_ad.ad.name,
+      ad_group_ad.ad.type,
+      ad_group_ad.status,
+      ${METRIC_SELECT}
+    FROM ad_group_ad
+    WHERE segments.date BETWEEN '${opts.from}' AND '${opts.to}'
+      AND campaign.status = 'ENABLED'
+      AND ad_group_ad.status != 'REMOVED'
+    ORDER BY metrics.cost_micros DESC
+    LIMIT ${limit}
+  `;
+  const { json } = await adsSearch({ customerId, query });
+  const rows = ((json.results ?? []) as Array<{
+    campaign?: {
+      id?: string;
+      name?: string;
+      advertisingChannelType?: string;
+    };
+    adGroup?: { id?: string; name?: string };
+    adGroupAd?: {
+      status?: string;
+      ad?: { id?: string; name?: string; type?: string };
+    };
+    metrics?: MetricsFields;
+  }>).map((row) => {
+    const campaign = row.campaign?.name || "(kampanya)";
+    const adGroup = row.adGroup?.name || "(grup)";
+    const adId = row.adGroupAd?.ad?.id || "";
+    const adName =
+      row.adGroupAd?.ad?.name?.trim() ||
+      (row.adGroupAd?.ad?.type
+        ? `${row.adGroupAd.ad.type} #${adId.slice(-4)}`
+        : `Reklam ${adId || "?"}`);
+    return {
+      campaignId: row.campaign?.id || campaign,
+      campaign,
+      channelType: row.campaign?.advertisingChannelType || null,
+      adGroupId: row.adGroup?.id || adGroup,
+      adGroup,
+      adId: adId || adName,
+      adName,
+      adType: row.adGroupAd?.ad?.type || null,
+      status: row.adGroupAd?.status || null,
+      ...metricsFromRow(row.metrics),
+    };
+  });
+  const ids = rows.map((r) => r.adId).filter((id) => /^\d+$/.test(id));
+  if (ids.length === 0) return rows;
+  const counted = await countedConversionsByKey({
+    customerId,
+    from: opts.from,
+    to: opts.to,
+    tenantType: opts.tenantType,
+    resource: "ad_group_ad",
+    selectKeys: ["ad_group_ad.ad.id"],
+    extraWhere: `AND ad_group_ad.ad.id IN (${ids.join(",")})`,
+    keyOf: (raw) =>
+      (raw.adGroupAd as { ad?: { id?: string } } | undefined)?.ad?.id ?? null,
+  });
+  return applyCounted(rows, counted, (r) => r.adId);
+}
+
+function geoTargetId(resource: string | null | undefined): string {
+  if (!resource) return "";
+  const m = resource.match(/(\d+)\s*$/);
+  return m?.[1] ?? resource;
+}
+
+async function resolveGeoTargetNames(
+  customerId: string,
+  ids: string[],
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const clean = [...new Set(ids.filter((id) => /^\d+$/.test(id)))];
+  if (clean.length === 0) return out;
+  const BATCH = 80;
+  for (let i = 0; i < clean.length; i += BATCH) {
+    const batch = clean.slice(i, i + BATCH);
+    try {
+      const { json } = await adsSearch({
+        customerId,
+        query: `
+          SELECT
+            geo_target_constant.id,
+            geo_target_constant.name,
+            geo_target_constant.canonical_name
+          FROM geo_target_constant
+          WHERE geo_target_constant.id IN (${batch.join(",")})
+        `,
+      });
+      for (const row of (json.results ?? []) as Array<{
+        geoTargetConstant?: {
+          id?: string;
+          name?: string;
+          canonicalName?: string;
+        };
+      }>) {
+        const id = row.geoTargetConstant?.id;
+        if (!id) continue;
+        out.set(
+          id,
+          row.geoTargetConstant?.canonicalName ||
+            row.geoTargetConstant?.name ||
+            id,
+        );
+      }
+    } catch {
+      // İsim çözülemezse ID gösterilir.
+    }
+  }
+  return out;
+}
+
+/**
+ * Bölge performansı — kullanıcı konumu (Search + PMax dahil).
+ * Harcamaya göre üst N; konum adları geo_target_constant ile çözülür.
+ */
+export async function fetchAdsGeoPerformance(opts: {
+  customerId: string;
+  from: string;
+  to: string;
+  limit?: number;
+}): Promise<AdsGeoRow[]> {
+  const customerId = opts.customerId.replace(/-/g, "");
+  const limit = opts.limit ?? 60;
+  const query = `
+    SELECT
+      campaign.id,
+      campaign.name,
+      campaign.advertising_channel_type,
+      segments.geo_target_region,
+      ${METRIC_SELECT}
+    FROM user_location_view
+    WHERE segments.date BETWEEN '${opts.from}' AND '${opts.to}'
+      AND campaign.status = 'ENABLED'
+    ORDER BY metrics.cost_micros DESC
+    LIMIT ${limit}
+  `;
+  const { json } = await adsSearch({ customerId, query });
+  const raw = ((json.results ?? []) as Array<{
+    campaign?: {
+      id?: string;
+      name?: string;
+      advertisingChannelType?: string;
+    };
+    segments?: { geoTargetRegion?: string };
+    metrics?: MetricsFields;
+  }>).map((row) => {
+    const campaign = row.campaign?.name || "(kampanya)";
+    const locationId = geoTargetId(row.segments?.geoTargetRegion);
+    return {
+      campaignId: row.campaign?.id || campaign,
+      campaign,
+      channelType: row.campaign?.advertisingChannelType || null,
+      locationId: locationId || "unknown",
+      locationName: locationId || "Bilinmeyen bölge",
+      ...metricsFromRow(row.metrics),
+    };
+  });
+  const names = await resolveGeoTargetNames(
+    customerId,
+    raw.map((r) => r.locationId),
+  );
+  return raw.map((r) => ({
+    ...r,
+    locationName: names.get(r.locationId) || r.locationName,
+  }));
+}
+
+/**
+ * Search açık artırma analizi — rakip domain × gösterim payı.
+ * Yalnızca Arama kampanyalarında dolu gelir; API erişimi yoksa hata fırlatır.
+ */
+export async function fetchAdsAuctionInsights(opts: {
+  customerId: string;
+  from: string;
+  to: string;
+  limit?: number;
+}): Promise<AdsAuctionInsightRow[]> {
+  const customerId = opts.customerId.replace(/-/g, "");
+  const limit = opts.limit ?? 80;
+  const query = `
+    SELECT
+      campaign.id,
+      campaign.name,
+      segments.auction_insight_domain,
+      metrics.auction_insight_search_impression_share,
+      metrics.auction_insight_search_overlap_rate,
+      metrics.auction_insight_search_position_above_rate,
+      metrics.auction_insight_search_top_impression_percentage,
+      metrics.auction_insight_search_absolute_top_impression_percentage,
+      metrics.auction_insight_search_outranking_share
+    FROM campaign
+    WHERE segments.date BETWEEN '${opts.from}' AND '${opts.to}'
+      AND campaign.status = 'ENABLED'
+      AND campaign.advertising_channel_type = 'SEARCH'
+    LIMIT ${limit}
+  `;
+  const { json } = await adsSearch({ customerId, query });
+  return ((json.results ?? []) as Array<{
+    campaign?: { id?: string; name?: string };
+    segments?: { auctionInsightDomain?: string };
+    metrics?: {
+      auctionInsightSearchImpressionShare?: number | string;
+      auctionInsightSearchOverlapRate?: number | string;
+      auctionInsightSearchPositionAboveRate?: number | string;
+      auctionInsightSearchTopImpressionPercentage?: number | string;
+      auctionInsightSearchAbsoluteTopImpressionPercentage?: number | string;
+      auctionInsightSearchOutrankingShare?: number | string;
+    };
+  }>)
+    .map((row) => {
+      const campaign = row.campaign?.name || "(kampanya)";
+      const m = row.metrics;
+      const domain = row.segments?.auctionInsightDomain || "";
+      return {
+        campaignId: row.campaign?.id || campaign,
+        campaign,
+        domain,
+        searchImpressionShare: parseShare(m?.auctionInsightSearchImpressionShare),
+        overlapRate: parseShare(m?.auctionInsightSearchOverlapRate),
+        positionAboveRate: parseShare(m?.auctionInsightSearchPositionAboveRate),
+        topImpressionPercentage: parseShare(
+          m?.auctionInsightSearchTopImpressionPercentage,
+        ),
+        absoluteTopImpressionPercentage: parseShare(
+          m?.auctionInsightSearchAbsoluteTopImpressionPercentage,
+        ),
+        outrankingShare: parseShare(m?.auctionInsightSearchOutrankingShare),
+      };
+    })
+    .filter((r) => Boolean(r.domain))
+    .sort(
+      (a, b) =>
+        (b.searchImpressionShare ?? 0) - (a.searchImpressionShare ?? 0),
+    );
+}
+
 /** Period-level search lost impression share (rank + budget). Not date-summable. */
 export type AdsCampaignShareRow = {
   campaignId: string;
