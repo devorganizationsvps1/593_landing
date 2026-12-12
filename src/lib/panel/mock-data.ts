@@ -195,7 +195,7 @@ export type MockMetaAdsetPerformance = {
 };
 
 export type MockMetaBreakdownRow = {
-  breakdown: "placement" | "device" | "age";
+  breakdown: "placement" | "device" | "age" | "region" | "country";
   key: string;
   spend: number;
   impr: number;

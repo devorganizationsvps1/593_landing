@@ -710,7 +710,14 @@ async function fetchMetaAdsetInsightsChunk(opts: {
 
 export type MetaBreakdownRow = {
   date: string;
-  breakdown: "placement" | "device" | "age" | "gender" | "region" | "hour";
+  breakdown:
+    | "placement"
+    | "device"
+    | "age"
+    | "gender"
+    | "region"
+    | "country"
+    | "hour";
   key: string;
   spend: number;
   impressions: number;
@@ -742,6 +749,7 @@ const BREAKDOWN_PARAM: Record<BreakdownKind, string> = {
   age: "age",
   gender: "gender",
   region: "region",
+  country: "country",
   hour: "hourly_stats_aggregated_by_advertiser_time_zone",
 };
 
@@ -763,6 +771,7 @@ export async function fetchMetaBreakdownInsights(opts: {
     "age",
     "gender",
     "region",
+    "country",
     "hour",
   ];
   const out: MetaBreakdownRow[] = [];
@@ -886,6 +895,7 @@ async function fetchMetaBreakdownChunk(opts: {
         age?: string;
         gender?: string;
         region?: string;
+        country?: string;
         hourly_stats_aggregated_by_advertiser_time_zone?: string;
         spend?: string;
         impressions?: string;
@@ -915,9 +925,11 @@ async function fetchMetaBreakdownChunk(opts: {
               ? row.gender || "unknown"
               : opts.kind === "region"
                 ? row.region || "unknown"
-                : opts.kind === "hour"
-                  ? hourKey(row.hourly_stats_aggregated_by_advertiser_time_zone)
-                  : row.age || "unknown";
+                : opts.kind === "country"
+                  ? row.country || "unknown"
+                  : opts.kind === "hour"
+                    ? hourKey(row.hourly_stats_aggregated_by_advertiser_time_zone)
+                    : row.age || "unknown";
       const spend = Number(row.spend ?? 0);
       const actions = mapActions(row.actions);
       const actionValues = mapActions(row.action_values);

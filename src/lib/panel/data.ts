@@ -812,7 +812,15 @@ async function bundleFromDb(
   const breakdownMap = new Map<string, MockMetaBreakdownRow>();
   for (const row of tenant.metaBreakdowns) {
     const kind = row.breakdown as MockMetaBreakdownRow["breakdown"];
-    if (kind !== "placement" && kind !== "device" && kind !== "age") continue;
+    if (
+      kind !== "placement" &&
+      kind !== "device" &&
+      kind !== "age" &&
+      kind !== "region" &&
+      kind !== "country"
+    ) {
+      continue;
+    }
     const mapKey = `${kind}||${row.key}`;
     const prev = breakdownMap.get(mapKey) || {
       breakdown: kind,
