@@ -14,6 +14,8 @@ type SortKey =
   | "clicks"
   | "ctr"
   | "conv"
+  | "messages"
+  | "form"
   | "cost"
   | "roas";
 
@@ -25,6 +27,8 @@ type Props = {
   rows: CampaignReportRow[];
   currency?: string;
   ecommerce?: boolean;
+  /** Önceki dönem deltalarını göster (varsayılan kapalı). */
+  compare?: boolean;
   resultLabel?: string;
   costLabel?: string;
   empty?: string;
@@ -37,17 +41,31 @@ function median(nums: number[]): number | null {
   return s.length % 2 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2;
 }
 
+/** Lead markada mesaj / form ayrı tutulur; ikisi de yoksa conv mesaj sayılır. */
+function leadOutcomes(c: MockCampaignMetric): {
+  messages: number;
+  form: number;
+  primary: number;
+} {
+  const form = c.formLeads ?? 0;
+  let messages = c.messages ?? 0;
+  if (messages <= 0 && form <= 0 && c.conv > 0) messages = c.conv;
+  const primary = messages > 0 ? messages : form;
+  return { messages, form, primary };
+}
+
 function warnFlags(
   c: MockCampaignMetric,
   medCpl: number | null,
   ecommerce: boolean,
+  primary: number,
 ): string[] {
   const flags: string[] = [];
-  if (c.spend >= 100 && c.conv <= 0) {
-    flags.push(ecommerce ? "0 satış" : "0 lead");
+  if (ecommerce && c.spend >= 100 && c.conv <= 0) {
+    flags.push("0 satış");
   }
-  if (!ecommerce && c.conv > 0 && medCpl != null && medCpl > 0) {
-    const cpl = c.spend / c.conv;
+  if (!ecommerce && primary > 0 && medCpl != null && medCpl > 0) {
+    const cpl = c.spend / primary;
     if (cpl >= medCpl * 2) flags.push("Yüksek maliyet");
   }
   if (ecommerce && c.spend > 0 && c.convValue / c.spend < 1 && c.conv > 0) {
@@ -57,31 +75,41 @@ function warnFlags(
 }
 
 /**
- * Sıralanabilir kampanya tablosu — 0 lead / yüksek maliyet uyarı rozetleri.
+ * Sıralanabilir kampanya tablosu — Meta’da mesaj / form ayrı; isteğe bağlı delta.
  */
 export function CampaignReportTable({
   rows,
   currency = "TRY",
   ecommerce = false,
+  compare = false,
   resultLabel = ecommerce ? "Satış" : "Lead",
-  costLabel = ecommerce ? "Satış maliyeti" : "Lead maliyeti",
+  costLabel = ecommerce ? "Satış maliyeti" : "Maliyet",
   empty = "Bu dönemde aktif kampanya yok.",
 }: Props) {
   const [sortKey, setSortKey] = useState<SortKey>("spend");
   const [sortDir, setSortDir] = useState<DataTableSortDir>("desc");
 
+  const splitOutcomes =
+    !ecommerce &&
+    rows.some((r) => r.formLeads != null || r.messages != null);
+
   const medCpl = useMemo(() => {
     const costs = rows
-      .filter((r) => r.conv > 0)
-      .map((r) => r.spend / r.conv);
+      .map((r) => {
+        const primary = ecommerce ? r.conv : leadOutcomes(r).primary;
+        return primary > 0 ? r.spend / primary : null;
+      })
+      .filter((n): n is number => n != null);
     return median(costs);
-  }, [rows]);
+  }, [rows, ecommerce]);
 
   const sorted = useMemo(() => {
     const dir = sortDir === "asc" ? 1 : -1;
     return [...rows].sort((a, b) => {
       const da = derivedMetrics(a);
       const db = derivedMetrics(b);
+      const oa = leadOutcomes(a);
+      const ob = leadOutcomes(b);
       let av = 0;
       let bv = 0;
       switch (sortKey) {
@@ -107,10 +135,21 @@ export function CampaignReportTable({
           av = a.conv;
           bv = b.conv;
           break;
-        case "cost":
-          av = a.conv > 0 ? da.cpa : Number.POSITIVE_INFINITY;
-          bv = b.conv > 0 ? db.cpa : Number.POSITIVE_INFINITY;
+        case "messages":
+          av = oa.messages;
+          bv = ob.messages;
           break;
+        case "form":
+          av = oa.form;
+          bv = ob.form;
+          break;
+        case "cost": {
+          const pa = ecommerce ? a.conv : oa.primary;
+          const pb = ecommerce ? b.conv : ob.primary;
+          av = pa > 0 ? a.spend / pa : Number.POSITIVE_INFINITY;
+          bv = pb > 0 ? b.spend / pb : Number.POSITIVE_INFINITY;
+          break;
+        }
         case "roas":
           av = da.roas;
           bv = db.roas;
@@ -119,7 +158,7 @@ export function CampaignReportTable({
       if (av === bv) return a.campaign.localeCompare(b.campaign, "tr");
       return dir * (av < bv ? -1 : 1);
     });
-  }, [rows, sortKey, sortDir]);
+  }, [rows, sortKey, sortDir, ecommerce]);
 
   function toggle(key: SortKey) {
     if (sortKey === key) {
@@ -159,9 +198,18 @@ export function CampaignReportTable({
     );
   }
 
-  return (
-    <DataTable
-      headers={[
+  const headers = splitOutcomes
+    ? [
+        col("name", "Kampanya"),
+        col("spend", "Harcama"),
+        col("impr", "Gösterim"),
+        col("clicks", "Tıklama"),
+        col("ctr", "CTR"),
+        col("messages", "Mesaj"),
+        col("form", "Form lead"),
+        col("cost", costLabel),
+      ]
+    : [
         col("name", "Kampanya"),
         col("spend", "Harcama"),
         col("impr", "Gösterim"),
@@ -169,14 +217,28 @@ export function CampaignReportTable({
         col("ctr", "CTR"),
         col("conv", resultLabel),
         ecommerce ? col("roas", "Getiri") : col("cost", costLabel),
-      ]}
-      numericCols={[1, 2, 3, 4, 5, 6]}
+      ];
+
+  return (
+    <DataTable
+      headers={headers}
+      numericCols={
+        splitOutcomes ? [1, 2, 3, 4, 5, 6, 7] : [1, 2, 3, 4, 5, 6]
+      }
     >
       {sorted.map((c) => {
-        const p = c.prev ?? null;
+        const p = compare ? (c.prev ?? null) : null;
         const cd = derivedMetrics(c);
         const pd = p ? derivedMetrics(p) : null;
-        const flags = warnFlags(c, medCpl, ecommerce);
+        const outcomes = leadOutcomes(c);
+        const prevOutcomes = p ? leadOutcomes(p) : null;
+        const flags = warnFlags(c, medCpl, ecommerce, outcomes.primary);
+        const primary = ecommerce ? c.conv : outcomes.primary;
+        const prevPrimary = p
+          ? ecommerce
+            ? p.conv
+            : prevOutcomes!.primary
+          : 0;
         return (
           <tr
             key={c.campaignId ?? c.campaign}
@@ -215,34 +277,82 @@ export function CampaignReportTable({
               />
             </td>
             <td className="num">{formatNumber(cd.ctr, 2)}%</td>
-            <td className="num">
-              <DeltaCell
-                value={ecommerce ? formatNumber(c.conv, 0) : formatLead(c.conv)}
-                delta={p ? deltaPct(c.conv, p.conv) : null}
-              />
-            </td>
-            <td className="num">
-              {ecommerce ? (
-                <DeltaCell
-                  value={c.spend > 0 ? `${formatNumber(cd.roas, 2)}x` : "—"}
-                  delta={
-                    pd && c.spend > 0 && p!.spend > 0
-                      ? deltaPct(cd.roas, pd.roas)
-                      : null
-                  }
-                />
-              ) : (
-                <DeltaCell
-                  value={c.conv > 0 ? formatTry(cd.cpa, currency) : "—"}
-                  delta={
-                    pd && c.conv > 0 && p!.conv > 0
-                      ? deltaPct(cd.cpa, pd.cpa)
-                      : null
-                  }
-                  invert
-                />
-              )}
-            </td>
+            {splitOutcomes ? (
+              <>
+                <td className="num">
+                  <DeltaCell
+                    value={formatLead(outcomes.messages)}
+                    delta={
+                      prevOutcomes
+                        ? deltaPct(outcomes.messages, prevOutcomes.messages)
+                        : null
+                    }
+                  />
+                </td>
+                <td className="num">
+                  <DeltaCell
+                    value={formatLead(outcomes.form)}
+                    delta={
+                      prevOutcomes
+                        ? deltaPct(outcomes.form, prevOutcomes.form)
+                        : null
+                    }
+                  />
+                </td>
+                <td className="num">
+                  <DeltaCell
+                    value={
+                      primary > 0
+                        ? formatTry(c.spend / primary, currency)
+                        : "—"
+                    }
+                    delta={
+                      pd && primary > 0 && prevPrimary > 0
+                        ? deltaPct(c.spend / primary, p!.spend / prevPrimary)
+                        : null
+                    }
+                    invert
+                  />
+                </td>
+              </>
+            ) : (
+              <>
+                <td className="num">
+                  <DeltaCell
+                    value={
+                      ecommerce ? formatNumber(c.conv, 0) : formatLead(c.conv)
+                    }
+                    delta={p ? deltaPct(c.conv, p.conv) : null}
+                  />
+                </td>
+                <td className="num">
+                  {ecommerce ? (
+                    <DeltaCell
+                      value={
+                        c.spend > 0 ? `${formatNumber(cd.roas, 2)}x` : "—"
+                      }
+                      delta={
+                        pd && c.spend > 0 && p!.spend > 0
+                          ? deltaPct(cd.roas, pd.roas)
+                          : null
+                      }
+                    />
+                  ) : (
+                    <DeltaCell
+                      value={
+                        c.conv > 0 ? formatTry(cd.cpa, currency) : "—"
+                      }
+                      delta={
+                        pd && c.conv > 0 && p!.conv > 0
+                          ? deltaPct(cd.cpa, pd.cpa)
+                          : null
+                      }
+                      invert
+                    />
+                  )}
+                </td>
+              </>
+            )}
           </tr>
         );
       })}

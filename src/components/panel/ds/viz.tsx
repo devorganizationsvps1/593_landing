@@ -580,7 +580,7 @@ export function LabeledBarChart({
   variant = "light",
   layout = "vertical",
   height,
-  max = 10,
+  max,
   delta,
   invert,
 }: {
@@ -592,15 +592,21 @@ export function LabeledBarChart({
   variant?: VizVariant;
   layout?: "vertical" | "horizontal";
   height?: number;
-  max?: number;
+  /** `null` = limit yok (tüm satırlar). */
+  max?: number | null;
   delta?: number | null;
   invert?: boolean;
 }) {
   const v = VARIANT[resolveVariant(variant)];
-  const rows = [...data].sort((a, b) => b.value - a.value).slice(0, max);
+  const sorted = [...data].sort((a, b) => b.value - a.value);
+  const limit = max === undefined ? 10 : max;
+  const rows =
+    typeof limit === "number" ? sorted.slice(0, limit) : sorted;
   const horizontal = layout === "horizontal";
   const yWidth = horizontal ? barLabelWidth(rows.map((r) => r.name)) : 48;
-  const h = height ?? (horizontal ? Math.max(220, rows.length * 36 + 24) : 240);
+  const minH =
+    height ??
+    (horizontal ? Math.max(220, rows.length * 36 + 24) : 240);
   const fmt = (val: number) => formatViz(format, val, currency);
 
   return (
@@ -622,7 +628,10 @@ export function LabeledBarChart({
           Bu dönem için veri yok.
         </p>
       ) : (
-        <div style={{ height: h }} className="mt-3 w-full flex-1">
+        <div
+          className="mt-3 w-full min-h-0 flex-1"
+          style={{ minHeight: minH }}
+        >
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
               data={rows}

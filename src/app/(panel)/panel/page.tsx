@@ -33,7 +33,7 @@ export default async function PanelHomePage({
   if (!session?.user) redirect("/login");
 
   const sp = await searchParams;
-  const compareOn = sp.compare !== "0";
+  const compareOn = sp.compare === "1";
   const range = await resolvePanelDateRange(sp);
   const [bundle, budgetPlan] = await Promise.all([
     withMetaPeriodReach(

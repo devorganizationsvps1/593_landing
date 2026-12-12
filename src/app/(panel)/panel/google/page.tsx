@@ -126,7 +126,7 @@ export default async function GooglePage({
   const h = await headers();
   const slug = h.get("x-tenant-slug")!;
   const sp = await searchParams;
-  const compareOn = sp.compare !== "0";
+  const compareOn = sp.compare === "1";
   const range = await resolvePanelDateRange(sp);
   const [bundle, budgetPlan] = await Promise.all([
     requireBundle(slug, { from: range.startDate, to: range.endDate }),
@@ -418,8 +418,7 @@ export default async function GooglePage({
                 Aktif kampanyalar
               </h3>
               <p className="mt-1 text-[11px] text-zinc-500">
-                Sıralanabilir kolonlar · 0 lead / yüksek maliyet uyarı rozetli ·
-                kapalı kampanyalar listelenmez
+                Sıralanabilir kolonlar · kapalı kampanyalar listelenmez
               </p>
             </div>
             <CampaignReportTable
@@ -429,6 +428,7 @@ export default async function GooglePage({
               }))}
               currency={currency}
               ecommerce={ecommerce}
+              compare={compareOn}
               resultLabel={resultLabel}
               costLabel={costLabel}
             />

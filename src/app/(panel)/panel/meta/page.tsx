@@ -37,6 +37,7 @@ const COUNTRY_TR: Record<string, string> = {
   TR: "Türkiye",
   DE: "Almanya",
   GB: "Birleşik Krallık",
+  UK: "Birleşik Krallık",
   US: "ABD",
   FR: "Fransa",
   NL: "Hollanda",
@@ -48,14 +49,34 @@ const COUNTRY_TR: Record<string, string> = {
   DK: "Danimarka",
   IT: "İtalya",
   ES: "İspanya",
+  PT: "Portekiz",
+  PL: "Polonya",
+  CZ: "Çekya",
+  SK: "Slovakya",
+  HU: "Macaristan",
+  SI: "Slovenya",
+  HR: "Hırvatistan",
+  RS: "Sırbistan",
+  ME: "Karadağ",
+  MD: "Moldova",
+  CA: "Kanada",
+  AU: "Avustralya",
+  NZ: "Yeni Zelanda",
   AZ: "Azerbaycan",
   IQ: "Irak",
   SA: "Suudi Arabistan",
   AE: "BAE",
   QA: "Katar",
   KW: "Kuveyt",
+  BH: "Bahreyn",
+  OM: "Umman",
+  EG: "Mısır",
+  MA: "Fas",
+  LY: "Libya",
+  TN: "Tunus",
   RU: "Rusya",
   UA: "Ukrayna",
+  BY: "Belarus",
   BG: "Bulgaristan",
   RO: "Romanya",
   GR: "Yunanistan",
@@ -63,6 +84,10 @@ const COUNTRY_TR: Record<string, string> = {
   XK: "Kosova",
   MK: "Kuzey Makedonya",
   BA: "Bosna Hersek",
+  GE: "Gürcistan",
+  AM: "Ermenistan",
+  KZ: "Kazakistan",
+  UZ: "Özbekistan",
   unknown: "Bilinmeyen",
 };
 
@@ -171,7 +196,7 @@ export default async function MetaPage({
   const h = await headers();
   const slug = h.get("x-tenant-slug")!;
   const sp = await searchParams;
-  const compareOn = sp.compare !== "0";
+  const compareOn = sp.compare === "1";
   const range = await resolvePanelDateRange(sp);
   const [bundle, budgetPlan] = await Promise.all([
     withMetaPeriodReach(
@@ -250,6 +275,55 @@ export default async function MetaPage({
   const adsets = adsetsAll
     .filter((row) => row.spend > 0 && underActiveCampaign(row))
     .sort((a, b) => b.spend - a.spend);
+
+  /** Kampanya insight’ta mesaj/form 0 ise set/reklamdan tamamla. */
+  const campaignsWithOutcomes = campaigns.map((c) => {
+    const form = c.formLeads ?? 0;
+    const messages = c.messages ?? 0;
+    if (form > 0 || messages > 0) return c;
+    const childAdsets = adsets.filter(
+      (s) =>
+        (c.campaignId && s.campaignId === c.campaignId) ||
+        s.campaignName === c.campaign,
+    );
+    const fromSets = childAdsets.reduce(
+      (acc, s) => ({
+        form: acc.form + (s.formLeads ?? 0),
+        messages: acc.messages + (s.messages ?? 0),
+      }),
+      { form: 0, messages: 0 },
+    );
+    if (fromSets.form > 0 || fromSets.messages > 0) {
+      return {
+        ...c,
+        formLeads: fromSets.form,
+        messages: fromSets.messages,
+      };
+    }
+    const childAds = activeAds.filter(
+      (a) =>
+        (c.campaignId && a.campaignId === c.campaignId) ||
+        a.campaignName === c.campaign,
+    );
+    const fromAds = childAds.reduce(
+      (acc, a) => ({
+        form: acc.form + (a.formLeads ?? 0),
+        messages: acc.messages + (a.messages ?? 0),
+      }),
+      { form: 0, messages: 0 },
+    );
+    if (fromAds.form > 0 || fromAds.messages > 0) {
+      return {
+        ...c,
+        formLeads: fromAds.form,
+        messages: fromAds.messages,
+      };
+    }
+    if (c.conv > 0) {
+      return { ...c, messages: c.conv, formLeads: form };
+    }
+    return c;
+  });
 
   const formLeads = bundle.conversions
     .filter((c) => c.kind === "form" && c.source.toLowerCase().includes("meta"))
@@ -535,7 +609,7 @@ export default async function MetaPage({
             </div>
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid items-stretch gap-4 lg:grid-cols-2">
             <LabeledBarChart
               title="Yaş gruplarına göre harcama"
               data={breakdownRows(bundle.metaBreakdowns, "age").sort((a, b) =>
@@ -545,7 +619,7 @@ export default async function MetaPage({
               currency={currency}
               variant="light"
               color="#1c2057"
-              max={8}
+              max={null}
             />
             {campaigns.length > 0 ? (
               <LabeledBarChart
@@ -559,7 +633,7 @@ export default async function MetaPage({
                 variant="light"
                 color="#1c2057"
                 layout="horizontal"
-                max={10}
+                max={null}
               />
             ) : null}
           </div>
@@ -669,17 +743,18 @@ export default async function MetaPage({
                 Aktif kampanyalar
               </h3>
               <p className="mt-1 text-[11px] text-zinc-500">
-                {campaigns.length} kampanya · sıralanabilir · 0 lead / yüksek
-                maliyet uyarı rozetli
+                {campaignsWithOutcomes.length} kampanya · mesaj ve form lead
+                ayrı · sıralanabilir
               </p>
             </div>
             <CampaignReportTable
-              rows={campaigns.map((c) => ({
+              rows={campaignsWithOutcomes.map((c) => ({
                 ...c,
                 prev: prevByName.get(c.campaignId ?? c.campaign) ?? null,
               }))}
               currency={currency}
               ecommerce={ecommerce}
+              compare={compareOn}
               resultLabel={resultLabel}
               costLabel={costLabel}
               empty="Bu dönemde kampanya yok."
