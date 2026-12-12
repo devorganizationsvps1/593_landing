@@ -210,7 +210,13 @@ function buildChannel(
     prevConv: previous.conv,
     spendDelta: unknown ? null : deltaPct(current.spend, previous.spend),
     convDelta: unknown ? null : deltaPct(current.conv, previous.conv),
-    campaigns: unknown ? [] : campaigns,
+    campaigns: unknown
+      ? []
+      : campaigns.filter((c) => {
+          if (c.spend <= 0) return false;
+          if (c.effectiveStatus) return c.effectiveStatus === "ACTIVE";
+          return true;
+        }),
   };
 }
 

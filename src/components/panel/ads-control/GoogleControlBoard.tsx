@@ -11,6 +11,7 @@ import {
   type VizFormat,
 } from "@/components/panel/ds/viz";
 import PeriodFilterBar from "@/components/panel/PeriodFilterBar";
+import SyncButton from "@/components/panel/SyncButton";
 import {
   Card,
   dash,
@@ -25,7 +26,6 @@ import {
   SegmentedBar,
   SERIES_A,
   SERIES_B,
-  SEVERITY_DOT,
   ShareMeter,
   Stat,
   Tabs,
@@ -34,6 +34,14 @@ import {
   ThinSegments,
   unitMoney,
 } from "@/components/panel/ads-control/ControlParts";
+import {
+  ActionQueue,
+  BeforeAfter,
+  BrandSelect,
+  GoalSummaryCard,
+  ReadOnlyBadge,
+  comparePeriodNote,
+} from "@/components/panel/ads-control/ControlUi";
 import { goalLabel, type AdGoal, type TenantKind } from "@/lib/panel/ads-control/core";
 import {
   G_DECISION_LABEL,
@@ -59,12 +67,17 @@ import type { GoogleAnalyzeSnapshot } from "@/lib/panel/ads-publish/google-analy
 import { formatConv, formatNumber, formatTry } from "@/lib/panel/format";
 
 const DECISION_CLASS: Record<GDecision, string> = {
-  scale: "bg-emerald-50 text-emerald-700 ring-emerald-200",
-  keep: "bg-sky-50 text-sky-700 ring-sky-200",
-  fix: "bg-amber-50 text-amber-700 ring-amber-200",
-  close: "bg-red-50 text-red-700 ring-red-200",
-  wait: "bg-zinc-100 text-zinc-500 ring-zinc-200",
+  scale: "bg-emerald-600 text-white ring-emerald-700",
+  keep: "bg-sky-600 text-white ring-sky-700",
+  fix: "bg-amber-500 text-white ring-amber-600",
+  close: "bg-red-600 text-white ring-red-700",
+  wait: "bg-zinc-500 text-white ring-zinc-600",
 };
+const VERDICT_CLASS = {
+  good: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  watch: "bg-amber-50 text-amber-700 ring-amber-200",
+  bad: "bg-red-50 text-red-700 ring-red-200",
+} as const;
 
 const CAPTURED = "#d4d4d8";
 
@@ -97,7 +110,11 @@ type Kpi = { label: string; value: string; delta?: ReactNode };
 function goalKpis(g: GGoalSummary, kind: TenantKind, cur: string): Kpi[] {
   const { cur: t, prev: p, metrics: m, prevMetrics: pm } = g;
   const money = (n: number) => formatTry(n, cur);
-  const cost: Kpi = { label: "Maliyet", value: money(t.cost), delta: <Delta cur={t.cost} prev={p.cost} /> };
+  const cost: Kpi = {
+    label: "Maliyet",
+    value: money(t.cost),
+    delta: <Delta cur={t.cost} prev={p.cost} tone="spend" />,
+  };
   const cpc: Kpi = { label: TBM_LABEL, value: dash(m.cpc, (n) => unitMoney(n, cur)), delta: <Delta cur={m.cpc} prev={pm.cpc} inverse /> };
   const ctr: Kpi = { label: "CTR", value: pct(m.ctr), delta: <Delta cur={m.ctr} prev={pm.ctr} /> };
   if (g.goal === "traffic") {
@@ -197,7 +214,7 @@ function CampaignsTable({
             <tr>
               <Td>
                 <div className="w-[10.5rem]">
-                  <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ${DECISION_CLASS[r.decision]}`}>
+                  <span className={`inline-flex rounded-lg px-2.5 py-1 text-xs font-bold ring-1 ${DECISION_CLASS[r.decision]}`}>
                     {G_DECISION_LABEL[r.decision]}
                   </span>
                   <p className="mt-1 text-[11px] text-zinc-500">{r.decisionReason}</p>
@@ -506,11 +523,35 @@ export default function GoogleControlBoard({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-lg font-semibold tracking-tight">Google Ads kontrol</h2>
-        <p className="mt-1 text-sm text-zinc-500">
-          Salt okunur · Search / PMax · {TBM_LABEL} / {EBM_LABEL}
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-xl font-semibold tracking-tight text-zinc-900">
+              Google Ads kontrol
+            </h2>
+            <ReadOnlyBadge />
+          </div>
+          <p className="mt-1 text-sm text-zinc-500">
+            Search / PMax · {TBM_LABEL} / {EBM_LABEL} · {rangeLabel}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {view === "brand" && snapshot && brand ? (
+            <BrandSelect
+              value={brand.slug}
+              options={snapshot.brands}
+              onChange={(slug) => go({ brand: slug })}
+            />
+          ) : null}
+          {view === "brand" && brand ? (
+            <SyncButton
+              provider="google"
+              tenantSlug={brand.slug}
+              compact
+              label="Veriyi çek"
+            />
+          ) : null}
+        </div>
       </div>
 
       <Pills
@@ -524,18 +565,6 @@ export default function GoogleControlBoard({
       />
 
       <div className="flex flex-wrap items-center gap-3">
-        {view === "brand" && snapshot ? (
-          <select
-            aria-label="Marka"
-            value={brand?.slug ?? ""}
-            onChange={(e) => go({ brand: e.target.value })}
-            className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm"
-          >
-            {snapshot.brands.map((b) => (
-              <option key={b.slug} value={b.slug}>{b.name}</option>
-            ))}
-          </select>
-        ) : null}
         <Suspense fallback={null}>
           <PeriodFilterBar label={rangeLabel} />
         </Suspense>
@@ -546,7 +575,11 @@ export default function GoogleControlBoard({
             onChange={setGoalFilter}
             options={[
               { id: "all" as GoalFilter, label: "Tüm hedefler" },
-              ...snapshot.goals.map((g) => ({ id: g.goal as GoalFilter, label: gLabel(g.goal, brand.kind), color: GOAL_COLOR[g.goal] })),
+              ...snapshot.goals.map((g) => ({
+                id: g.goal as GoalFilter,
+                label: gLabel(g.goal, brand.kind),
+                color: GOAL_COLOR[g.goal],
+              })),
             ]}
           />
         ) : null}
@@ -559,7 +592,13 @@ export default function GoogleControlBoard({
       ) : !snapshot || !brand || !summary ? (
         <EmptyState title="Google Ads verisi yok" description="Bağlı Google Ads hesabı olan marka bulunamadı." />
       ) : (
-        <BrandView snapshot={snapshot} goalFilter={goalFilter} tab={tab} setTab={setTab} />
+        <BrandView
+          snapshot={snapshot}
+          goalFilter={goalFilter}
+          setGoalFilter={setGoalFilter}
+          tab={tab}
+          setTab={setTab}
+        />
       )}
     </div>
   );
@@ -568,11 +607,13 @@ export default function GoogleControlBoard({
 function BrandView({
   snapshot,
   goalFilter,
+  setGoalFilter,
   tab,
   setTab,
 }: {
   snapshot: GoogleControlSnapshot;
   goalFilter: GoalFilter;
+  setGoalFilter: (g: GoalFilter) => void;
   tab: TabId;
   setTab: (t: TabId) => void;
 }) {
@@ -610,11 +651,19 @@ function BrandView({
     kind === "ecommerce" ? dash(m.roas, (n) => `${formatNumber(n, 2)}x`) : dash(m.cpa, (n) => unitMoney(n, cur));
   const brandCost = summary.brand.totals.cost;
   const nonBrandCost = summary.nonBrand.totals.cost;
+  const compareNote = comparePeriodNote(snapshot.startDate, snapshot.endDate);
+  const spendTotal = snapshot.goals.reduce((s, g) => s + g.cur.cost, 0);
+  const money = (n: number) => unitMoney(n, cur);
+
+  const levelMap = (
+    level: (typeof actions)[number]["level"],
+  ): "campaign" | "adset" | "ad" =>
+    level === "campaign" ? "campaign" : level === "ad" ? "ad" : "adset";
 
   return (
     <>
       <p className="text-xs text-zinc-500">
-        {snapshot.startDate} → {snapshot.endDate}
+        {snapshot.startDate} → {snapshot.endDate} · {compareNote}
         {brand.targetCpa != null ? ` · hedef ${EBM_LABEL} ${formatTry(brand.targetCpa, cur)}` : ""}
         {snapshot.endClamped ? ` · son ${snapshot.lagDays}g gecikme payı` : ""}
         {snapshot.daysOfData < 14 ? " · kısa dönem" : ""}
@@ -636,31 +685,93 @@ function BrandView({
         <EmptyState title="Bu dönemde harcama yok" description="Seçilen dönemde bu markanın Google Ads harcaması bulunmuyor." />
       ) : (
         <>
-          <Card title="Maliyet dağılımı">
-            <SegmentedBar
-              ariaLabel="Maliyetin hedeflere dağılımı"
-              format={(v) => formatTry(v, cur)}
-              segments={snapshot.goals.map((g) => ({ key: g.goal, label: label(g.goal), value: g.cur.cost, color: GOAL_COLOR[g.goal] }))}
-            />
-          </Card>
+          <section className="rounded-2xl border border-zinc-200 bg-white p-4 sm:p-5">
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <h3 className="text-sm font-semibold text-zinc-900">
+                Harcama dağılımı · {formatTry(spendTotal, cur)}
+              </h3>
+              <p className="text-[11px] text-zinc-500">{compareNote}</p>
+            </div>
+            <div className="mt-3">
+              <SegmentedBar
+                ariaLabel="Maliyetin hedeflere dağılımı"
+                format={(v) => formatTry(v, cur)}
+                activeKey={active}
+                onSelect={(key) =>
+                  setGoalFilter(
+                    active === key ? "all" : (key as GoalFilter),
+                  )
+                }
+                segments={snapshot.goals.map((g) => ({
+                  key: g.goal,
+                  label: label(g.goal),
+                  value: g.cur.cost,
+                  color: GOAL_COLOR[g.goal],
+                }))}
+              />
+            </div>
+            <div className="mt-4 grid gap-3">
+              {visibleGoals.map((g) => {
+                const primary =
+                  g.goal === "sales" && kind === "ecommerce"
+                    ? {
+                        label: "ROAS",
+                        value: (
+                          <BeforeAfter
+                            prev={g.prevMetrics.roas}
+                            cur={g.metrics.roas}
+                            format={(n) => `${formatNumber(n, 2)}x`}
+                            tone="result"
+                          />
+                        ),
+                      }
+                    : g.goal === "sales"
+                      ? {
+                          label: EBM_LABEL,
+                          value: (
+                            <BeforeAfter
+                              prev={g.prevMetrics.cpa}
+                              cur={g.metrics.cpa}
+                              format={money}
+                              tone="cost"
+                            />
+                          ),
+                        }
+                      : {
+                          label: TBM_LABEL,
+                          value: (
+                            <BeforeAfter
+                              prev={g.prevMetrics.cpc}
+                              cur={g.metrics.cpc}
+                              format={money}
+                              tone="cost"
+                            />
+                          ),
+                        };
+                const warns = actions.filter((a) => a.goal === g.goal).length;
+                const status = warns
+                  ? { label: "Uyarı", className: VERDICT_CLASS.watch }
+                  : { label: "İyi", className: VERDICT_CLASS.good };
+                return (
+                  <GoalSummaryCard
+                    key={g.goal}
+                    goal={g.goal}
+                    label={label(g.goal)}
+                    primaryLabel={primary.label}
+                    primaryValue={primary.value}
+                    spend={g.cur.cost}
+                    currency={cur}
+                    status={status}
+                    warnCount={warns}
+                    compareNote={compareNote}
+                    onWarnClick={() => setTab("campaigns")}
+                  />
+                );
+              })}
+            </div>
+          </section>
 
-          <div className="grid gap-4 xl:grid-cols-2">
-            {visibleGoals.map((g) => (
-              <Card
-                key={g.goal}
-                title={label(g.goal)}
-                right={<GoalTag goal={g.goal} label={`${g.campaigns} kampanya`} />}
-              >
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                  {goalKpis(g, kind, cur).map((k) => (
-                    <Stat key={k.label} label={k.label} value={k.value} delta={k.delta} />
-                  ))}
-                </div>
-              </Card>
-            ))}
-          </div>
-
-          <Card title="Marka ↔ marka dışı">
+          <Card title="Marka ↔ marka dışı" note={compareNote}>
             <SegmentedBar
               ariaLabel="Maliyetin marka ve marka dışı dağılımı"
               format={(v) => formatTry(v, cur)}
@@ -675,46 +786,26 @@ function BrandView({
             </div>
           </Card>
 
-          <Card title="Öncelikli aksiyonlar">
-            {actions.length === 0 ? (
-              <p className="text-sm text-zinc-400">Öncelikli aksiyon yok.</p>
-            ) : (
-              <ol className="space-y-3">
-                {actions.map((a, i) => (
-                  <li key={`${a.level}-${a.name}-${i}`} className="flex gap-3 text-sm">
-                    <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${SEVERITY_DOT[a.severity]}`} />
-                    <div>
-                      <p className="flex flex-wrap items-baseline gap-x-2">
-                        <span className="text-[11px] uppercase tracking-wide text-zinc-400">
-                          {a.level === "campaign"
-                            ? "Kampanya"
-                            : a.level === "ad"
-                              ? "Reklam"
-                              : a.level === "geo"
-                                ? "Bölge"
-                                : a.level === "auction"
-                                  ? "Açık artırma"
-                                  : a.level === "term"
-                                    ? "Arama terimi"
-                                    : "Anahtar kelime"}
-                        </span>
-                        <span className="font-medium">{a.name}</span>
-                        <GoalTag goal={a.goal} label={label(a.goal)} />
-                        <span className="text-xs text-zinc-400">{formatTry(a.spend, cur)}</span>
-                      </p>
-                      <p className="text-xs text-zinc-700">{a.title}</p>
-                      <p className="text-xs text-zinc-500">→ {a.action}</p>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            )}
-            {snapshot.generalFindings.length > 0 ? (
-              <div className="mt-4 border-t border-zinc-100 pt-3">
-                <Findings items={snapshot.generalFindings} fluid />
-              </div>
-            ) : null}
-          </Card>
+          {actions.length > 0 ? (
+            <ActionQueue
+              compareNote={compareNote}
+              items={actions.map((a, i) => ({
+                key: `${a.level}-${a.name}-${i}`,
+                level: levelMap(a.level),
+                name: a.name,
+                severity: a.severity,
+                spend: a.spend,
+                title: a.title,
+                action: a.action,
+                currency: cur,
+              }))}
+            />
+          ) : null}
+          {snapshot.generalFindings.length > 0 ? (
+            <Card title="Genel teşhisler">
+              <Findings items={snapshot.generalFindings} fluid />
+            </Card>
+          ) : null}
 
           <div className="grid gap-4 xl:grid-cols-2">
             <CompareTrendChart

@@ -585,6 +585,9 @@ async function bundleFromDb(
       metaInsights: {
         where: { date: dateFilter },
       },
+      metaCampaigns: {
+        select: { campaignId: true, effectiveStatus: true, status: true },
+      },
       // Marka Meta ekranı / günlük rapor: eski davranış = yalnızca ACTIVE snapshot.
       metaAds: { where: { effectiveStatus: "ACTIVE" } },
       metaAdInsights: {
@@ -695,6 +698,25 @@ async function bundleFromDb(
   const prevMetaCampaigns = metaUnknown
     ? []
     : groupMetaCampaigns(tenant.type, prevMetaRows);
+
+  const metaCampaignStatus = new Map(
+    tenant.metaCampaigns.map((c) => [
+      c.campaignId,
+      c.effectiveStatus || c.status || "",
+    ]),
+  );
+  const attachMetaCampaignStatus = (rows: MockCampaignMetric[]) => {
+    for (const row of rows) {
+      const id = row.campaignId ?? "";
+      const st = metaCampaignStatus.get(id);
+      if (st) row.effectiveStatus = st;
+    }
+    return rows;
+  };
+  if (!metaUnknown) {
+    attachMetaCampaignStatus(metaCampaigns);
+    attachMetaCampaignStatus(prevMetaCampaigns);
+  }
 
   const creativeByAdId = new Map(
     tenant.metaAds.map((a) => [a.adId, a] as const),

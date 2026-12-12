@@ -131,6 +131,8 @@ export type ControlCampaign = ControlRow & {
 
 export type ControlAction = {
   level: "campaign" | "adset" | "ad";
+  /** Varlık id — karta kaydırma / Meta link. */
+  entityId: string;
   goal: AdGoal;
   name: string;
   parent: string;
@@ -138,6 +140,8 @@ export type ControlAction = {
   spend: number;
   title: string;
   action: string;
+  /** Teşhis kodu — UI eşik/trend görseli için. */
+  code: string;
 };
 
 export type ControlCreative = ControlRow & {
@@ -189,6 +193,10 @@ export type ControlSnapshot = {
     minSpend: number;
     /** Hedef CPA (ayar) — yoksa marka ortalaması esas alınır. */
     targetCpa: number | null;
+    /** Meta act_… kimliği (Ads Manager linki). */
+    metaAccountId: string | null;
+    /** Son Meta sync zamanı (ISO) — UI caption. */
+    lastSyncedAt: string | null;
   } | null;
   /** Bugün yarım gün ve dönüşümler gecikmeli: bitiş dünle sınırlandı. */
   endClamped: boolean;
@@ -447,6 +455,7 @@ export async function loadControlSnapshot(opts: {
       type: true,
       currency: true,
       metaCurrency: true,
+      metaAccountId: true,
       thresholds: { select: { minSpendForAlert: true, cplTarget: true } },
     },
   });
@@ -455,6 +464,16 @@ export async function loadControlSnapshot(opts: {
   const kind: TenantKind = tenant.type === "lead" ? "lead" : "ecommerce";
   const minSpend = Math.max(num(tenant.thresholds?.minSpendForAlert) || 100, 1);
   const targetCpa = num(tenant.thresholds?.cplTarget) > 0 ? num(tenant.thresholds?.cplTarget) : null;
+  const lastSyncJob = await prisma.syncJob.findFirst({
+    where: {
+      tenantId: tenant.id,
+      provider: "meta",
+      lastSuccessAt: { not: null },
+    },
+    orderBy: { lastSuccessAt: "desc" },
+    select: { lastSuccessAt: true },
+  });
+  const lastSyncedAt = lastSyncJob?.lastSuccessAt?.toISOString() ?? null;
   const curFrom = ymdToUtcDate(startDate);
   const curTo = ymdToUtcDate(endDate);
   const prevFrom = ymdToUtcDate(prevRange.start);
@@ -1097,6 +1116,7 @@ export async function loadControlSnapshot(opts: {
       .filter((f) => f.severity === "critical" || f.severity === "warning")
       .map((f) => ({
         level,
+        entityId: r.id,
         goal: r.goal,
         name: r.name,
         parent: r.parent,
@@ -1104,6 +1124,7 @@ export async function loadControlSnapshot(opts: {
         spend: r.totals.spend,
         title: f.title,
         action: f.action,
+        code: f.code,
       })),
   );
   // Aynı varlık için tek aksiyon (en önemli teşhis). Aynı teşhis kampanya, set ve reklamda
@@ -1134,6 +1155,8 @@ export async function loadControlSnapshot(opts: {
       kind,
       minSpend,
       targetCpa,
+      metaAccountId: tenant.metaAccountId ?? null,
+      lastSyncedAt,
     },
     summary: {
       cur: summaryCur,

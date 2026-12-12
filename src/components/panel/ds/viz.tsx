@@ -268,9 +268,10 @@ export function StatTile({
 }) {
   const v = VARIANT[resolveVariant(variant)];
   const lineColor = color ?? "#1c2057";
+  const sparkH = 44;
   return (
     <section
-      className="rounded-panel-lg border border-zinc-200 bg-white p-4 shadow-panel sm:p-5"
+      className="flex h-full min-h-[11.5rem] flex-col rounded-panel-lg border border-zinc-200 bg-white p-4 shadow-panel sm:p-5"
       style={{ color: v.fg }}
     >
       <div className="flex items-start justify-between gap-2">
@@ -298,16 +299,17 @@ export function StatTile({
       {hint ? (
         <p className="mt-1 text-center text-[11px] text-zinc-500">{hint}</p>
       ) : null}
-      {value != null && values && values.length > 1 ? (
-        <div className="mt-3">
+      <div className="mt-auto pt-3" style={{ height: sparkH }}>
+        {value != null && values && values.length > 1 ? (
           <Sparkline
             values={values}
             prevValues={prevValues}
             color={lineColor}
+            height={sparkH}
             formatTip={(n) => formatViz(tipFormat ?? "count", n)}
           />
-        </div>
-      ) : null}
+        ) : null}
+      </div>
     </section>
   );
 }
@@ -348,7 +350,7 @@ export function CompareTrendChart({
   const hasPrev = data.some((d) => d.previous != null);
   return (
     <section
-      className="rounded-panel-lg border p-4 shadow-panel sm:p-5"
+      className="flex h-full min-h-[20rem] flex-col rounded-panel-lg border p-4 shadow-panel sm:p-5"
       style={cardStyle(variant)}
     >
       <CardHeader
@@ -478,7 +480,7 @@ export function DonutChart({
 
   return (
     <section
-      className="rounded-panel-lg border p-4 shadow-panel sm:p-5"
+      className="flex h-full min-h-[20rem] flex-col rounded-panel-lg border p-4 shadow-panel sm:p-5"
       style={cardStyle(variant)}
     >
       <CardHeader
@@ -491,7 +493,7 @@ export function DonutChart({
         }
       />
       {slices.length === 0 ? (
-        <p className="py-10 text-center text-sm" style={{ color: v.muted }}>
+        <p className="flex flex-1 items-center justify-center py-10 text-center text-sm" style={{ color: v.muted }}>
           Bu dönem için veri yok.
         </p>
       ) : (
@@ -598,12 +600,12 @@ export function LabeledBarChart({
   const rows = [...data].sort((a, b) => b.value - a.value).slice(0, max);
   const horizontal = layout === "horizontal";
   const yWidth = horizontal ? barLabelWidth(rows.map((r) => r.name)) : 48;
-  const h = height ?? (horizontal ? Math.max(160, rows.length * 36 + 24) : 240);
+  const h = height ?? (horizontal ? Math.max(220, rows.length * 36 + 24) : 240);
   const fmt = (val: number) => formatViz(format, val, currency);
 
   return (
     <section
-      className="rounded-panel-lg border p-4 shadow-panel sm:p-5"
+      className="flex h-full min-h-[20rem] flex-col rounded-panel-lg border p-4 shadow-panel sm:p-5"
       style={cardStyle(variant)}
     >
       <CardHeader
@@ -616,11 +618,11 @@ export function LabeledBarChart({
         }
       />
       {rows.length === 0 ? (
-        <p className="py-10 text-center text-sm" style={{ color: v.muted }}>
+        <p className="flex flex-1 items-center justify-center py-10 text-center text-sm" style={{ color: v.muted }}>
           Bu dönem için veri yok.
         </p>
       ) : (
-        <div style={{ height: h }} className="mt-3 w-full">
+        <div style={{ height: h }} className="mt-3 w-full flex-1">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
               data={rows}
@@ -728,7 +730,7 @@ export function CompareBarChart({
   const hasPrev = data.some((d) => d.previous != null);
   return (
     <section
-      className="rounded-panel-lg border p-4 shadow-panel sm:p-5"
+      className="flex h-full min-h-[20rem] flex-col rounded-panel-lg border p-4 shadow-panel sm:p-5"
       style={cardStyle(variant)}
     >
       <CardHeader
@@ -759,7 +761,7 @@ export function CompareBarChart({
           </span>
         ) : null}
       </div>
-      <div style={{ height }} className="mt-2 w-full">
+      <div style={{ height }} className="mt-2 w-full flex-1">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barGap={2}>
             <CartesianGrid stroke={v.grid} vertical={false} />

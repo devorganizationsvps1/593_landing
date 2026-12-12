@@ -245,8 +245,8 @@ export default async function GooglePage({
         </div>
       ) : (
         <>
-          <div className="grid gap-4 lg:grid-cols-5">
-            <div className="lg:col-span-3">
+          <div className="grid items-stretch gap-4 lg:grid-cols-5">
+            <div className="h-full lg:col-span-3">
               <CompareTrendChart
                 title="Harcama trendi"
                 data={cmp(series, ps, "spend")}
@@ -258,7 +258,7 @@ export default async function GooglePage({
                 variant="light"
               />
             </div>
-            <div className="lg:col-span-2">
+            <div className="h-full lg:col-span-2">
               <DonutChart
                 title="Dönüşüm türleri"
                 data={convActions}
@@ -270,7 +270,7 @@ export default async function GooglePage({
             </div>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid items-stretch gap-4 sm:grid-cols-2 xl:grid-cols-3">
             <StatTile
               label="Harcama"
               value={formatTry(cur.spend, currency)}

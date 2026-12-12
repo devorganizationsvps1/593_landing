@@ -91,26 +91,52 @@ export function Findings({
   const head = fluid ? sorted : sorted.slice(0, 3);
   const rest = fluid ? [] : sorted.slice(3);
   const line = (f: Finding) => (
-    <li key={f.code} className="flex gap-2 text-[11px] leading-snug">
-      <span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${SEVERITY_DOT[f.severity]}`} />
-      <span>
+    <li key={f.code} className="space-y-1 text-[11px] leading-snug">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <SeverityPill severity={f.severity} />
         <span className="font-medium text-zinc-800">{f.title}</span>
-        <span className="block text-zinc-500">→ {f.action}</span>
-      </span>
+      </div>
+      <p className="rounded-md bg-zinc-50 px-2 py-1 text-zinc-500">→ {f.action}</p>
     </li>
   );
   return (
     <div className={fluid ? "" : "w-[21rem]"}>
-      <ul className="space-y-1.5">{head.map(line)}</ul>
+      <ul className="space-y-2">{head.map(line)}</ul>
       {rest.length > 0 ? (
         <details className="mt-1.5">
           <summary className="cursor-pointer text-[11px] font-medium text-zinc-600 hover:text-zinc-900">
             +{rest.length} teşhis daha
           </summary>
-          <ul className="mt-1.5 space-y-1.5">{rest.map(line)}</ul>
+          <ul className="mt-1.5 space-y-2">{rest.map(line)}</ul>
         </details>
       ) : null}
     </div>
+  );
+}
+
+function SeverityPill({ severity }: { severity: Severity }) {
+  const label =
+    severity === "critical"
+      ? "Kritik"
+      : severity === "warning"
+        ? "Uyarı"
+        : severity === "positive"
+          ? "İyi"
+          : "Bilgi";
+  const cls =
+    severity === "critical"
+      ? "bg-red-50 text-red-700 ring-red-200"
+      : severity === "warning"
+        ? "bg-amber-50 text-amber-800 ring-amber-200"
+        : severity === "positive"
+          ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
+          : "bg-zinc-100 text-zinc-600 ring-zinc-200";
+  return (
+    <span
+      className={`inline-flex rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ring-1 ${cls}`}
+    >
+      {label}
+    </span>
   );
 }
 
@@ -133,12 +159,12 @@ export function FindingsRow({
   const head = sorted.slice(0, 4);
   const rest = sorted.slice(4);
   const line = (f: Finding) => (
-    <li key={f.code} className="flex gap-2 text-[11px] leading-snug">
-      <span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${SEVERITY_DOT[f.severity]}`} />
-      <span>
+    <li key={f.code} className="space-y-1 text-[11px] leading-snug">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <SeverityPill severity={f.severity} />
         <span className="font-medium text-zinc-800">{f.title}</span>
-        <span className="block text-zinc-500">→ {f.action}</span>
-      </span>
+      </div>
+      <p className="rounded-md bg-white px-2 py-1 text-zinc-500">→ {f.action}</p>
     </li>
   );
   return (
@@ -170,18 +196,30 @@ export function Delta({
   cur,
   prev,
   inverse,
+  tone,
 }: {
   cur: number | null;
   prev: number | null;
+  /** true → maliyet metriği (artış kötü). tone verilirse yok sayılır. */
   inverse?: boolean;
+  /** result ↑yeşil; cost ↑kırmızı; spend her zaman gri. */
+  tone?: "result" | "cost" | "spend";
 }) {
   if (cur == null || prev == null || prev === 0) return null;
   const ch = ((cur - prev) / prev) * 100;
   if (Math.abs(ch) < 0.5) return null;
-  const bad = inverse ? ch > 0 : ch < 0;
+  const up = ch > 0;
+  const resolved: "result" | "cost" | "spend" =
+    tone ?? (inverse ? "cost" : "result");
+  let color = "text-zinc-500";
+  if (resolved === "result") color = up ? "text-emerald-600" : "text-red-600";
+  if (resolved === "cost") color = up ? "text-red-600" : "text-emerald-600";
   return (
-    <span className={`ml-1 text-[11px] font-medium ${bad ? "text-red-600" : "text-emerald-600"}`}>
-      {ch > 0 ? "▲" : "▼"}
+    <span
+      className={`ml-1 text-[11px] font-medium tabular-nums ${color}`}
+      title={`%${formatNumber(Math.abs(ch), 1)}`}
+    >
+      {up ? "▲" : "▼"}
       {formatNumber(Math.abs(ch), 0)}%
     </span>
   );
@@ -278,10 +316,18 @@ export function SegmentedBar({
   segments,
   format,
   ariaLabel,
+  activeKey,
+  onSelect,
+  showLegend = false,
 }: {
   segments: Segment[];
   format: (v: number) => string;
   ariaLabel: string;
+  /** Seçili olmayan segmentler soluk. */
+  activeKey?: string | "all";
+  onSelect?: (key: string) => void;
+  /** Varsayılan kapalı — etiket bar içinde. */
+  showLegend?: boolean;
 }) {
   const parts = segments.filter((s) => s.value > 0);
   const total = parts.reduce((s, p) => s + p.value, 0);
@@ -292,28 +338,56 @@ export function SegmentedBar({
       <div
         role="img"
         aria-label={`${ariaLabel}: ${parts.map((p) => `${p.label} %${Math.round(share(p.value))}`).join(", ")}`}
-        className="flex h-7 w-full gap-0.5"
+        className="flex h-9 w-full gap-0.5"
       >
-        {parts.map((p) => (
-          <div
-            key={p.key}
-            title={`${p.label}: ${format(p.value)} · %${formatNumber(share(p.value), 1)}`}
-            className="flex min-w-[3px] items-center rounded px-2 text-[11px] font-semibold"
-            style={{ width: `${share(p.value)}%`, background: p.color, color: inkOn(p.color) }}
-          >
-            {share(p.value) >= 9 ? `%${Math.round(share(p.value))}` : null}
-          </div>
-        ))}
+        {parts.map((p) => {
+          const pct = share(p.value);
+          const dim =
+            activeKey != null && activeKey !== "all" && activeKey !== p.key;
+          const label = `${p.label} · ${format(p.value)} · %${formatNumber(pct, 0)}`;
+          const style = {
+            width: `${pct}%`,
+            background: p.color,
+            color: inkOn(p.color),
+            opacity: dim ? 0.28 : 1,
+          };
+          const inner =
+            pct >= 14 ? (
+              <span className="truncate">{label}</span>
+            ) : pct >= 7 ? (
+              <span className="truncate">%{Math.round(pct)}</span>
+            ) : null;
+          const cls =
+            "flex min-w-[3px] items-center overflow-hidden rounded px-2 text-left text-[11px] font-semibold transition";
+          return onSelect ? (
+            <button
+              key={p.key}
+              type="button"
+              title={label}
+              onClick={() => onSelect(p.key)}
+              className={cls}
+              style={style}
+            >
+              {inner}
+            </button>
+          ) : (
+            <div key={p.key} title={label} className={cls} style={style}>
+              {inner}
+            </div>
+          );
+        })}
       </div>
-      <ul className="mt-3 flex flex-wrap gap-x-6 gap-y-1.5">
-        {parts.map((p) => (
-          <li key={p.key} className="flex items-center gap-2 text-xs">
-            <span className="size-2.5 shrink-0 rounded-sm" style={{ background: p.color }} />
-            <span className="text-zinc-600">{p.label}</span>
-            <span className="font-semibold tabular-nums text-zinc-900">{format(p.value)}</span>
-          </li>
-        ))}
-      </ul>
+      {showLegend ? (
+        <ul className="mt-3 flex flex-wrap gap-x-6 gap-y-1.5">
+          {parts.map((p) => (
+            <li key={p.key} className="flex items-center gap-2 text-xs">
+              <span className="size-2.5 shrink-0 rounded-sm" style={{ background: p.color }} />
+              <span className="text-zinc-600">{p.label}</span>
+              <span className="font-semibold tabular-nums text-zinc-900">{format(p.value)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </div>
   );
 }

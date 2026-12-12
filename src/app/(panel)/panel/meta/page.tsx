@@ -199,20 +199,56 @@ export default async function MetaPage({
     metaPrevious.to,
   );
 
-  // Yalnızca yayındaki reklamlar / kampanyalar listelenir.
-  const activeAds = bundle.metaAds
-    .filter((a) => a.effectiveStatus === "ACTIVE")
-    .sort((a, b) => b.spend - a.spend);
-  // Tüm kampanyalar (dönemde harcaması olan); aktif set/reklam ayrı listelenir.
+  /** Kampanya ACTIVE değilse set/reklam da gizlenir; set PAUSED kalabilir. */
+  const statusKnown = metaCurrent.campaigns.some((c) => !!c.effectiveStatus);
+  const isLiveCampaign = (c: {
+    campaign?: string;
+    campaignId?: string;
+    effectiveStatus?: string;
+    spend: number;
+  }) => {
+    if (c.spend <= 0) return false;
+    if (c.effectiveStatus) return c.effectiveStatus === "ACTIVE";
+    if (statusKnown) {
+      // Snapshot’ta yok → ACTIVE reklamı varsa canlı say.
+      return bundle.metaAds.some(
+        (a) =>
+          a.effectiveStatus === "ACTIVE" &&
+          ((c.campaignId && a.campaignId === c.campaignId) ||
+            (!!c.campaign && a.campaignName === c.campaign)),
+      );
+    }
+    // Hiç durum yoksa eski davranış: harcaması olanlar.
+    return true;
+  };
   const campaigns = metaCurrent.campaigns
-    .filter((c) => c.spend > 0)
+    .filter(isLiveCampaign)
+    .sort((a, b) => b.spend - a.spend);
+  const activeCampaignIds = new Set(
+    campaigns.map((c) => c.campaignId).filter(Boolean) as string[],
+  );
+  const activeCampaignNames = new Set(campaigns.map((c) => c.campaign));
+  const underActiveCampaign = (row: {
+    campaignId?: string;
+    campaignName?: string;
+  }) => {
+    if (row.campaignId && activeCampaignIds.has(row.campaignId)) return true;
+    if (row.campaignName && activeCampaignNames.has(row.campaignName))
+      return true;
+    return false;
+  };
+
+  const activeAds = bundle.metaAds
+    .filter(
+      (a) => a.effectiveStatus === "ACTIVE" && underActiveCampaign(a),
+    )
     .sort((a, b) => b.spend - a.spend);
   const adsetsAll =
     bundle.metaAdsets.length > 0
       ? bundle.metaAdsets
       : rollupAdsetsFromAds(bundle.metaAds);
   const adsets = adsetsAll
-    .filter((row) => row.spend > 0)
+    .filter((row) => row.spend > 0 && underActiveCampaign(row))
     .sort((a, b) => b.spend - a.spend);
 
   const formLeads = bundle.conversions
@@ -334,7 +370,7 @@ export default async function MetaPage({
             </div>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid items-stretch gap-4 sm:grid-cols-2 xl:grid-cols-3">
             <StatTile
               label="Harcama"
               value={formatTry(cur.spend, currency)}
@@ -459,8 +495,8 @@ export default async function MetaPage({
             )}
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-5">
-            <div className="lg:col-span-3">
+          <div className="grid items-stretch gap-4 lg:grid-cols-5">
+            <div className="h-full lg:col-span-3">
               <CompareBarChart
                 title={`Günlük ${resultLabel.toLowerCase()}`}
                 data={cmp(series, ps, "conv")}
@@ -469,9 +505,10 @@ export default async function MetaPage({
                 delta={dConv}
                 variant="light"
                 color="#1c2057"
+                height={240}
               />
             </div>
-            <div className="lg:col-span-2">
+            <div className="h-full lg:col-span-2">
               {geoSpendRows.length > 0 ? (
                 <LabeledBarChart
                   title={geoSpendTitle}
@@ -482,9 +519,10 @@ export default async function MetaPage({
                   color="#1c2057"
                   layout="horizontal"
                   max={10}
+                  height={240}
                 />
               ) : (
-                <div className="flex h-full min-h-[16rem] flex-col justify-center rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-6">
+                <div className="flex h-full min-h-[20rem] flex-col justify-center rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-6">
                   <p className="text-sm font-semibold text-zinc-800">
                     {geoSpendTitle}
                   </p>

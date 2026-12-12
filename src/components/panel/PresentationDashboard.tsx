@@ -70,7 +70,12 @@ export default function PresentationDashboard({
 
   const resultLabel = isLead ? "Lead" : "Satış";
   const campaignRows = [...model.google.campaigns, ...model.meta.campaigns]
-    .filter((c) => c.spend > 0)
+    .filter((c) => {
+      if (c.spend <= 0) return false;
+      // effectiveStatus varsa yalnızca ACTIVE; yoksa harcaması olan kalır (Google).
+      if (c.effectiveStatus) return c.effectiveStatus === "ACTIVE";
+      return true;
+    })
     .map((c) => ({ name: c.campaign, value: Math.round(c.spend) }));
 
   const cplSeries = s.map((p) => (p.conv > 0 ? p.spend / p.conv : 0));
@@ -119,8 +124,8 @@ export default function PresentationDashboard({
         </ul>
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-5">
-        <div className="lg:col-span-3">
+      <div className="grid items-stretch gap-4 lg:grid-cols-5">
+        <div className="h-full lg:col-span-3">
           <CompareTrendChart
             title="Toplam harcama trendi"
             data={comparePoints(s, ps, "spend")}
@@ -132,7 +137,7 @@ export default function PresentationDashboard({
             variant="light"
           />
         </div>
-        <div className="lg:col-span-2">
+        <div className="h-full lg:col-span-2">
           <DonutChart
             title="Bütçe dağılımı"
             data={[
@@ -156,7 +161,7 @@ export default function PresentationDashboard({
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid items-stretch gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <StatTile
           label="Toplam harcama"
           value={bothUnknown ? null : formatTry(model.totalSpend, cur)}
@@ -228,8 +233,8 @@ export default function PresentationDashboard({
         )}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-5">
-        <div className="lg:col-span-3">
+      <div className="grid items-stretch gap-4 lg:grid-cols-5">
+        <div className="h-full lg:col-span-3">
           <CompareBarChart
             title={`Günlük ${resultLabel.toLowerCase()}`}
             data={comparePoints(s, ps, "conv")}
@@ -237,9 +242,10 @@ export default function PresentationDashboard({
             total={bothUnknown ? null : model.totalConv}
             delta={convDelta}
             variant="light"
+            height={240}
           />
         </div>
-        <div className="lg:col-span-2">
+        <div className="h-full lg:col-span-2">
           <DonutChart
             title={isLead ? "Dönüşüm türleri" : "Satış kaynağı"}
             data={

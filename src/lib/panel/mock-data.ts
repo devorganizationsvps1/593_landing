@@ -48,6 +48,8 @@ export type MockCampaignMetric = {
   formLeads?: number;
   /** Meta lead: başlayan mesajlaşma / WhatsApp (actions). */
   messages?: number;
+  /** Meta/Google fiili durum — ACTIVE değilse marka listelerinde gizlenir. */
+  effectiveStatus?: string;
 };
 
 export type MockPeriodMetrics = {

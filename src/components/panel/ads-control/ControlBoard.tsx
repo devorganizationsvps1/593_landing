@@ -64,7 +64,6 @@ import {
   SegmentedBar,
   SERIES_A,
   SERIES_B,
-  SEVERITY_DOT,
   ShareMeter,
   Tabs,
   Td,
@@ -72,6 +71,17 @@ import {
   ThinSegments,
   unitMoney,
 } from "@/components/panel/ads-control/ControlParts";
+import {
+  ActionQueue,
+  BeforeAfter,
+  BrandSelect,
+  FindingBlock,
+  GoalSummaryCard,
+  ReadOnlyBadge,
+  comparePeriodNote,
+  dashOr,
+  metaAdsUrl,
+} from "@/components/panel/ads-control/ControlUi";
 import { formatConv, formatNumber, formatTry } from "@/lib/panel/format";
 
 const VERDICT_CLASS: Record<Verdict, string> = {
@@ -82,11 +92,11 @@ const VERDICT_CLASS: Record<Verdict, string> = {
 };
 
 const DECISION_CLASS: Record<CampaignDecision, string> = {
-  scale: "bg-emerald-50 text-emerald-700 ring-emerald-200",
-  keep: "bg-sky-50 text-sky-700 ring-sky-200",
-  fix: "bg-amber-50 text-amber-700 ring-amber-200",
-  close: "bg-red-50 text-red-700 ring-red-200",
-  wait: "bg-zinc-100 text-zinc-500 ring-zinc-200",
+  scale: "bg-emerald-600 text-white ring-emerald-700",
+  keep: "bg-sky-600 text-white ring-sky-700",
+  fix: "bg-amber-500 text-white ring-amber-600",
+  close: "bg-red-600 text-white ring-red-700",
+  wait: "bg-zinc-500 text-white ring-zinc-600",
 };
 
 const BREAKDOWN_TITLE: Record<BreakdownKind, string> = {
@@ -140,7 +150,11 @@ function goalKpis(g: ControlGoalSummary, kind: TenantKind, cur: string): Kpi[] {
   const { cur: t, prev: p, metrics: m, prevMetrics: pm } = g;
   const money = (n: number) => formatTry(n, cur);
   const unit = (n: number) => unitMoney(n, cur);
-  const spend: Kpi = { label: "Harcama", value: money(t.spend), delta: <Delta cur={t.spend} prev={p.spend} /> };
+  const spend: Kpi = {
+    label: "Harcama",
+    value: money(t.spend),
+    delta: <Delta cur={t.spend} prev={p.spend} tone="spend" />,
+  };
   if (g.goal === "sales") {
     const cpa: Kpi = { label: "CPA", value: dash(m.cpa, unit), delta: <Delta cur={m.cpa} prev={pm.cpa} inverse /> };
     const conv: Kpi = { label: "Dönüşüm", value: formatConv(t.conversions), delta: <Delta cur={t.conversions} prev={p.conversions} /> };
@@ -314,21 +328,9 @@ function leadMetric(r: Row, goal: AdGoal, kind: TenantKind, currency: string): {
   return { label: "CPM", value: dash(r.metrics.cpm, money) };
 }
 
-/** Değişiklik tarihi + önceki dönem kıyası (net, tek blok). */
-function ChangeBlock({
-  row,
-  goal,
-  kind,
-  currency,
-}: {
-  row: Row;
-  goal: AdGoal;
-  kind: TenantKind;
-  currency: string;
-}) {
+/** Yalnızca tarih + tür — metrik kıyası ana kutularda. */
+function ChangeBlock({ row }: { row: Row }) {
   const w = row.changeWindow;
-  const money = (n: number) => unitMoney(n, currency);
-  const curLead = leadMetric(row, goal, kind, currency);
   if (!w) {
     return (
       <p className="mt-2 text-sm text-zinc-400">
@@ -338,33 +340,13 @@ function ChangeBlock({
   }
   const kindLabel =
     w.kind === "creative" ? "Kreatif" : w.kind === "structure" ? "Yapı" : "Güncelleme";
-  let prevLead: string | null = null;
-  if (w.previous) {
-    const pm = w.previous.metrics;
-    if (row.destination === "messaging" || row.destination === "form" || (goal === "sales" && kind !== "ecommerce"))
-      prevLead = dash(pm.cpa, money);
-    else if (goal === "sales" && kind === "ecommerce" && row.destination === "website")
-      prevLead = dash(pm.roas, (n) => `${formatNumber(n, 2)}x`);
-    else if (goal === "profile") prevLead = dash(pm.linkCpc, money);
-    else if (goal === "traffic") prevLead = dash(pm.cpLpv ?? pm.linkCpc, money);
-    else prevLead = dash(pm.cpm, money);
-  }
   return (
-    <div className="mt-3 rounded-lg bg-zinc-50 px-3 py-2.5 text-sm text-zinc-700">
+    <div className="mt-3 rounded-lg bg-zinc-50 px-3 py-2 text-sm text-zinc-700">
       <p>
         <span className="font-semibold text-zinc-900">Değişiklik:</span>{" "}
         {formatYmdTr(w.at)}
         {w.since ? "+" : ""} · {kindLabel}
-        {w.summary && w.kind !== "meta" ? ` · ${w.summary}` : ""}
       </p>
-      {w.previous && prevLead != null ? (
-        <p className="mt-1 text-zinc-600">
-          {curLead.label}: şimdi <span className="font-medium tabular-nums">{curLead.value}</span>
-          {" · "}önceki {w.previous.days}g <span className="font-medium tabular-nums">{prevLead}</span>
-        </p>
-      ) : (
-        <p className="mt-1 text-zinc-500">Önceki dönem kıyası yok.</p>
-      )}
     </div>
   );
 }
@@ -376,7 +358,7 @@ function MetricCell({
 }: {
   label: string;
   value: ReactNode;
-  hint?: ReactNode;
+  hint?: ReactNode | null;
 }) {
   return (
     <div className="rounded-xl bg-zinc-50 px-3.5 py-3">
@@ -387,29 +369,34 @@ function MetricCell({
   );
 }
 
-/** Set / reklam: solda kimlik (kreatif), sağda metrikler + teşhisler — açık ve büyük. */
+/** Set / reklam / kampanya listesi — karar rozeti, önce→sonra, teşhis satırları. */
 function EntityList({
   rows,
   goal,
   level,
   kind,
   currency,
+  metaAccountId,
 }: {
   rows: Row[];
   goal: AdGoal;
   level: "campaign" | "adset" | "ad";
   kind: TenantKind;
   currency: string;
+  metaAccountId?: string | null;
 }) {
   const cols = goalColumns(goal, kind, currency).slice(0, 3);
   const total = rows.reduce((s, r) => s + r.totals.spend, 0);
   const split = level === "adset" || level === "ad";
+  const money = (n: number) => unitMoney(n, currency);
+  const hideShare = rows.length <= 1;
 
   return (
     <ul className={split ? "divide-y divide-zinc-200" : "divide-y divide-zinc-100"}>
       {rows.map((r) => {
-        const lead = leadMetric(r, goal, kind, currency);
-        const findings = r.findings.filter((f) => f.severity === "critical" || f.severity === "warning");
+        const findings = r.findings.filter(
+          (f) => f.severity === "critical" || f.severity === "warning",
+        );
         const spendShare = total > 0 ? (r.totals.spend / total) * 100 : 0;
         const destShort =
           r.destination === "messaging"
@@ -421,6 +408,46 @@ function EntityList({
                 : r.destination === "profile"
                   ? "IG"
                   : DESTINATION_LABEL[r.destination];
+        const extrasOpts = {
+          ctr: r.metrics.ctrEff,
+          prevCtr: r.prevMetrics?.ctrEff ?? null,
+          frequency: r.metrics.frequency,
+          prevFrequency: r.prevMetrics?.frequency ?? null,
+          cpm: r.metrics.cpm,
+          prevCpm: r.prevMetrics?.cpm ?? null,
+          remarketing: false,
+        };
+        const openUrl = metaAdsUrl({
+          accountId: metaAccountId,
+          level,
+          entityId: r.id,
+        });
+
+        const leadPrev = (() => {
+          const pm = r.prevMetrics;
+          if (!pm) return null;
+          if (rowIsLeadMsg(r)) return pm.cpa;
+          if (goal === "sales" && kind === "ecommerce") return pm.roas;
+          if (goal === "profile") return pm.linkCpc;
+          if (goal === "traffic") return pm.cpLpv ?? pm.linkCpc;
+          return pm.cpm;
+        })();
+        const leadCur = (() => {
+          if (rowIsLeadMsg(r)) return r.metrics.cpa;
+          if (goal === "sales" && kind === "ecommerce") return r.metrics.roas;
+          if (goal === "profile") return r.metrics.linkCpc;
+          if (goal === "traffic") return r.metrics.cpLpv ?? r.metrics.linkCpc;
+          return r.metrics.cpm;
+        })();
+        const leadLabel = leadMetric(r, goal, kind, currency).label;
+        const leadTone =
+          leadLabel.includes("ROAS") || leadLabel.includes("Getiri")
+            ? ("result" as const)
+            : ("cost" as const);
+        const leadFmt = (n: number) =>
+          leadLabel.includes("ROAS") || leadLabel.includes("x")
+            ? `${formatNumber(n, 2)}x`
+            : money(n);
 
         const identity = (
           <div className="flex gap-4">
@@ -443,14 +470,20 @@ function EntityList({
                 className="flex h-28 w-28 shrink-0 flex-col items-center justify-center rounded-xl px-2 text-center ring-1 ring-zinc-200"
                 style={{ backgroundColor: `${GOAL_COLOR[goal]}14` }}
               >
-                <span className="text-xs font-medium uppercase tracking-wide text-zinc-500">Set</span>
-                <span className="mt-1 text-sm font-semibold leading-snug text-zinc-900">{destShort}</span>
+                <span className="text-xs font-medium uppercase tracking-wide text-zinc-500">
+                  Set
+                </span>
+                <span className="mt-1 text-sm font-semibold leading-snug text-zinc-900">
+                  {destShort}
+                </span>
               </span>
             ) : null}
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 {r.decision ? (
-                  <span className={`inline-block rounded-full px-2.5 py-1 text-xs font-medium ring-1 ${DECISION_CLASS[r.decision]}`}>
+                  <span
+                    className={`inline-flex rounded-lg px-3 py-1.5 text-sm font-bold tracking-tight ring-1 ${DECISION_CLASS[r.decision]}`}
+                  >
                     {DECISION_LABEL[r.decision]}
                   </span>
                 ) : (
@@ -464,99 +497,119 @@ function EntityList({
                     {CREATIVE_FORMAT_LABEL[r.format]}
                   </span>
                 ) : null}
-                {r.changeWindow ? (
-                  <span
-                    className={`rounded-full px-2.5 py-1 text-xs font-medium ${
-                      r.changeWindow.kind === "meta"
-                        ? "bg-zinc-100 text-zinc-700"
-                        : "bg-[#e91825]/10 text-[#e91825]"
-                    }`}
-                  >
-                    {r.changeWindow.kind === "creative"
-                      ? "Kreatif"
-                      : r.changeWindow.kind === "structure"
-                        ? "Yapı"
-                        : "Meta"}{" "}
-                    · {formatYmdTr(r.changeWindow.at)}
-                    {r.changeWindow.since ? "+" : ""}
-                  </span>
-                ) : null}
               </div>
-              <p className="mt-2 text-base font-semibold leading-snug text-zinc-900" title={r.name}>
-                {r.name}
+              <p
+                className="mt-2 text-base font-semibold leading-snug text-zinc-900"
+                title={r.name}
+                id={`entity-${r.id}`}
+              >
+                {dashOr(r.name)}
               </p>
+              {r.decisionReason ? (
+                <p className="mt-1 text-sm text-zinc-600">{r.decisionReason}</p>
+              ) : null}
               {r.parent ? (
                 <p className="mt-0.5 text-sm text-zinc-500" title={r.parent}>
-                  {r.parent}
+                  {dashOr(r.parent)}
                 </p>
               ) : null}
-              <p className="mt-1.5 text-sm leading-snug text-zinc-600">{structureText(r)}</p>
-              {r.decisionReason ? (
-                <p className="mt-2 text-sm text-zinc-600">{r.decisionReason}</p>
-              ) : null}
+              <p className="mt-1.5 text-sm leading-snug text-zinc-600">
+                {structureText(r)}
+              </p>
               {r.topAudience ? (
-                <p className="mt-1 text-sm text-zinc-500">Kitle: {r.topAudience.summary}</p>
+                <p className="mt-1 text-sm text-zinc-500">
+                  Kitle: {r.topAudience.summary}
+                </p>
               ) : null}
-              <ChangeBlock row={r} goal={goal} kind={kind} currency={currency} />
+              <ChangeBlock row={r} />
+              {openUrl ? (
+                <a
+                  href={openUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-2 inline-block text-xs font-semibold text-[#0866FF] hover:underline"
+                >
+                  Meta&apos;da aç
+                </a>
+              ) : null}
             </div>
           </div>
         );
 
         const metrics = (
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
             <MetricCell
               label="Harcama"
               value={formatTry(r.totals.spend, currency)}
               hint={
-                <div className="flex items-center gap-2">
-                  <div className="h-1.5 w-16 overflow-hidden rounded-full bg-zinc-200">
-                    <div
-                      className="h-full rounded-full"
-                      style={{
-                        width: `${Math.max(0, Math.min(100, spendShare))}%`,
-                        background: GOAL_COLOR[goal],
-                      }}
-                    />
+                hideShare ? null : (
+                  <div className="flex items-center gap-2">
+                    <div className="h-1.5 w-16 overflow-hidden rounded-full bg-zinc-200">
+                      <div
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${Math.max(0, Math.min(100, spendShare))}%`,
+                          background: GOAL_COLOR[goal],
+                        }}
+                      />
+                    </div>
+                    <span className="text-xs text-zinc-500">
+                      %{formatNumber(spendShare, 0)} pay
+                    </span>
                   </div>
-                  <span className="text-xs text-zinc-500">%{formatNumber(spendShare, 0)} pay</span>
-                </div>
+                )
               }
             />
-            <MetricCell label={lead.label} value={lead.value} />
-            {cols.slice(0, 2).map((c) => (
-              <MetricCell key={c.head} label={c.head} value={c.cell(r)} />
-            ))}
+            <MetricCell
+              label={leadLabel}
+              value={
+                <BeforeAfter
+                  prev={leadPrev}
+                  cur={leadCur}
+                  format={leadFmt}
+                  tone={leadTone}
+                />
+              }
+            />
+            {kind !== "ecommerce" && goal === "sales" ? (
+              <>
+                <MetricCell
+                  label="Mesaj"
+                  value={formatNumber(Math.round(r.totals.messagingStarts), 0)}
+                />
+                <MetricCell
+                  label="Form"
+                  value={formatNumber(Math.round(r.totals.formLeads), 0)}
+                />
+              </>
+            ) : (
+              cols.slice(0, 1).map((c) => (
+                <MetricCell key={c.head} label={c.head} value={c.cell(r)} />
+              ))
+            )}
           </div>
         );
 
-        const diagnoses =
-          findings.length > 0 || r.assessment.reasons.length > 0 ? (
-            <div className="rounded-xl border border-zinc-200 bg-white px-4 py-3.5">
-              <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
-                {findings.length > 0 ? `Teşhis · ${findings.length}` : "Durum"}
-              </p>
+        const diagnoses = (
+          <div className="rounded-xl border border-zinc-100 bg-zinc-50/80 px-4 py-3.5">
+            <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+              Teşhis
+            </p>
+            <div className="mt-2.5">
               {findings.length > 0 ? (
-                <ul className="mt-2.5 space-y-2.5">
-                  {findings.map((f) => (
-                    <li key={f.code} className="flex gap-2.5 text-sm leading-snug">
-                      <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${SEVERITY_DOT[f.severity]}`} />
-                      <span>
-                        <span className="font-medium text-zinc-900">{f.title}</span>
-                        <span className="mt-0.5 block text-zinc-600">→ {f.action}</span>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+                <FindingBlock findings={findings} extrasOpts={extrasOpts} />
+              ) : r.assessment.reasons.length > 0 ? (
+                <p className="text-sm text-zinc-600">
+                  {r.assessment.reasons.join(" · ")}
+                </p>
               ) : (
-                <p className="mt-2 text-sm text-zinc-600">{r.assessment.reasons.join(" · ")}</p>
+                <p className="text-sm text-zinc-400">Kritik teşhis yok.</p>
               )}
             </div>
-          ) : (
-            <p className="text-sm text-zinc-400">Kritik teşhis yok.</p>
-          );
+          </div>
+        );
 
         if (!split) {
-          // Kampanya: daha kompakt tek satır akışı (set/reklam split layout).
           return (
             <li key={r.id} className="px-4 py-4 sm:px-5">
               <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
@@ -581,6 +634,14 @@ function EntityList({
         );
       })}
     </ul>
+  );
+}
+
+function rowIsLeadMsg(r: Row) {
+  return (
+    r.destination === "messaging" ||
+    r.destination === "form" ||
+    (r.goal === "sales" && r.destination !== "website")
   );
 }
 
@@ -956,7 +1017,14 @@ export default function ControlBoard({
                 />
               </div>
             ) : null}
-            <EntityList rows={list} goal={g.goal} level={level} kind={kind} currency={cur} />
+            <EntityList
+              rows={list}
+              goal={g.goal}
+              level={level}
+              kind={kind}
+              currency={cur}
+              metaAccountId={brand.metaAccountId}
+            />
           </Card>,
         ];
       }
@@ -985,7 +1053,14 @@ export default function ControlBoard({
                 />
               </div>
             ) : null}
-            <EntityList rows={list} goal={g.goal} level={level} kind={kind} currency={cur} />
+            <EntityList
+              rows={list}
+              goal={g.goal}
+              level={level}
+              kind={kind}
+              currency={cur}
+              metaAccountId={brand.metaAccountId}
+            />
           </Card>,
         ];
       }
@@ -1013,7 +1088,14 @@ export default function ControlBoard({
                 />
               </div>
             ) : null}
-            <EntityList rows={subset} goal={g.goal} level={level} kind={kind} currency={cur} />
+            <EntityList
+              rows={subset}
+              goal={g.goal}
+              level={level}
+              kind={kind}
+              currency={cur}
+              metaAccountId={brand.metaAccountId}
+            />
           </Card>
         );
       });
@@ -1021,30 +1103,160 @@ export default function ControlBoard({
 
   const pickedSet = snapshot.adsetBreakdowns.find((s) => s.adsetId === adsetPick) ?? null;
   const matrixSets = snapshot.adsetBreakdowns.slice(0, 12);
+  const compareNote = comparePeriodNote(snapshot.startDate, snapshot.endDate);
+  const spendTotal = snapshot.goals.reduce((s, g) => s + g.cur.spend, 0);
+
+  const warnCount = (level: "campaign" | "adset" | "ad") => {
+    const rows =
+      level === "campaign"
+        ? snapshot.campaigns
+        : level === "adset"
+          ? snapshot.adsets
+          : snapshot.ads;
+    return rows
+      .filter((r) => activeFilter === "all" || r.goal === activeFilter)
+      .reduce(
+        (n, r) =>
+          n +
+          r.findings.filter(
+            (f) => f.severity === "critical" || f.severity === "warning",
+          ).length,
+        0,
+      );
+  };
+  const tabsWithCounts = TABS.map((t) => {
+    if (t.id === "breakdowns") return t;
+    const n = warnCount(
+      t.id === "campaigns" ? "campaign" : t.id === "adsets" ? "adset" : "ad",
+    );
+    return {
+      ...t,
+      label: n > 0 ? `${t.label} · ${n}` : t.label,
+    };
+  });
+
+  const syncCaption = brand.lastSyncedAt
+    ? `Son güncelleme: ${new Date(brand.lastSyncedAt).toLocaleString("tr-TR", {
+        day: "numeric",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+      })}`
+    : "Son güncelleme yok";
+
+  function goalPrimary(g: (typeof snapshot.goals)[number]) {
+    const money = (n: number) => unitMoney(n, cur);
+    if (g.goal === "sales" && kind === "ecommerce") {
+      return {
+        label: "ROAS",
+        value: (
+          <BeforeAfter
+            prev={g.prevMetrics.roas}
+            cur={g.metrics.roas}
+            format={(n) => `${formatNumber(n, 2)}x`}
+            tone="result"
+          />
+        ),
+      };
+    }
+    if (g.goal === "sales") {
+      return {
+        label: "Lead maliyeti",
+        value: (
+          <BeforeAfter
+            prev={g.prevMetrics.cpa}
+            cur={g.metrics.cpa}
+            format={money}
+            tone="cost"
+          />
+        ),
+      };
+    }
+    if (g.goal === "profile") {
+      return {
+        label: "Ziyaret maliyeti",
+        value: (
+          <BeforeAfter
+            prev={g.prevMetrics.linkCpc}
+            cur={g.metrics.linkCpc}
+            format={money}
+            tone="cost"
+          />
+        ),
+      };
+    }
+    if (g.goal === "traffic") {
+      return {
+        label: "LPV maliyeti",
+        value: (
+          <BeforeAfter
+            prev={visitCost(g.prevMetrics)}
+            cur={visitCost(g.metrics)}
+            format={money}
+            tone="cost"
+          />
+        ),
+      };
+    }
+    return {
+      label: "CPM",
+      value: (
+        <BeforeAfter
+          prev={g.prevMetrics.cpm}
+          cur={g.metrics.cpm}
+          format={money}
+          tone="cost"
+        />
+      ),
+    };
+  }
+
+  function goalStatus(g: (typeof snapshot.goals)[number]) {
+    const rows = [
+      ...snapshot.campaigns,
+      ...snapshot.adsets,
+      ...snapshot.ads,
+    ].filter((r) => r.goal === g.goal);
+    const crit = rows.some((r) =>
+      r.findings.some((f) => f.severity === "critical"),
+    );
+    const warn = rows.some((r) =>
+      r.findings.some((f) => f.severity === "warning"),
+    );
+    if (crit) return { label: "Kritik", className: VERDICT_CLASS.bad };
+    if (warn) return { label: "Uyarı", className: VERDICT_CLASS.watch };
+    return { label: "İyi", className: VERDICT_CLASS.good };
+  }
 
   return (
     <div className="space-y-5">
       {/* Üst: başlık + marka + sync */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-xl font-semibold tracking-tight text-zinc-900">Meta kontrol</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-xl font-semibold tracking-tight text-zinc-900">
+              Meta kontrol
+            </h2>
+            <ReadOnlyBadge />
+          </div>
           <p className="mt-0.5 text-sm text-zinc-500">
-            Salt okunur · {rangeLabel}
-            {snapshot.endClamped ? " · bugün hariç" : ""}
+            {rangeLabel}
+            {snapshot.endClamped ? " · bugün hariç" : ""} · {compareNote}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label="Marka"
+          <BrandSelect
             value={brand.slug}
-            onChange={(e) => pickBrand(e.target.value)}
-            className="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm font-medium"
-          >
-            {snapshot.brands.map((b) => (
-              <option key={b.slug} value={b.slug}>{b.name}</option>
-            ))}
-          </select>
-          <SyncButton provider="meta" tenantSlug={brand.slug} compact label="Veriyi çek" />
+            options={snapshot.brands}
+            onChange={pickBrand}
+          />
+          <SyncButton
+            provider="meta"
+            tenantSlug={brand.slug}
+            compact
+            label="Veriyi çek"
+            caption={syncCaption}
+          />
         </div>
       </div>
 
@@ -1062,11 +1274,34 @@ export default function ControlBoard({
         <EmptyState title="Bu dönemde harcama yok" description="Seçilen dönemde bu markanın Meta harcaması bulunmuyor." />
       ) : (
         <>
-          {/* Hedef filtresi + harcama dağılımı */}
+          {/* Özet: bar + filtre + amaç kartları */}
           <section className="rounded-2xl border border-zinc-200 bg-white p-4 sm:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h3 className="text-sm font-semibold text-zinc-900">Özet</h3>
-              {snapshot.goals.length > 1 ? (
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <h3 className="text-sm font-semibold text-zinc-900">
+                Harcama dağılımı · {formatTry(spendTotal, cur)}
+              </h3>
+              <p className="text-[11px] text-zinc-500">{compareNote}</p>
+            </div>
+            <div className="mt-3">
+              <SegmentedBar
+                ariaLabel="Harcamanın hedeflere dağılımı"
+                format={(v) => formatTry(v, cur)}
+                activeKey={activeFilter}
+                onSelect={(key) =>
+                  setGoalFilter((prev) =>
+                    prev === key ? "all" : (key as GoalFilter),
+                  )
+                }
+                segments={snapshot.goals.map((g) => ({
+                  key: g.goal,
+                  label: label(g.goal),
+                  value: g.cur.spend,
+                  color: GOAL_COLOR[g.goal],
+                }))}
+              />
+            </div>
+            {snapshot.goals.length > 1 ? (
+              <div className="mt-3">
                 <Pills
                   ariaLabel="Hedef filtresi"
                   active={activeFilter}
@@ -1080,78 +1315,97 @@ export default function ControlBoard({
                     })),
                   ]}
                 />
-              ) : null}
-            </div>
-            <div className="mt-4">
-              <SegmentedBar
-                ariaLabel="Harcamanın hedeflere dağılımı"
-                format={(v) => formatTry(v, cur)}
-                segments={snapshot.goals.map((g) => ({
-                  key: g.goal,
-                  label: label(g.goal),
-                  value: g.cur.spend,
-                  color: GOAL_COLOR[g.goal],
-                }))}
-              />
-            </div>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              </div>
+            ) : null}
+            <div className="mt-4 grid gap-3">
               {visibleGoals.map((g) => {
-                const kpis = goalKpis(g, kind, cur).slice(0, 3);
+                const primary = goalPrimary(g);
+                const warns = [
+                  ...snapshot.campaigns,
+                  ...snapshot.adsets,
+                  ...snapshot.ads,
+                ]
+                  .filter((r) => r.goal === g.goal)
+                  .reduce(
+                    (n, r) =>
+                      n +
+                      r.findings.filter(
+                        (f) =>
+                          f.severity === "critical" || f.severity === "warning",
+                      ).length,
+                    0,
+                  );
                 return (
-                  <div
+                  <GoalSummaryCard
                     key={g.goal}
-                    className="rounded-xl border border-zinc-100 bg-zinc-50/80 px-3.5 py-3"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <GoalTag goal={g.goal} label={label(g.goal)} />
-                      <span className="text-[11px] tabular-nums text-zinc-400">
-                        %{formatNumber(g.spendShare, 0)}
-                      </span>
-                    </div>
-                    <dl className="mt-2.5 space-y-1.5">
-                      {kpis.map((k) => (
-                        <div key={k.label} className="flex items-baseline justify-between gap-2">
-                          <dt className="text-[11px] text-zinc-500">{k.label}</dt>
-                          <dd className="text-sm font-semibold tabular-nums text-zinc-900">
-                            {k.value}
-                            {k.delta}
-                          </dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </div>
+                    goal={g.goal}
+                    label={label(g.goal)}
+                    primaryLabel={primary.label}
+                    primaryValue={primary.value}
+                    spend={g.cur.spend}
+                    currency={cur}
+                    status={goalStatus(g)}
+                    warnCount={warns}
+                    compareNote={compareNote}
+                    onWarnClick={() => {
+                      setGoalFilter(g.goal);
+                      setTab("campaigns");
+                      document
+                        .getElementById("control-actions")
+                        ?.scrollIntoView({ behavior: "smooth" });
+                    }}
+                  />
                 );
               })}
             </div>
           </section>
 
-          {/* Aksiyonlar — yalnızca varsa */}
           {actions.length > 0 ? (
-            <section className="rounded-2xl border border-zinc-200 bg-white p-4 sm:p-5">
-              <h3 className="text-sm font-semibold text-zinc-900">Önce bunlara bak</h3>
-              <ol className="mt-3 space-y-3">
-                {actions.map((a, i) => (
-                  <li key={`${a.level}-${a.name}-${i}`} className="flex gap-3">
-                    <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${SEVERITY_DOT[a.severity]}`} />
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-zinc-900">
-                        <span className="text-zinc-400">
-                          {a.level === "campaign" ? "Kampanya" : a.level === "adset" ? "Set" : "Reklam"} ·{" "}
-                        </span>
-                        {a.name}
-                      </p>
-                      <p className="text-xs text-zinc-700">{a.title}</p>
-                      <p className="text-xs text-zinc-500">→ {a.action}</p>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            </section>
+            <div id="control-actions">
+              <ActionQueue
+                compareNote={compareNote}
+                items={actions.map((a, i) => {
+                  const row =
+                    a.level === "campaign"
+                      ? snapshot.campaigns.find((c) => c.id === a.entityId)
+                      : a.level === "adset"
+                        ? snapshot.adsets.find((c) => c.id === a.entityId)
+                        : snapshot.ads.find((c) => c.id === a.entityId);
+                  return {
+                    key: `${a.entityId}-${a.code}-${i}`,
+                    entityId: a.entityId,
+                    level: a.level,
+                    name: a.name,
+                    severity: a.severity,
+                    spend: a.spend,
+                    title: a.title,
+                    action: a.action,
+                    currency: cur,
+                    metaUrl: metaAdsUrl({
+                      accountId: brand.metaAccountId,
+                      level: a.level,
+                      entityId: a.entityId,
+                    }),
+                    finding: row?.findings.find((f) => f.code === a.code),
+                    extrasOpts: row
+                      ? {
+                          ctr: row.metrics.ctrEff,
+                          prevCtr: row.prevMetrics?.ctrEff ?? null,
+                          frequency: row.metrics.frequency,
+                          prevFrequency: row.prevMetrics?.frequency ?? null,
+                          cpm: row.metrics.cpm,
+                          prevCpm: row.prevMetrics?.cpm ?? null,
+                        }
+                      : undefined,
+                  };
+                })}
+              />
+            </div>
           ) : null}
 
-          {/* Detay sekmeleri öne alındı */}
+          {/* Detay sekmeleri */}
           <div className="space-y-4">
-            <Tabs tabs={TABS} active={tab} onChange={setTab} />
+            <Tabs tabs={tabsWithCounts} active={tab} onChange={setTab} />
 
             {tab === "campaigns" && (
               <div className="space-y-4">{levelSections(snapshot.campaigns, "campaign")}</div>
