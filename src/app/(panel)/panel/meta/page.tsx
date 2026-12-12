@@ -1,11 +1,8 @@
 import { headers } from "next/headers";
 import { Suspense } from "react";
-import CreativeImage from "@/components/panel/CreativeImage";
 import PeriodFilterBar from "@/components/panel/PeriodFilterBar";
 import { TimezoneNotice } from "@/components/panel/TimezoneNotice";
 import { StatusBadge } from "@/components/panel/StatusBadge";
-import { DataTable } from "@/components/panel/ds";
-import { DeltaCell } from "@/components/panel/ds/DeltaCell";
 import {
   CompareBarChart,
   CompareTrendChart,
@@ -31,31 +28,8 @@ import {
   type MockMetaAdsetPerformance,
   type MockMetaBreakdownRow,
 } from "@/lib/panel/mock-data";
+import { MetaCampaignHierarchy } from "@/components/panel/MetaCampaignHierarchy";
 import { formatNumber, formatTry } from "@/lib/panel/format";
-
-function statusTr(raw: string): string {
-  switch (raw.toUpperCase()) {
-    case "ACTIVE":
-      return "Aktif";
-    case "PAUSED":
-      return "Duraklatıldı";
-    case "CAMPAIGN_PAUSED":
-      return "Kampanya durdu";
-    case "ADSET_PAUSED":
-      return "Grup durdu";
-    case "DISAPPROVED":
-      return "Onaylanmadı";
-    case "PENDING_REVIEW":
-      return "İncelemede";
-    case "WITH_ISSUES":
-      return "Sorunlu";
-    case "DELETED":
-    case "ARCHIVED":
-      return "Arşiv";
-    default:
-      return raw || "—";
-  }
-}
 
 function breakdownKeyTr(
   kind: MockMetaBreakdownRow["breakdown"],
@@ -89,10 +63,11 @@ function rollupAdsetsFromAds(
   const map = new Map<string, MockMetaAdsetPerformance>();
   for (const ad of ads) {
     const adsetName = ad.adsetName || "(reklam grubu yok)";
-    const key = `${ad.campaignName}||${adsetName}`;
+    const key = ad.adsetId || `${ad.campaignName}||${adsetName}`;
     const prev = map.get(key) || {
       adsetId: key,
       adsetName,
+      campaignId: ad.campaignId,
       campaignName: ad.campaignName || "—",
       spend: 0,
       impr: 0,
@@ -100,6 +75,8 @@ function rollupAdsetsFromAds(
       reach: 0,
       conv: 0,
       convValue: 0,
+      formLeads: 0,
+      messages: 0,
     };
     prev.spend += ad.spend;
     prev.impr += ad.impr;
@@ -107,132 +84,18 @@ function rollupAdsetsFromAds(
     prev.reach += ad.reach;
     prev.conv += ad.conv;
     prev.convValue += ad.convValue;
+    prev.formLeads = (prev.formLeads ?? 0) + (ad.formLeads ?? 0);
+    const adMessages =
+      (ad.messages ?? 0) > 0
+        ? (ad.messages ?? 0)
+        : (ad.formLeads ?? 0) > 0
+          ? 0
+          : ad.conv;
+    prev.messages = (prev.messages ?? 0) + adMessages;
+    if (ad.campaignId) prev.campaignId = ad.campaignId;
     map.set(key, prev);
   }
   return [...map.values()].sort((a, b) => b.spend - a.spend);
-}
-
-function CreativeCard({
-  ad,
-  currency,
-  ecommerce,
-  resultLabel,
-  costLabel,
-}: {
-  ad: MockMetaAdPerformance;
-  currency: string;
-  ecommerce: boolean;
-  resultLabel: string;
-  costLabel: string;
-}) {
-  const d = derivedMetrics({
-    campaign: ad.adName,
-    spend: ad.spend,
-    impr: ad.impr,
-    clicks: ad.clicks,
-    conv: ad.conv,
-    convValue: ad.convValue,
-  });
-  const publishedUrl = ad.permalinkUrl;
-  const destinationUrl = ad.linkUrl;
-  return (
-    <article className="overflow-hidden rounded-xl border border-zinc-200 bg-white">
-      <div className="relative bg-zinc-100">
-        <CreativeImage
-          src={ad.imageUrl}
-          fallback={ad.thumbnailUrl}
-          href={publishedUrl}
-        />
-        <span className="pointer-events-none absolute left-2 top-2 rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] font-medium text-white">
-          {statusTr(ad.effectiveStatus)}
-        </span>
-      </div>
-      <div className="space-y-2 p-3">
-        <div>
-          {publishedUrl ? (
-            <a
-              href={publishedUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="line-clamp-2 text-sm font-medium text-zinc-900 hover:underline"
-            >
-              {ad.adName}
-            </a>
-          ) : (
-            <p className="line-clamp-2 text-sm font-medium text-zinc-900">
-              {ad.adName}
-            </p>
-          )}
-          <p
-            className="mt-0.5 line-clamp-2 break-all text-[11px] text-zinc-500"
-            title={`${ad.campaignName}${ad.adsetName ? ` · ${ad.adsetName}` : ""}`}
-          >
-            {ad.campaignName}
-            {ad.adsetName ? ` · ${ad.adsetName}` : ""}
-          </p>
-        </div>
-        <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
-          <div>
-            <dt className="text-zinc-500">Harcama</dt>
-            <dd className="font-medium tabular-nums text-zinc-900">
-              {formatTry(ad.spend, currency)}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-zinc-500">Tıklama</dt>
-            <dd className="font-medium tabular-nums text-zinc-900">
-              {formatNumber(ad.clicks)}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-zinc-500">{resultLabel}</dt>
-            <dd className="font-medium tabular-nums text-zinc-900">
-              {formatNumber(ad.conv, 1)}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-zinc-500">
-              {ecommerce ? "Getiri" : costLabel}
-            </dt>
-            <dd className="font-medium tabular-nums text-zinc-900">
-              {ecommerce
-                ? ad.spend > 0
-                  ? `${formatNumber(d.roas, 2)}x`
-                  : "—"
-                : ad.conv > 0
-                  ? formatTry(d.cpa, currency)
-                  : "—"}
-            </dd>
-          </div>
-        </dl>
-        <div className="flex flex-wrap gap-3">
-          {publishedUrl ? (
-            <a
-              href={publishedUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-[12px] font-medium hover:underline"
-              style={{ color: META_COLOR }}
-            >
-              Yayında aç
-            </a>
-          ) : (
-            <span className="text-[12px] text-zinc-400">Yayın linki yok</span>
-          )}
-          {destinationUrl ? (
-            <a
-              href={destinationUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-[12px] font-medium text-zinc-600 hover:underline"
-            >
-              Hedef site
-            </a>
-          ) : null}
-        </div>
-      </div>
-    </article>
-  );
 }
 
 function cmp(
@@ -306,9 +169,6 @@ export default async function MetaPage({
         activeCampaignNames.has(c.campaign)
       : c.spend > 0,
   );
-  const prevByName = new Map(
-    metaPrevious.campaigns.map((c) => [c.campaignId ?? c.campaign, c] as const),
-  );
   const adsetsAll =
     bundle.metaAdsets.length > 0
       ? bundle.metaAdsets
@@ -332,8 +192,8 @@ export default async function MetaPage({
   const hasVideo =
     video.plays > 0 || video.thruplay > 0 || video.p25 > 0 || video.p100 > 0;
 
-  const resultLabel = ecommerce ? "Satış" : "Lead";
-  const costLabel = ecommerce ? "Satış maliyeti" : "Lead maliyeti";
+  const resultLabel = ecommerce ? "Satış" : "Mesaj";
+  const costLabel = ecommerce ? "Satış maliyeti" : "Mesaj maliyeti";
   const reasons = ch.reasons;
 
   const cplDelta =
@@ -495,7 +355,7 @@ export default async function MetaPage({
             ) : (
               <>
                 <StatTile label="Form lead" value={formatNumber(formLeads)} />
-                <StatTile label="WhatsApp lead" value={formatNumber(waLeads)} />
+                <StatTile label="Mesaj" value={formatNumber(waLeads)} />
               </>
             )}
           </div>
@@ -618,123 +478,31 @@ export default async function MetaPage({
           <div className="space-y-2">
             <div>
               <h3 className="text-sm font-semibold text-zinc-800">
-                Aktif kampanyalar
+                Kampanya → set → reklam
               </h3>
               <p className="mt-1 text-[11px] text-zinc-500">
-                Rozetler önceki döneme göre değişimi gösterir · kapalı
-                kampanyalar listelenmez
+                Aynı kampanyanın setleri yan yana · aynı setin reklamları yan yana
+                {!ecommerce
+                  ? " · mesaj reklamlarında mesaj, formda form lead; set satırında toplam"
+                  : ""}
               </p>
             </div>
-            {campaigns.length === 0 ? (
-              <p className="rounded-lg border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm text-zinc-600">
-                Bu dönemde aktif kampanya yok.
-              </p>
-            ) : (
-              <DataTable
-                headers={[
-                  "Kampanya",
-                  "Harcama",
-                  "Erişim",
-                  "Tıklama",
-                  resultLabel,
-                  ecommerce ? "Getiri" : costLabel,
-                ]}
-                numericCols={[1, 2, 3, 4, 5]}
-              >
-                {campaigns.map((c) => {
-                  const p = prevByName.get(c.campaignId ?? c.campaign);
-                  const cd = derivedMetrics(c);
-                  const pd = p ? derivedMetrics(p) : null;
-                  return (
-                    <tr key={c.campaignId ?? c.campaign}>
-                      <td className="font-medium text-panel-fg">{c.campaign}</td>
-                      <td className="num">
-                        <DeltaCell
-                          value={formatTry(c.spend, currency)}
-                          delta={p ? deltaPct(c.spend, p.spend) : null}
-                          invert
-                        />
-                      </td>
-                      <td className="num">
-                        {c.reach != null ? formatNumber(c.reach) : "—"}
-                      </td>
-                      <td className="num">
-                        <DeltaCell
-                          value={formatNumber(c.clicks)}
-                          delta={p ? deltaPct(c.clicks, p.clicks) : null}
-                        />
-                      </td>
-                      <td className="num">
-                        <DeltaCell
-                          value={formatNumber(c.conv, 1)}
-                          delta={p ? deltaPct(c.conv, p.conv) : null}
-                        />
-                      </td>
-                      <td className="num">
-                        {ecommerce ? (
-                          <DeltaCell
-                            value={c.spend > 0 ? `${formatNumber(cd.roas, 2)}x` : "—"}
-                            delta={pd && c.spend > 0 && p!.spend > 0 ? deltaPct(cd.roas, pd.roas) : null}
-                          />
-                        ) : (
-                          <DeltaCell
-                            value={c.conv > 0 ? formatTry(cd.cpa, currency) : "—"}
-                            delta={pd && c.conv > 0 && p!.conv > 0 ? deltaPct(cd.cpa, pd.cpa) : null}
-                            invert
-                          />
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </DataTable>
-            )}
-          </div>
-
-          {adsets.length > 0 ? (
-            <LabeledBarChart
-              title="Reklam gruplarına göre harcama"
-              data={adsets.map((r) => ({ name: r.adsetName, value: Math.round(r.spend) }))}
-              format="money"
+            <MetaCampaignHierarchy
+              campaigns={campaigns}
+              adsets={adsets}
+              ads={activeAds}
               currency={currency}
-              variant="light"
-              color={META_COLOR}
-              layout="horizontal"
-              max={10}
+              ecommerce={ecommerce}
             />
-          ) : null}
+          </div>
         </>
       )}
 
-      {activeAds.length > 0 ? (
-        <div className="space-y-4 border-t border-zinc-100 pt-6">
-          <div>
-            <h3 className="text-sm font-semibold text-zinc-800">
-              Yayındaki reklamlar
-            </h3>
-            <p className="mt-1 text-[11px] text-zinc-500">
-              {activeAds.length} aktif reklam · görsel, bağlantı ve dönem performansı
-            </p>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {activeAds.map((ad) => (
-              <CreativeCard
-                key={ad.adId}
-                ad={ad}
-                currency={currency}
-                ecommerce={ecommerce}
-                resultLabel={resultLabel}
-                costLabel={costLabel}
-              />
-            ))}
-          </div>
-        </div>
-      ) : !unknown ? (
+      {!unknown && activeAds.length === 0 ? (
         <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm text-zinc-600">
           Şu an yayında reklam yok.
         </div>
       ) : null}
-
     </div>
   );
 }

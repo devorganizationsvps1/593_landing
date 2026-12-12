@@ -44,6 +44,10 @@ export type MockCampaignMetric = {
   reach?: number;
   frequency?: number;
   objective?: string;
+  /** Meta lead: anlık form gönderimi (actions). */
+  formLeads?: number;
+  /** Meta lead: başlayan mesajlaşma / WhatsApp (actions). */
+  messages?: number;
 };
 
 export type MockPeriodMetrics = {
@@ -156,6 +160,7 @@ export type MockMetaAdPerformance = {
   adName: string;
   campaignId?: string;
   campaignName: string;
+  adsetId?: string;
   adsetName: string;
   effectiveStatus: string;
   thumbnailUrl: string | null;
@@ -168,11 +173,16 @@ export type MockMetaAdPerformance = {
   reach: number;
   conv: number;
   convValue: number;
+  /** Anlık form lead (yoksa 0). */
+  formLeads?: number;
+  /** Başlayan mesaj / WhatsApp (yoksa 0). */
+  messages?: number;
 };
 
 export type MockMetaAdsetPerformance = {
   adsetId: string;
   adsetName: string;
+  campaignId?: string;
   campaignName: string;
   spend: number;
   impr: number;
@@ -180,6 +190,8 @@ export type MockMetaAdsetPerformance = {
   reach: number;
   conv: number;
   convValue: number;
+  formLeads?: number;
+  messages?: number;
 };
 
 export type MockMetaBreakdownRow = {

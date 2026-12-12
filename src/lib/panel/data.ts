@@ -248,6 +248,8 @@ function groupMetaCampaigns(
       clicks: 0,
       conv: 0,
       convValue: 0,
+      formLeads: 0,
+      messages: 0,
       // Erişim günlerden toplanamaz (aynı kişi her gün sayılır) — dönem tekil
       // erişimi canlı çekilir: withMetaPeriodReach.
     };
@@ -256,11 +258,14 @@ function groupMetaCampaigns(
       lastSeen.set(id, t);
     }
     const c = metaConv(type, m);
+    const leads = deriveMetaLeadParts(asActionMap(m.actions));
     prev.spend += Number(m.spend);
     prev.impr += m.impressions;
     prev.clicks += metaLinkClicks(m);
     prev.conv += c.conv;
     prev.convValue += c.convValue;
+    prev.formLeads = (prev.formLeads ?? 0) + leads.form;
+    prev.messages = (prev.messages ?? 0) + leads.messaging;
     byId.set(id, prev);
   }
   return [...byId.values()];
@@ -702,6 +707,7 @@ async function bundleFromDb(
       adName: row.adName || creative?.adName || "(unnamed)",
       campaignId: row.campaignId || creative?.campaignId || undefined,
       campaignName: row.campaignName || creative?.campaignName || "",
+      adsetId: row.adsetId || creative?.adsetId || undefined,
       adsetName: row.adsetName || creative?.adsetName || "",
       effectiveStatus: creative?.effectiveStatus || "",
       thumbnailUrl: creative?.thumbnailUrl ?? null,
@@ -714,18 +720,25 @@ async function bundleFromDb(
       reach: 0,
       conv: 0,
       convValue: 0,
+      formLeads: 0,
+      messages: 0,
     };
     prev.spend += Number(row.spend);
     prev.impr += row.impressions;
     prev.clicks += metaLinkClicks(row);
     prev.reach += row.reach;
     const mc = metaConv(tenant.type, row);
+    const leads = deriveMetaLeadParts(asActionMap(row.actions));
     prev.conv += mc.conv;
     prev.convValue += mc.convValue;
+    prev.formLeads = (prev.formLeads ?? 0) + leads.form;
+    prev.messages = (prev.messages ?? 0) + leads.messaging;
+    if (row.adsetId) prev.adsetId = row.adsetId;
     if (creative) {
       prev.adName = creative.adName || prev.adName;
       prev.campaignName = creative.campaignName || prev.campaignName;
       prev.adsetName = creative.adsetName || prev.adsetName;
+      if (creative.adsetId) prev.adsetId = creative.adsetId;
       prev.effectiveStatus = creative.effectiveStatus;
       prev.thumbnailUrl = creative.thumbnailUrl;
       prev.imageUrl = creative.imageUrl;
@@ -742,6 +755,7 @@ async function bundleFromDb(
       adName: creative.adName,
       campaignId: creative.campaignId || undefined,
       campaignName: creative.campaignName,
+      adsetId: creative.adsetId || undefined,
       adsetName: creative.adsetName,
       effectiveStatus: creative.effectiveStatus,
       thumbnailUrl: creative.thumbnailUrl,
@@ -754,6 +768,8 @@ async function bundleFromDb(
       reach: 0,
       conv: 0,
       convValue: 0,
+      formLeads: 0,
+      messages: 0,
     });
   }
   const metaAds = [...metaAdsById.values()].sort((a, b) => b.spend - a.spend);
@@ -763,6 +779,7 @@ async function bundleFromDb(
     const prev = metaAdsetsById.get(row.adsetId) || {
       adsetId: row.adsetId,
       adsetName: row.adsetName || "(reklam grubu yok)",
+      campaignId: row.campaignId || undefined,
       campaignName: row.campaignName || "",
       spend: 0,
       impr: 0,
@@ -770,16 +787,22 @@ async function bundleFromDb(
       reach: 0,
       conv: 0,
       convValue: 0,
+      formLeads: 0,
+      messages: 0,
     };
     prev.spend += Number(row.spend);
     prev.impr += row.impressions;
     prev.clicks += metaLinkClicks(row);
     prev.reach += row.reach;
     const mc = metaConv(tenant.type, row);
+    const leads = deriveMetaLeadParts(asActionMap(row.actions));
     prev.conv += mc.conv;
     prev.convValue += mc.convValue;
+    prev.formLeads = (prev.formLeads ?? 0) + leads.form;
+    prev.messages = (prev.messages ?? 0) + leads.messaging;
     if (row.adsetName) prev.adsetName = row.adsetName;
     if (row.campaignName) prev.campaignName = row.campaignName;
+    if (row.campaignId) prev.campaignId = row.campaignId;
     metaAdsetsById.set(row.adsetId, prev);
   }
   const metaAdsets = [...metaAdsetsById.values()].sort(
