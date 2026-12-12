@@ -1,14 +1,13 @@
 import Link from "next/link";
 import type { ChannelView } from "@/lib/panel/presentation";
-import { formatNumber, formatTry } from "@/lib/panel/format";
+import { formatLead, formatNumber, formatTry } from "@/lib/panel/format";
 import { GoogleAdsMark, MetaMark } from "./BrandMarks";
 import { EmptyState } from "./EmptyState";
 import { MetricCell } from "./MetricCell";
 import { StatusBadge } from "./StatusBadge";
 
 /**
- * Meta / Google provider kartı — logo + durum + metrik ızgarası + detay linki.
- * Metrik tipleri metric-kinds kalıbına bağlı.
+ * Meta / Google provider kartı — simetrik metrik seti (lead veya ecom).
  */
 export function ChannelCard({
   channel,
@@ -22,11 +21,12 @@ export function ChannelCard({
   const unknown = channel.status === "unknown";
   const isMeta = channel.id === "meta";
   const accent = isMeta ? "var(--panel-meta)" : "var(--panel-google-blue)";
+  const leadMode = !channel.showRevenue;
 
   return (
     <section
-      className="rounded-panel-lg border-2 bg-panel-surface shadow-panel"
-      style={{ borderColor: accent }}
+      className="rounded-panel-lg border border-zinc-200 bg-white shadow-panel"
+      style={{ borderTopWidth: 3, borderTopColor: accent }}
     >
       <header className="flex flex-wrap items-start gap-3 border-b border-panel-border px-5 py-4 sm:px-6">
         <div className="mr-auto flex min-w-0 items-start gap-3">
@@ -79,16 +79,46 @@ export function ChannelCard({
             />
             <MetricCell
               kind="count"
+              label={leadMode ? "Lead" : "Dönüşüm"}
+              metricKey="conversions"
+              value={
+                leadMode
+                  ? formatLead(channel.conv)
+                  : formatNumber(channel.conv, 0)
+              }
+              delta={channel.convDelta}
+              goodDirection="up"
+            />
+            <MetricCell
+              kind="money"
+              label={channel.costPerResultLabel}
+              metricKey={
+                channel.costPerResultLabel.includes("Lead") ? "cpl" : "cpa"
+              }
+              value={
+                channel.costPerResult != null
+                  ? formatTry(channel.costPerResult, currency)
+                  : null
+              }
+              goodDirection="down"
+            />
+            <MetricCell
+              kind="count"
               label="Tıklama"
               metricKey="clicks"
               value={formatNumber(channel.clicks)}
             />
             <MetricCell
               kind="count"
-              label="Dönüşüm"
-              metricKey="conversions"
-              value={formatNumber(channel.conv, 1)}
-              delta={channel.convDelta}
+              label="Gösterim"
+              metricKey="impressions"
+              value={formatNumber(channel.impr)}
+            />
+            <MetricCell
+              kind="rate"
+              label="Tıklama oranı"
+              metricKey="ctr"
+              value={`${formatNumber(channel.ctr, 2)}%`}
               goodDirection="up"
             />
             {channel.showRevenue && channel.convValue != null ? (
@@ -106,42 +136,6 @@ export function ChannelCard({
                 label="Getiri"
                 metricKey="roas"
                 value={`${formatNumber(channel.roas, 2)}x`}
-                goodDirection="up"
-              />
-            ) : null}
-            <MetricCell
-              kind="money"
-              label={channel.costPerResultLabel}
-              metricKey={
-                channel.costPerResultLabel.includes("Lead") ? "cpl" : "cpa"
-              }
-              value={
-                channel.costPerResult != null
-                  ? formatTry(channel.costPerResult, currency)
-                  : null
-              }
-              goodDirection="down"
-            />
-            <MetricCell
-              kind="rate"
-              label="Tıklama oranı"
-              metricKey="ctr"
-              value={`${formatNumber(channel.ctr, 2)}%`}
-              goodDirection="up"
-            />
-            <MetricCell
-              kind="count"
-              label="Gösterim"
-              metricKey="impressions"
-              value={formatNumber(channel.impr)}
-              goodDirection="neutral"
-            />
-            {channel.reach != null ? (
-              <MetricCell
-                kind="count"
-                label="Erişim"
-                metricKey="reach"
-                value={formatNumber(channel.reach)}
                 goodDirection="up"
               />
             ) : null}

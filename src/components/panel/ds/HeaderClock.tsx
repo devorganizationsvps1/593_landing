@@ -96,19 +96,34 @@ const timeFmt = new Intl.DateTimeFormat("tr-TR", {
   minute: "2-digit",
 });
 
-/** Üst çubuk sağı: hava durumu · tarih · saat (yalnızca istemcide, SSR'da boş). */
-export default function HeaderClock() {
+/** Üst çubuk sağı: tarih · saat (+ isteğe bağlı döviz/hava). */
+export default function HeaderClock({
+  compact = false,
+}: {
+  /** Marka paneli: yalnızca tarih/saat — döviz ve hava gizlenir. */
+  compact?: boolean;
+}) {
   const [now, setNow] = useState<Date | null>(null);
-  const weather = usePolled<WeatherNow>(WEATHER_URL, WEATHER_EVERY_MS, weatherOk);
-  const markets = usePolled<MarketsNow>(MARKETS_URL, MARKETS_EVERY_MS, marketsOk);
+  const weather = usePolled<WeatherNow>(
+    WEATHER_URL,
+    WEATHER_EVERY_MS,
+    weatherOk,
+  );
+  const markets = usePolled<MarketsNow>(
+    MARKETS_URL,
+    MARKETS_EVERY_MS,
+    marketsOk,
+  );
 
-  // Saat: dakika sınırına hizalı tik.
   useEffect(() => {
     let t: number;
     const tick = () => {
       const d = new Date();
       setNow(d);
-      t = window.setTimeout(tick, 60_000 - (d.getSeconds() * 1000 + d.getMilliseconds()) + 50);
+      t = window.setTimeout(
+        tick,
+        60_000 - (d.getSeconds() * 1000 + d.getMilliseconds()) + 50,
+      );
     };
     tick();
     return () => window.clearTimeout(t);
@@ -116,14 +131,14 @@ export default function HeaderClock() {
 
   if (!now) return <div className="hidden h-8 sm:block" aria-hidden />;
 
-  const w = weather ? describe(weather.code, weather.isDay) : null;
+  const w = !compact && weather ? describe(weather.code, weather.isDay) : null;
 
   return (
     <div
-      className="hidden shrink-0 items-center divide-x divide-panel-border text-panel-fg sm:flex"
-      aria-label="Tarih, saat ve hava durumu"
+      className="ml-auto hidden shrink-0 items-center divide-x divide-panel-border text-panel-fg sm:flex"
+      aria-label={compact ? "Tarih ve saat" : "Tarih, saat ve hava durumu"}
     >
-      {markets ? (
+      {!compact && markets ? (
         <dl
           className="hidden items-center gap-3 pr-3 xl:flex"
           title={`Kurlar: ${new Date(markets.ratesAt).toLocaleString("tr-TR")} · Ons altın: ${markets.goldOunceUsd.toFixed(0)} $`}
@@ -134,27 +149,35 @@ export default function HeaderClock() {
         </dl>
       ) : null}
 
-      {weather && w ? (
+      {!compact && weather && w ? (
         <div
           className="hidden items-center gap-2 px-3 lg:flex"
           title={`${weather.city} · ${w.label} · hissedilen ${weather.feelsC}° · rüzgar ${weather.windKmh} km/sa`}
         >
-          <w.Icon className="size-[18px] text-panel-fg-secondary" aria-hidden strokeWidth={1.75} />
+          <w.Icon
+            className="size-[18px] text-panel-fg-secondary"
+            aria-hidden
+            strokeWidth={1.75}
+          />
           <div className="leading-tight">
             <p className="text-[13px] font-semibold tabular-nums">
               {weather.tempC}°
-              <span className="ml-1 font-medium text-panel-fg-secondary">{w.label}</span>
+              <span className="ml-1 font-medium text-panel-fg-secondary">
+                {w.label}
+              </span>
             </p>
             <p className="text-[10px] text-panel-fg-muted">{weather.city}</p>
           </div>
         </div>
       ) : null}
 
-      <div className="pl-3 leading-tight">
+      <div className={compact ? "leading-tight" : "pl-3 leading-tight"}>
         <p className="text-[13px] font-semibold tabular-nums">
           <time dateTime={now.toISOString()}>{timeFmt.format(now)}</time>
         </p>
-        <p className="text-[10px] capitalize text-panel-fg-muted">{dateFmt.format(now)}</p>
+        <p className="text-[10px] capitalize text-panel-fg-muted">
+          {dateFmt.format(now)}
+        </p>
       </div>
     </div>
   );

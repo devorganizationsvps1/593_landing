@@ -207,9 +207,15 @@ export default function PanelShell({
             <span className="sr-only">Menü</span>
           </button>
           <h1 className="sr-only">{pageTitle}</h1>
-          <HeaderQuote className="mr-auto flex-1" />
+          {variant === "staff" ? (
+            <HeaderQuote className="mr-auto flex-1" />
+          ) : (
+            <p className="mr-auto truncate text-sm font-semibold text-panel-fg">
+              {pageTitle}
+            </p>
+          )}
           {variant === "staff" ? <HeaderTaskSummary /> : null}
-          <HeaderClock />
+          <HeaderClock compact={variant === "tenant"} />
           {variant === "staff" ? <ThreeMonthsPopup /> : null}
           {topBarExtra ? (
             <div className="hidden items-center gap-2 md:flex">{topBarExtra}</div>

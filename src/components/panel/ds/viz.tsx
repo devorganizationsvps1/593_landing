@@ -124,6 +124,12 @@ const TIP: CSSProperties = {
   boxShadow: "0 8px 24px rgba(20,17,17,0.08)",
 };
 
+/** Rapor paneli tek açık tema kullanır; eski navy/dark çağrıları light'a düşer. */
+function resolveVariant(variant: VizVariant): "light" {
+  void variant;
+  return "light";
+}
+
 function CardHeader({
   title,
   right,
@@ -133,11 +139,11 @@ function CardHeader({
   right?: ReactNode;
   variant: VizVariant;
 }) {
-  const v = VARIANT[variant];
+  const v = VARIANT[resolveVariant(variant)];
   return (
     <div className="flex items-center justify-between gap-3">
       <div className="flex min-w-0 items-center gap-2">
-        <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-white/95 text-[#E37400] shadow-sm">
+        <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-zinc-100 text-[#e91825]">
           <BarChart3 className="size-3.5" aria-hidden strokeWidth={2.5} />
         </span>
         <h3 className="truncate text-sm font-semibold" style={{ color: v.fg }}>
@@ -150,7 +156,7 @@ function CardHeader({
 }
 
 function cardStyle(variant: VizVariant): CSSProperties {
-  const v = VARIANT[variant];
+  const v = VARIANT[resolveVariant(variant)];
   return { background: v.bg, color: v.fg, borderColor: v.border };
 }
 
@@ -158,18 +164,30 @@ function cardStyle(variant: VizVariant): CSSProperties {
 
 export function Sparkline({
   values,
+  prevValues,
   color = "#1c2057",
+  prevColor = "#c4c1bb",
   height = 44,
   fill = true,
+  formatTip,
 }: {
   values: number[];
+  /** Silik önceki dönem çizgisi (aynı uzunlukta hizalanır). */
+  prevValues?: number[];
   color?: string;
+  prevColor?: string;
   height?: number;
   fill?: boolean;
+  formatTip?: (n: number) => string;
 }) {
   if (values.length < 2) return <div style={{ height }} />;
-  const data = values.map((v, i) => ({ i, v }));
+  const data = values.map((v, i) => ({
+    i,
+    v,
+    p: prevValues && prevValues[i] != null ? prevValues[i]! : null,
+  }));
   const id = `sp-${color.replace(/[^a-z0-9]/gi, "")}`;
+  const tipFmt = formatTip ?? ((n: number) => formatViz("count", n));
   return (
     <div style={{ height }} className="w-full">
       <ResponsiveContainer width="100%" height="100%">
@@ -180,6 +198,27 @@ export function Sparkline({
               <stop offset="100%" stopColor={color} stopOpacity={0} />
             </linearGradient>
           </defs>
+          <Tooltip
+            contentStyle={TIP}
+            formatter={(val, name) => [
+              tipFmt(Number(val)),
+              name === "p" ? "Önceki dönem" : "Bu dönem",
+            ]}
+            labelFormatter={() => ""}
+          />
+          {prevValues && prevValues.length > 1 ? (
+            <Area
+              type="monotone"
+              dataKey="p"
+              stroke={prevColor}
+              strokeWidth={1.5}
+              strokeOpacity={0.7}
+              fill="transparent"
+              dot={false}
+              isAnimationActive={false}
+              connectNulls
+            />
+          ) : null}
           <Area
             type="monotone"
             dataKey="v"
@@ -207,10 +246,12 @@ export function StatTile({
   delta,
   invert,
   values,
+  prevValues,
   color,
   variant = "light",
   hint,
   size = "md",
+  tipFormat,
 }: {
   label: string;
   value: string | null;
@@ -218,53 +259,53 @@ export function StatTile({
   /** true → artış kötü (maliyet, çıkma oranı). */
   invert?: boolean;
   values?: number[];
+  prevValues?: number[];
   color?: string;
   variant?: VizVariant;
   hint?: ReactNode;
   size?: "md" | "lg";
+  tipFormat?: VizFormat;
 }) {
-  const v = VARIANT[variant];
-  const lineColor = color ?? v.line;
+  const v = VARIANT[resolveVariant(variant)];
+  const lineColor = color ?? "#1c2057";
   return (
     <section
-      className="rounded-panel-lg border p-4 shadow-panel sm:p-5"
-      style={cardStyle(variant)}
+      className="rounded-panel-lg border border-zinc-200 bg-white p-4 shadow-panel sm:p-5"
+      style={{ color: v.fg }}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="flex size-5 shrink-0 items-center justify-center rounded bg-white/95 text-[#E37400] shadow-sm">
+          <span className="flex size-5 shrink-0 items-center justify-center rounded bg-zinc-100 text-[#e91825]">
             <BarChart3 className="size-3" aria-hidden strokeWidth={2.5} />
           </span>
-          <p className="truncate text-xs font-medium" style={{ color: v.muted }}>
-            {label}
-          </p>
+          <p className="truncate text-xs font-medium text-zinc-500">{label}</p>
         </div>
         {value != null && delta != null && Number.isFinite(delta) ? (
           <DeltaBadge value={delta} invert={invert} />
         ) : null}
       </div>
       {value == null ? (
-        <p className="mt-4 text-base font-medium" style={{ color: v.muted }}>
-          Kontrol edilemedi
-        </p>
+        <p className="mt-4 text-base font-medium text-zinc-400">Kontrol edilemedi</p>
       ) : (
         <p
-          className={`mt-3 text-center font-semibold tracking-tight ${
+          className={`mt-3 text-center font-semibold tracking-tight text-zinc-900 ${
             size === "lg" ? "text-4xl sm:text-5xl" : "text-3xl sm:text-4xl"
           }`}
-          style={{ color: v.fg }}
         >
           {value}
         </p>
       )}
       {hint ? (
-        <p className="mt-1 text-center text-[11px]" style={{ color: v.muted }}>
-          {hint}
-        </p>
+        <p className="mt-1 text-center text-[11px] text-zinc-500">{hint}</p>
       ) : null}
       {value != null && values && values.length > 1 ? (
         <div className="mt-3">
-          <Sparkline values={values} color={lineColor} />
+          <Sparkline
+            values={values}
+            prevValues={prevValues}
+            color={lineColor}
+            formatTip={(n) => formatViz(tipFormat ?? "count", n)}
+          />
         </div>
       ) : null}
     </section>
@@ -302,7 +343,7 @@ export function CompareTrendChart({
   color?: string;
   height?: number;
 }) {
-  const v = VARIANT[variant];
+  const v = VARIANT[resolveVariant(variant)];
   const line = color ?? v.line;
   const hasPrev = data.some((d) => d.previous != null);
   return (
@@ -423,7 +464,7 @@ export function DonutChart({
   maxSlices?: number;
   height?: number;
 }) {
-  const v = VARIANT[variant];
+  const v = VARIANT[resolveVariant(variant)];
   const sorted = [...data].filter((d) => d.value > 0).sort((a, b) => b.value - a.value);
   const head = sorted.slice(0, maxSlices);
   const tail = sorted.slice(maxSlices);
@@ -523,13 +564,18 @@ export type BarDatum = { name: string; value: number };
  * Tek seri bar — değer etiketi bar üstünde (dikey) ya da ucunda (yatay).
  * Uzun kategori adlarında `layout="horizontal"`.
  */
+function barLabelWidth(names: string[]): number {
+  const longest = names.reduce((m, n) => Math.max(m, n.length), 0);
+  return Math.min(280, Math.max(120, longest * 7.2));
+}
+
 export function LabeledBarChart({
   title,
   data,
   format = "count",
   currency = "TRY",
-  color = CATEGORICAL[0],
-  variant = "dark",
+  color = "#1c2057",
+  variant = "light",
   layout = "vertical",
   height,
   max = 10,
@@ -548,10 +594,11 @@ export function LabeledBarChart({
   delta?: number | null;
   invert?: boolean;
 }) {
-  const v = VARIANT[variant];
+  const v = VARIANT[resolveVariant(variant)];
   const rows = [...data].sort((a, b) => b.value - a.value).slice(0, max);
   const horizontal = layout === "horizontal";
-  const h = height ?? (horizontal ? Math.max(160, rows.length * 34 + 24) : 240);
+  const yWidth = horizontal ? barLabelWidth(rows.map((r) => r.name)) : 48;
+  const h = height ?? (horizontal ? Math.max(160, rows.length * 36 + 24) : 240);
   const fmt = (val: number) => formatViz(format, val, currency);
 
   return (
@@ -580,8 +627,8 @@ export function LabeledBarChart({
               layout={horizontal ? "vertical" : "horizontal"}
               margin={
                 horizontal
-                  ? { top: 4, right: 56, left: 4, bottom: 4 }
-                  : { top: 22, right: 8, left: 0, bottom: 4 }
+                  ? { top: 4, right: 64, left: 4, bottom: 4 }
+                  : { top: 22, right: 8, left: 0, bottom: 48 }
               }
               barCategoryGap={horizontal ? 6 : "22%"}
             >
@@ -592,18 +639,15 @@ export function LabeledBarChart({
               />
               {horizontal ? (
                 <>
-                  <XAxis
-                    type="number"
-                    hide
-                  />
+                  <XAxis type="number" hide />
                   <YAxis
                     type="category"
                     dataKey="name"
-                    width={150}
+                    width={yWidth}
                     tick={{ fill: v.muted, fontSize: 11 }}
                     axisLine={false}
                     tickLine={false}
-                    tickFormatter={(s: string) => (s.length > 22 ? `${s.slice(0, 21)}…` : s)}
+                    interval={0}
                   />
                 </>
               ) : (
@@ -614,7 +658,9 @@ export function LabeledBarChart({
                     axisLine={false}
                     tickLine={false}
                     interval={0}
-                    tickFormatter={(s: string) => (s.length > 14 ? `${s.slice(0, 13)}…` : s)}
+                    angle={-28}
+                    textAnchor="end"
+                    height={56}
                   />
                   <YAxis
                     tick={{ fill: v.muted, fontSize: 11 }}
@@ -678,7 +724,7 @@ export function CompareBarChart({
   color?: string;
   height?: number;
 }) {
-  const v = VARIANT[variant];
+  const v = VARIANT[resolveVariant(variant)];
   const hasPrev = data.some((d) => d.previous != null);
   return (
     <section
@@ -769,7 +815,7 @@ export function HeroTile({
   values?: number[];
   variant?: VizVariant;
 }) {
-  const v = VARIANT[variant];
+  const v = VARIANT[resolveVariant(variant)];
   return (
     <section
       className="rounded-panel-lg border p-5 shadow-panel sm:p-6"

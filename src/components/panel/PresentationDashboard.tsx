@@ -9,8 +9,9 @@ import {
   type ComparePoint,
 } from "@/components/panel/ds/viz";
 import { GOOGLE_COLOR, META_COLOR, deltaPct } from "@/components/panel/ds/chart-theme";
+import { PeriodSummary } from "@/components/panel/PeriodSummary";
 import type { PresentationModel, SeriesPoint } from "@/lib/panel/presentation";
-import { formatNumber, formatTry } from "@/lib/panel/format";
+import { formatLead, formatNumber, formatTry } from "@/lib/panel/format";
 
 /** Bu dönem / önceki dönem kovalarını aynı sırada eşler. */
 export function comparePoints(
@@ -33,33 +34,37 @@ export function seriesValues(
 }
 
 /**
- * Marka sunumu — grafik öncelikli: trend (bu dönem vs önceki), dağılım
- * halkaları, delta rozetli KPI kutuları, kampanya barı. Tablolar yok.
+ * Marka sunumu — açık tema, KPI sparkline + önceki dönem, dönem özeti.
  */
 export default function PresentationDashboard({
   model,
   budget,
+  compare = true,
 }: {
   model: PresentationModel;
-  /** Bütçe özeti (Planlanan / Harcanan / Kalan) — sayfa verir. */
   budget?: ReactNode;
+  /** false → önceki dönem sparkline / delta gizlenir */
+  compare?: boolean;
 }) {
   const isLead = model.tenantType !== "ecommerce";
   const cur = model.currency;
   const s = model.series;
-  const ps = model.prevSeries;
+  const ps = compare ? model.prevSeries : [];
   const bothUnknown =
     model.google.status === "unknown" && model.meta.status === "unknown";
 
-  const spendDelta = deltaPct(model.totalSpend, model.prev.spend);
-  const convDelta = deltaPct(model.totalConv, model.prev.conv);
+  const spendDelta = compare
+    ? deltaPct(model.totalSpend, model.prev.spend)
+    : null;
+  const convDelta = compare ? deltaPct(model.totalConv, model.prev.conv) : null;
   const cpl = model.totalConv > 0 ? model.totalSpend / model.totalConv : null;
   const prevCpl = model.prev.conv > 0 ? model.prev.spend / model.prev.conv : null;
-  const cplDelta = cpl != null && prevCpl != null ? deltaPct(cpl, prevCpl) : null;
+  const cplDelta =
+    compare && cpl != null && prevCpl != null ? deltaPct(cpl, prevCpl) : null;
   const ctr = model.totalImpr > 0 ? (model.totalClicks / model.totalImpr) * 100 : 0;
   const prevCtr = model.prev.impr > 0 ? (model.prev.clicks / model.prev.impr) * 100 : 0;
   const revenueDelta =
-    model.totalRevenue != null && model.prev.revenue != null
+    compare && model.totalRevenue != null && model.prev.revenue != null
       ? deltaPct(model.totalRevenue, model.prev.revenue)
       : null;
 
@@ -69,6 +74,11 @@ export default function PresentationDashboard({
     .map((c) => ({ name: c.campaign, value: Math.round(c.spend) }));
 
   const cplSeries = s.map((p) => (p.conv > 0 ? p.spend / p.conv : 0));
+  const prevCplSeries = ps.map((p) => (p.conv > 0 ? p.spend / p.conv : 0));
+  const ctrSeries = s.map((p) => (p.impr > 0 ? (p.clicks / p.impr) * 100 : 0));
+  const prevCtrSeries = ps.map((p) =>
+    p.impr > 0 ? (p.clicks / p.impr) * 100 : 0,
+  );
 
   return (
     <div className="space-y-6">
@@ -81,11 +91,25 @@ export default function PresentationDashboard({
             {model.brand}
           </h2>
           <p className="mt-1 text-sm text-panel-fg-secondary">
-            Meta + Google Ads · {model.periodLabel} · önceki dönemle karşılaştırma
+            Meta + Google Ads · {model.periodLabel}
           </p>
         </div>
         <StatusBadge status={model.health} reasons={model.healthReasons} />
       </div>
+
+      <PeriodSummary
+        periodLabel={model.periodLabel}
+        currency={cur}
+        spend={model.totalSpend}
+        spendDelta={spendDelta}
+        results={model.totalConv}
+        resultsDelta={convDelta}
+        resultLabel={resultLabel}
+        costPerResult={cpl}
+        costDelta={cplDelta}
+        leadMode={isLead}
+        unknown={bothUnknown}
+      />
 
       {model.healthReasons.length > 0 && model.health !== "ok" ? (
         <ul className="space-y-1 rounded-panel-md border border-panel-warn/30 bg-panel-warn-bg px-4 py-3 text-sm text-panel-fg">
@@ -105,20 +129,29 @@ export default function PresentationDashboard({
             total={bothUnknown ? null : model.totalSpend}
             delta={spendDelta}
             invert
-            variant="navy"
+            variant="light"
           />
         </div>
         <div className="lg:col-span-2">
           <DonutChart
             title="Bütçe dağılımı"
             data={[
-              { name: "Meta", value: model.meta.status === "unknown" ? 0 : model.meta.spend, color: META_COLOR },
-              { name: "Google Ads", value: model.google.status === "unknown" ? 0 : model.google.spend, color: GOOGLE_COLOR },
+              {
+                name: "Meta",
+                value: model.meta.status === "unknown" ? 0 : model.meta.spend,
+                color: META_COLOR,
+              },
+              {
+                name: "Google Ads",
+                value:
+                  model.google.status === "unknown" ? 0 : model.google.spend,
+                color: GOOGLE_COLOR,
+              },
             ]}
             centerLabel="Harcama"
             format="money"
             currency={cur}
-            variant="dark"
+            variant="light"
           />
         </div>
       </div>
@@ -130,12 +163,22 @@ export default function PresentationDashboard({
           delta={spendDelta}
           invert
           values={seriesValues(s, "spend")}
+          prevValues={compare ? seriesValues(ps, "spend") : undefined}
+          tipFormat="money"
         />
         <StatTile
           label={`Toplam ${resultLabel.toLowerCase()}`}
-          value={bothUnknown ? null : formatNumber(model.totalConv, isLead ? 0 : 0)}
+          value={
+            bothUnknown
+              ? null
+              : isLead
+                ? formatLead(model.totalConv)
+                : formatNumber(model.totalConv, 0)
+          }
           delta={convDelta}
           values={seriesValues(s, "conv")}
+          prevValues={compare ? seriesValues(ps, "conv") : undefined}
+          tipFormat="count"
         />
         <StatTile
           label={isLead ? "Lead maliyeti" : "Satış maliyeti"}
@@ -143,25 +186,33 @@ export default function PresentationDashboard({
           delta={cplDelta}
           invert
           values={cplSeries}
+          prevValues={compare ? prevCplSeries : undefined}
+          tipFormat="money"
         />
         <StatTile
           label="Tıklama"
           value={bothUnknown ? null : formatNumber(model.totalClicks)}
-          delta={deltaPct(model.totalClicks, model.prev.clicks)}
+          delta={
+            compare ? deltaPct(model.totalClicks, model.prev.clicks) : null
+          }
           values={seriesValues(s, "clicks")}
+          prevValues={compare ? seriesValues(ps, "clicks") : undefined}
         />
         <StatTile
           label="Gösterim"
           value={bothUnknown ? null : formatNumber(model.totalImpr)}
-          delta={deltaPct(model.totalImpr, model.prev.impr)}
+          delta={compare ? deltaPct(model.totalImpr, model.prev.impr) : null}
           values={seriesValues(s, "impr")}
+          prevValues={compare ? seriesValues(ps, "impr") : undefined}
         />
         {isLead || model.totalRevenue == null ? (
           <StatTile
             label="Tıklama oranı"
             value={bothUnknown ? null : `${formatNumber(ctr, 2)}%`}
-            delta={deltaPct(ctr, prevCtr)}
-            values={s.map((p) => (p.impr > 0 ? (p.clicks / p.impr) * 100 : 0))}
+            delta={compare ? deltaPct(ctr, prevCtr) : null}
+            values={ctrSeries}
+            prevValues={compare ? prevCtrSeries : undefined}
+            tipFormat="rate"
           />
         ) : (
           <StatTile
@@ -169,6 +220,10 @@ export default function PresentationDashboard({
             value={formatTry(model.totalRevenue, cur)}
             delta={revenueDelta}
             values={seriesValues(s, "convValue")}
+            prevValues={
+              compare ? seriesValues(ps, "convValue") : undefined
+            }
+            tipFormat="money"
           />
         )}
       </div>
@@ -178,10 +233,10 @@ export default function PresentationDashboard({
           <CompareBarChart
             title={`Günlük ${resultLabel.toLowerCase()}`}
             data={comparePoints(s, ps, "conv")}
-            format="count1"
+            format="count"
             total={bothUnknown ? null : model.totalConv}
             delta={convDelta}
-            variant="dark"
+            variant="light"
           />
         </div>
         <div className="lg:col-span-2">
@@ -189,15 +244,22 @@ export default function PresentationDashboard({
             title={isLead ? "Dönüşüm türleri" : "Satış kaynağı"}
             data={
               isLead
-                ? model.conversionMix.map((m) => ({ name: m.name, value: m.value }))
+                ? model.conversionMix.map((m) => ({
+                    name: m.name,
+                    value: m.value,
+                  }))
                 : [
                     { name: "Meta", value: model.meta.conv, color: META_COLOR },
-                    { name: "Google Ads", value: model.google.conv, color: GOOGLE_COLOR },
+                    {
+                      name: "Google Ads",
+                      value: model.google.conv,
+                      color: GOOGLE_COLOR,
+                    },
                   ]
             }
             centerLabel={resultLabel}
-            format="count1"
-            variant="dark"
+            format="count"
+            variant="light"
           />
         </div>
       </div>
@@ -207,8 +269,9 @@ export default function PresentationDashboard({
         <ChannelCard channel={model.google} currency={cur} href="/google" />
       </div>
 
-      {/* Tek kampanyada bar grafiği anlamsız — yalnızca bütçe özeti kalır. */}
-      <div className={`grid gap-4 ${budget && campaignRows.length > 1 ? "lg:grid-cols-2" : ""}`}>
+      <div
+        className={`grid gap-4 ${budget && campaignRows.length > 1 ? "lg:grid-cols-2" : ""}`}
+      >
         {campaignRows.length > 1 ? (
           <LabeledBarChart
             title="Kampanyalara göre harcama"
@@ -216,8 +279,8 @@ export default function PresentationDashboard({
             format="money"
             currency={cur}
             layout="horizontal"
-            variant="navy"
-            color="#8fb3ff"
+            variant="light"
+            color="#1c2057"
             max={8}
           />
         ) : null}

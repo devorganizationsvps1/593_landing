@@ -75,7 +75,7 @@ export default async function BudgetPage({
           label="Harcanan"
           value={spent === null ? null : formatTry(spent, tenant.currency)}
           hint={range.label}
-          variant="navy"
+          variant="light"
         />
         <StatTile
           label="Google Ads"

@@ -1,6 +1,8 @@
 import { headers } from "next/headers";
 import { Suspense } from "react";
 import PeriodFilterBar from "@/components/panel/PeriodFilterBar";
+import { PeriodSummary } from "@/components/panel/PeriodSummary";
+import { CampaignReportTable } from "@/components/panel/CampaignReportTable";
 import { TimezoneNotice } from "@/components/panel/TimezoneNotice";
 import { StatusBadge } from "@/components/panel/StatusBadge";
 import {
@@ -29,7 +31,7 @@ import {
   type MockMetaBreakdownRow,
 } from "@/lib/panel/mock-data";
 import { MetaCampaignHierarchy } from "@/components/panel/MetaCampaignHierarchy";
-import { formatNumber, formatTry } from "@/lib/panel/format";
+import { formatLead, formatNumber, formatTry } from "@/lib/panel/format";
 
 const COUNTRY_TR: Record<string, string> = {
   TR: "Türkiye",
@@ -159,11 +161,17 @@ function breakdownRows(
 export default async function MetaPage({
   searchParams,
 }: {
-  searchParams: Promise<{ period?: string; start?: string; end?: string }>;
+  searchParams: Promise<{
+    period?: string;
+    start?: string;
+    end?: string;
+    compare?: string;
+  }>;
 }) {
   const h = await headers();
   const slug = h.get("x-tenant-slug")!;
   const sp = await searchParams;
+  const compareOn = sp.compare !== "0";
   const range = await resolvePanelDateRange(sp);
   const [bundle, budgetPlan] = await Promise.all([
     withMetaPeriodReach(
@@ -232,12 +240,22 @@ export default async function MetaPage({
   const geoSpendTitle =
     countryRows.length > 0 ? "Ülkeye göre harcama" : "Bölgeye göre harcama";
 
-  const resultLabel = ecommerce ? "Satış" : "Mesaj";
-  const costLabel = ecommerce ? "Satış maliyeti" : "Mesaj maliyeti";
+  const resultLabel = ecommerce ? "Satış" : "Lead";
+  const costLabel = ecommerce ? "Satış maliyeti" : "Lead maliyeti";
   const reasons = ch.reasons;
 
   const cplDelta =
     cur.conv > 0 && prev.conv > 0 ? deltaPct(d.cpa, dPrev.cpa) : null;
+  const prevByName = new Map(
+    metaPrevious.campaigns.map((c) => [c.campaignId ?? c.campaign, c]),
+  );
+  const ps = compareOn ? prevSeries : [];
+  const dSpend = compareOn ? deltaPct(cur.spend, prev.spend) : null;
+  const dConv = compareOn ? deltaPct(cur.conv, prev.conv) : null;
+  const dClicks = compareOn ? deltaPct(cur.clicks, prev.clicks) : null;
+  const dImpr = compareOn ? deltaPct(cur.impr, prev.impr) : null;
+  const dCtr = compareOn ? deltaPct(d.ctr, dPrev.ctr) : null;
+  const dCpl = compareOn ? cplDelta : null;
 
   return (
     <div className="space-y-6">
@@ -252,9 +270,7 @@ export default async function MetaPage({
           <h2 className="mt-1 text-xl font-semibold tracking-tight">
             {ch.sectionTitle}
           </h2>
-          <p className="mt-1 text-sm text-zinc-500">
-            {range.label} · önceki dönemle karşılaştırma
-          </p>
+          <p className="mt-1 text-sm text-zinc-500">{range.label}</p>
         </div>
         <StatusBadge status={ch.status} reasons={reasons} />
       </div>
@@ -262,6 +278,20 @@ export default async function MetaPage({
       <Suspense fallback={null}>
         <PeriodFilterBar label={range.label} />
       </Suspense>
+
+      <PeriodSummary
+        periodLabel={range.label}
+        currency={currency}
+        spend={cur.spend}
+        spendDelta={dSpend}
+        results={cur.conv}
+        resultsDelta={dConv}
+        resultLabel={resultLabel}
+        costPerResult={cur.conv > 0 ? d.cpa : null}
+        costDelta={dCpl}
+        leadMode={!ecommerce}
+        unknown={unknown}
+      />
 
       <TimezoneNotice platform="Meta reklam" timeZone={bundle.tenant.timezone} />
 
@@ -283,13 +313,13 @@ export default async function MetaPage({
             <div className="lg:col-span-3">
               <CompareTrendChart
                 title="Harcama trendi"
-                data={cmp(series, prevSeries, "spend")}
+                data={cmp(series, ps, "spend")}
                 format="money"
                 currency={currency}
                 total={cur.spend}
-                delta={deltaPct(cur.spend, prev.spend)}
+                delta={dSpend}
                 invert
-                variant="navy"
+                variant="light"
               />
             </div>
             <div className="lg:col-span-2">
@@ -299,7 +329,7 @@ export default async function MetaPage({
                 centerLabel="Harcama"
                 format="money"
                 currency={currency}
-                variant="dark"
+                variant="light"
               />
             </div>
           </div>
@@ -308,95 +338,124 @@ export default async function MetaPage({
             <StatTile
               label="Harcama"
               value={formatTry(cur.spend, currency)}
-              delta={deltaPct(cur.spend, prev.spend)}
+              delta={dSpend}
               invert
               values={series.map((p) => p.spend)}
-              color={META_COLOR}
+              prevValues={compareOn ? ps.map((p) => p.spend) : undefined}
+              tipFormat="money"
+              color="#1c2057"
             />
             <StatTile
               label={resultLabel}
-              value={formatNumber(cur.conv, 1)}
-              delta={deltaPct(cur.conv, prev.conv)}
+              value={
+                ecommerce ? formatNumber(cur.conv, 0) : formatLead(cur.conv)
+              }
+              delta={dConv}
               values={series.map((p) => p.conv)}
-              color={META_COLOR}
+              prevValues={compareOn ? ps.map((p) => p.conv) : undefined}
+              color="#1c2057"
             />
             {ecommerce ? (
               <StatTile
                 label="Getiri (ROAS)"
                 value={cur.spend > 0 ? `${formatNumber(d.roas, 2)}x` : "—"}
-                delta={cur.spend > 0 && prev.spend > 0 ? deltaPct(d.roas, dPrev.roas) : null}
-                values={series.map((p) => (p.spend > 0 ? p.convValue / p.spend : 0))}
-                color={META_COLOR}
+                delta={
+                  compareOn && cur.spend > 0 && prev.spend > 0
+                    ? deltaPct(d.roas, dPrev.roas)
+                    : null
+                }
+                values={series.map((p) =>
+                  p.spend > 0 ? p.convValue / p.spend : 0,
+                )}
+                prevValues={
+                  compareOn
+                    ? ps.map((p) => (p.spend > 0 ? p.convValue / p.spend : 0))
+                    : undefined
+                }
+                tipFormat="multiplier"
+                color="#1c2057"
               />
             ) : (
               <StatTile
                 label={costLabel}
                 value={cur.conv > 0 ? formatTry(d.cpa, currency) : "—"}
-                delta={cplDelta}
+                delta={dCpl}
                 invert
                 values={series.map((p) => (p.conv > 0 ? p.spend / p.conv : 0))}
-                color={META_COLOR}
+                prevValues={
+                  compareOn
+                    ? ps.map((p) => (p.conv > 0 ? p.spend / p.conv : 0))
+                    : undefined
+                }
+                tipFormat="money"
+                color="#1c2057"
               />
             )}
             <StatTile
               label="Tıklama"
               value={formatNumber(cur.clicks)}
-              delta={deltaPct(cur.clicks, prev.clicks)}
+              delta={dClicks}
               values={series.map((p) => p.clicks)}
-              color={META_COLOR}
+              prevValues={compareOn ? ps.map((p) => p.clicks) : undefined}
+              color="#1c2057"
             />
             <StatTile
               label="Gösterim"
               value={formatNumber(cur.impr)}
-              delta={deltaPct(cur.impr, prev.impr)}
+              delta={dImpr}
               values={series.map((p) => p.impr)}
-              color={META_COLOR}
-            />
-            <StatTile
-              label="Erişim"
-              value={cur.reach != null ? formatNumber(cur.reach) : "—"}
-              delta={
-                cur.reach != null && prev.reach != null
-                  ? deltaPct(cur.reach, prev.reach)
-                  : null
-              }
-              values={series.map((p) => p.reach)}
-              color={META_COLOR}
+              prevValues={compareOn ? ps.map((p) => p.impr) : undefined}
+              color="#1c2057"
             />
             <StatTile
               label="Tıklama oranı"
               value={`${formatNumber(d.ctr, 2)}%`}
-              delta={deltaPct(d.ctr, dPrev.ctr)}
-              values={series.map((p) => (p.impr > 0 ? (p.clicks / p.impr) * 100 : 0))}
-              color={META_COLOR}
+              delta={dCtr}
+              values={series.map((p) =>
+                p.impr > 0 ? (p.clicks / p.impr) * 100 : 0,
+              )}
+              prevValues={
+                compareOn
+                  ? ps.map((p) =>
+                      p.impr > 0 ? (p.clicks / p.impr) * 100 : 0,
+                    )
+                  : undefined
+              }
+              tipFormat="rate"
+              color="#1c2057"
             />
-            <StatTile
-              label="Sıklık"
-              value={ch.frequency != null ? formatNumber(ch.frequency, 1) : "—"}
-              hint="Bir kişinin reklamı ortalama görme sayısı"
-            />
-            <StatTile
-              label="Tıklama maliyeti"
-              value={cur.clicks > 0 ? formatTry(d.cpc, currency) : "—"}
-              delta={cur.clicks > 0 && prev.clicks > 0 ? deltaPct(d.cpc, dPrev.cpc) : null}
-              invert
-              values={series.map((p) => (p.clicks > 0 ? p.spend / p.clicks : 0))}
-              color={META_COLOR}
-            />
-            {ecommerce ? (
+            {!ecommerce ? (
+              <>
+                <StatTile label="Form lead" value={formatLead(formLeads)} />
+                <StatTile label="Mesaj" value={formatLead(waLeads)} />
+                <StatTile
+                  label="Erişim"
+                  value={cur.reach != null ? formatNumber(cur.reach) : "—"}
+                  delta={
+                    compareOn && cur.reach != null && prev.reach != null
+                      ? deltaPct(cur.reach, prev.reach)
+                      : null
+                  }
+                  values={series.map((p) => p.reach)}
+                  prevValues={compareOn ? ps.map((p) => p.reach) : undefined}
+                  color="#1c2057"
+                />
+              </>
+            ) : (
               <StatTile
                 label={costLabel}
                 value={cur.conv > 0 ? formatTry(d.cpa, currency) : "—"}
-                delta={cplDelta}
+                delta={dCpl}
                 invert
                 values={series.map((p) => (p.conv > 0 ? p.spend / p.conv : 0))}
-                color={META_COLOR}
+                prevValues={
+                  compareOn
+                    ? ps.map((p) => (p.conv > 0 ? p.spend / p.conv : 0))
+                    : undefined
+                }
+                tipFormat="money"
+                color="#1c2057"
               />
-            ) : (
-              <>
-                <StatTile label="Form lead" value={formatNumber(formLeads)} />
-                <StatTile label="Mesaj" value={formatNumber(waLeads)} />
-              </>
             )}
           </div>
 
@@ -404,12 +463,12 @@ export default async function MetaPage({
             <div className="lg:col-span-3">
               <CompareBarChart
                 title={`Günlük ${resultLabel.toLowerCase()}`}
-                data={cmp(series, prevSeries, "conv")}
-                format="count1"
+                data={cmp(series, ps, "conv")}
+                format="count"
                 total={cur.conv}
-                delta={deltaPct(cur.conv, prev.conv)}
-                variant="dark"
-                color={META_COLOR}
+                delta={dConv}
+                variant="light"
+                color="#1c2057"
               />
             </div>
             <div className="lg:col-span-2">
@@ -419,8 +478,8 @@ export default async function MetaPage({
                   data={geoSpendRows}
                   format="money"
                   currency={currency}
-                  variant="dark"
-                  color={META_COLOR}
+                  variant="light"
+                  color="#1c2057"
                   layout="horizontal"
                   max={10}
                 />
@@ -446,8 +505,8 @@ export default async function MetaPage({
               )}
               format="money"
               currency={currency}
-              variant="dark"
-              color={META_COLOR}
+              variant="light"
+              color="#1c2057"
               max={8}
             />
             {campaigns.length > 0 ? (
@@ -459,8 +518,8 @@ export default async function MetaPage({
                 }))}
                 format="money"
                 currency={currency}
-                variant="navy"
-                color="#8fb3ff"
+                variant="light"
+                color="#1c2057"
                 layout="horizontal"
                 max={10}
               />
@@ -566,48 +625,28 @@ export default async function MetaPage({
             </div>
           ) : null}
 
-          {/* Aktif kampanyalar — tümü */}
-          <LevelTable
-            title="Aktif kampanyalar"
-            note={`${campaigns.length} kampanya · dönemde harcaması olanların tümü`}
-            empty="Bu dönemde kampanya yok."
-            headers={
-              ecommerce
-                ? ["Kampanya", "Harcama", "Tıklama", "Satış", "Getiri"]
-                : ["Kampanya", "Harcama", "Tıklama", "Mesaj", "Form lead", "Maliyet"]
-            }
-            rows={campaigns.map((c) => {
-              const form = c.formLeads ?? 0;
-              const msg =
-                (c.messages ?? 0) > 0
-                  ? (c.messages ?? 0)
-                  : form > 0
-                    ? 0
-                    : c.conv;
-              const primary = msg > 0 ? msg : form;
-              return {
-                key: c.campaignId ?? c.campaign,
-                cells: ecommerce
-                  ? [
-                      c.campaign,
-                      formatTry(c.spend, currency),
-                      formatNumber(c.clicks),
-                      formatNumber(c.conv, 1),
-                      c.spend > 0 && c.convValue > 0
-                        ? `${formatNumber(c.convValue / c.spend, 2)}x`
-                        : "—",
-                    ]
-                  : [
-                      c.campaign,
-                      formatTry(c.spend, currency),
-                      formatNumber(c.clicks),
-                      formatNumber(msg, 1),
-                      formatNumber(form, 1),
-                      primary > 0 ? formatTry(c.spend / primary, currency) : "—",
-                    ],
-              };
-            })}
-          />
+          <div className="space-y-2">
+            <div>
+              <h3 className="text-sm font-semibold text-zinc-800">
+                Aktif kampanyalar
+              </h3>
+              <p className="mt-1 text-[11px] text-zinc-500">
+                {campaigns.length} kampanya · sıralanabilir · 0 lead / yüksek
+                maliyet uyarı rozetli
+              </p>
+            </div>
+            <CampaignReportTable
+              rows={campaigns.map((c) => ({
+                ...c,
+                prev: prevByName.get(c.campaignId ?? c.campaign) ?? null,
+              }))}
+              currency={currency}
+              ecommerce={ecommerce}
+              resultLabel={resultLabel}
+              costLabel={costLabel}
+              empty="Bu dönemde kampanya yok."
+            />
+          </div>
 
           {/* Aktif reklam setleri */}
           <LevelTable
@@ -642,8 +681,8 @@ export default async function MetaPage({
                       s.adsetName,
                       s.campaignName,
                       formatTry(s.spend, currency),
-                      formatNumber(msg, 1),
-                      formatNumber(form, 1),
+                      formatLead(msg),
+                      formatLead(form),
                       primary > 0 ? formatTry(s.spend / primary, currency) : "—",
                     ],
               };

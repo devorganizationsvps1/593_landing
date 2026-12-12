@@ -197,7 +197,7 @@ export default async function Ga4Page({
                 data={compare(daily, prevDaily, "users")}
                 total={ga4.totalUsers}
                 delta={pctDelta(ga4.totalUsers, prev, "totalUsers")}
-                variant="navy"
+                variant="light"
               />
             </div>
             <div className="lg:col-span-2">
@@ -205,7 +205,7 @@ export default async function Ga4Page({
                 title="Kullanıcı kanalları"
                 data={ga4Channels.map((c) => ({ name: c.dimension, value: c.sessions }))}
                 centerLabel="Oturum"
-                variant="dark"
+                variant="light"
                 delta={pctDelta(ga4.sessions, prev, "sessions")}
               />
             </div>
@@ -259,7 +259,7 @@ export default async function Ga4Page({
                     : null
                 }
                 values={daily.map((p) => p.revenue ?? 0)}
-                variant="navy"
+                variant="light"
               />
             ) : null}
             {ecommerce && ga4.transactions != null ? (
@@ -281,7 +281,7 @@ export default async function Ga4Page({
               title="Kanallara göre anahtar etkinlik"
               data={ga4Channels.map((c) => ({ name: c.dimension, value: Math.round(c.conversions) }))}
               layout="horizontal"
-              variant="dark"
+              variant="light"
               color="#15803D"
               max={8}
             />
@@ -289,7 +289,7 @@ export default async function Ga4Page({
               title="En çok ziyaret edilen açılış sayfaları"
               data={ga4Landings.map((r) => ({ name: r.dimension, value: r.sessions }))}
               layout="horizontal"
-              variant="navy"
+              variant="light"
               color="#8fb3ff"
               max={8}
             />

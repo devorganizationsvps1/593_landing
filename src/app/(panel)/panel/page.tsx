@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { auth } from "@/auth";
 import PresentationDashboard from "@/components/panel/PresentationDashboard";
-import { DateRangePicker } from "@/components/panel/ds";
+import PeriodFilterBar from "@/components/panel/PeriodFilterBar";
 import { loadBrandBudgetPlan } from "@/lib/panel/brand-budget";
 import { requireBundle } from "@/lib/panel/data";
 import { withMetaPeriodReach } from "@/lib/panel/meta-reach";
@@ -18,7 +18,12 @@ import { loadTenantStatus } from "@/lib/panel/tenant-status";
 export default async function PanelHomePage({
   searchParams,
 }: {
-  searchParams: Promise<{ period?: string; start?: string; end?: string }>;
+  searchParams: Promise<{
+    period?: string;
+    start?: string;
+    end?: string;
+    compare?: string;
+  }>;
 }) {
   const h = await headers();
   const hostSlug = h.get("x-tenant-slug");
@@ -28,6 +33,7 @@ export default async function PanelHomePage({
   if (!session?.user) redirect("/login");
 
   const sp = await searchParams;
+  const compareOn = sp.compare !== "0";
   const range = await resolvePanelDateRange(sp);
   const [bundle, budgetPlan] = await Promise.all([
     withMetaPeriodReach(
@@ -48,10 +54,10 @@ export default async function PanelHomePage({
   return (
     <div className="space-y-6">
       <Suspense fallback={null}>
-        <DateRangePicker label={range.label} showCompare={false} />
+        <PeriodFilterBar label={range.label} />
       </Suspense>
 
-      <PresentationDashboard model={model} />
+      <PresentationDashboard model={model} compare={compareOn} />
     </div>
   );
 }

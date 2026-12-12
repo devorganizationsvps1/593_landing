@@ -1,9 +1,12 @@
 "use client";
 
 import DatePicker from "@/components/panel/ds/DatePicker";
-
 import { usePathname, useSearchParams } from "next/navigation";
-import { PeriodNavStatusLine, PeriodSpinner } from "@/components/panel/period-nav/PeriodNavUi";
+import { useId, useState } from "react";
+import {
+  PeriodNavStatusLine,
+  PeriodSpinner,
+} from "@/components/panel/period-nav/PeriodNavUi";
 import { usePeriodNavigation } from "@/components/panel/period-nav/usePeriodNavigation";
 import {
   buildPeriodHref,
@@ -14,11 +17,15 @@ import {
 
 const PRESETS = PANEL_PERIOD_PRESETS;
 
+/**
+ * Açılır preset + özel aralık + önceki dönem karşılaştırma.
+ */
 export default function PeriodFilterBar({
   label,
+  showCompare = true,
 }: {
-  /** Resolved range label from server */
   label?: string;
+  showCompare?: boolean;
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -27,6 +34,13 @@ export default function PeriodFilterBar({
   const active = parsePanelPeriod(searchParams.get("period"));
   const start = searchParams.get("start") ?? "";
   const end = searchParams.get("end") ?? "";
+  const compareOn = searchParams.get("compare") !== "0";
+  const [customOpen, setCustomOpen] = useState(active === "custom");
+  const selectId = useId();
+
+  const activePreset =
+    PRESETS.find((p) => p.period === active) ??
+    (active === "custom" ? { period: "custom" as const, label: "Özel aralık" } : PRESETS[4]!);
 
   function go(
     period: PanelPeriod,
@@ -45,74 +59,113 @@ export default function PeriodFilterBar({
     navigate(href, { key: period, label: navLabelText });
   }
 
+  function setCompare(on: boolean) {
+    const next = new URLSearchParams(searchParams.toString());
+    if (on) next.delete("compare");
+    else next.set("compare", "0");
+    const qs = next.toString();
+    navigate(qs ? `${pathname}?${qs}` : pathname || "/", {
+      key: "compare",
+      label: on ? "Önceki dönemle karşılaştırma" : "Karşılaştırmasız",
+    });
+  }
+
   return (
     <div
-      className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
+      className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between"
       aria-busy={busy}
     >
-      <div className="flex flex-wrap gap-1.5">
-        {PRESETS.map((p) => {
-          const selected = active === p.period;
-          const loadingThis = busy && activeKey === p.period;
-          return (
-            <button
-              key={p.period}
-              type="button"
+      <div className="flex flex-wrap items-end gap-2">
+        <label
+          htmlFor={selectId}
+          className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500"
+        >
+          Dönem
+          <select
+            id={selectId}
+            disabled={busy}
+            value={active === "custom" ? "custom" : active}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v === "custom") {
+                setCustomOpen(true);
+                return;
+              }
+              setCustomOpen(false);
+              const preset = PRESETS.find((p) => p.period === v);
+              if (preset) go(preset.period, preset.label);
+            }}
+            className="mt-0.5 block min-w-[11rem] rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-800 outline-none focus:border-[#e91825]/40 focus:ring-2 focus:ring-[#e91825]/15"
+          >
+            {PRESETS.map((p) => (
+              <option key={p.period} value={p.period}>
+                {p.label}
+              </option>
+            ))}
+            <option value="custom">Özel aralık…</option>
+          </select>
+        </label>
+
+        {showCompare ? (
+          <label className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
+            Karşılaştırma
+            <select
               disabled={busy}
-              onClick={() => go(p.period, p.label)}
-              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition ${
-                selected || loadingThis
-                  ? "border-[#e91825]/40 bg-[#e91825]/10 text-[#e91825]"
-                  : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:text-zinc-900"
-              } ${loadingThis ? "disabled:opacity-100" : "disabled:opacity-60"}`}
+              value={compareOn ? "prev" : "off"}
+              onChange={(e) => setCompare(e.target.value === "prev")}
+              className="mt-0.5 block min-w-[12rem] rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-800 outline-none focus:border-[#e91825]/40 focus:ring-2 focus:ring-[#e91825]/15"
             >
-              {loadingThis ? <PeriodSpinner /> : null}
-              {p.label}
-            </button>
-          );
-        })}
+              <option value="off">Karşılaştırma yok</option>
+              <option value="prev">Önceki dönem</option>
+            </select>
+          </label>
+        ) : null}
+
+        {busy ? (
+          <span className="inline-flex items-center gap-1.5 pb-1.5 text-xs text-zinc-500">
+            <PeriodSpinner />
+            {activePreset.label}
+          </span>
+        ) : null}
       </div>
 
-      <form
-        className="flex flex-wrap items-end gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const fd = new FormData(e.currentTarget);
-          const s = String(fd.get("start") || "");
-          const en = String(fd.get("end") || "");
-          if (!s || !en) return;
-          go("custom", "Özel aralık", { start: s, end: en });
-        }}
-      >
-        <label className="text-[10px] font-medium uppercase tracking-wide text-zinc-500">
-          Başlangıç
-          <DatePicker
-            name="start"
-            defaultValue={active === "custom" ? start : ""}
-            className="mt-0.5 w-40 rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-800"
-          />
-        </label>
-        <label className="text-[10px] font-medium uppercase tracking-wide text-zinc-500">
-          Bitiş
-          <DatePicker
-            name="end"
-            defaultValue={active === "custom" ? end : ""}
-            className="mt-0.5 w-40 rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-800"
-          />
-        </label>
-        <button
-          type="submit"
-          disabled={busy}
-          className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium ${
-            active === "custom" || (busy && activeKey === "custom")
-              ? "border-[#e91825]/40 bg-[#e91825]/10 text-[#e91825]"
-              : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300"
-          } ${busy && activeKey === "custom" ? "disabled:opacity-100" : "disabled:opacity-60"}`}
+      {customOpen || active === "custom" ? (
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const fd = new FormData(e.currentTarget);
+            const s = String(fd.get("start") || "");
+            const en = String(fd.get("end") || "");
+            if (!s || !en) return;
+            go("custom", "Özel aralık", { start: s, end: en });
+          }}
         >
-          {busy && activeKey === "custom" ? <PeriodSpinner /> : null}
-          Uygula
-        </button>
-      </form>
+          <label className="text-[10px] font-medium uppercase tracking-wide text-zinc-500">
+            Başlangıç
+            <DatePicker
+              name="start"
+              defaultValue={active === "custom" ? start : ""}
+              className="mt-0.5 w-40 rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-800"
+            />
+          </label>
+          <label className="text-[10px] font-medium uppercase tracking-wide text-zinc-500">
+            Bitiş
+            <DatePicker
+              name="end"
+              defaultValue={active === "custom" ? end : ""}
+              className="mt-0.5 w-40 rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-800"
+            />
+          </label>
+          <button
+            type="submit"
+            disabled={busy}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#e91825]/40 bg-[#e91825]/10 px-2.5 py-1 text-xs font-medium text-[#e91825] disabled:opacity-60"
+          >
+            Uygula
+          </button>
+        </form>
+      ) : null}
 
       {status === "idle" && label ? (
         <p className="w-full text-xs text-zinc-500 sm:w-auto">{label}</p>

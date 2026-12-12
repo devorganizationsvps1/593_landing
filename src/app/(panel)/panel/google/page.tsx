@@ -1,10 +1,11 @@
 import { headers } from "next/headers";
 import { Suspense } from "react";
 import PeriodFilterBar from "@/components/panel/PeriodFilterBar";
+import { PeriodSummary } from "@/components/panel/PeriodSummary";
+import { CampaignReportTable } from "@/components/panel/CampaignReportTable";
 import { TimezoneNotice } from "@/components/panel/TimezoneNotice";
 import { StatusBadge } from "@/components/panel/StatusBadge";
 import { DataTable } from "@/components/panel/ds";
-import { DeltaCell } from "@/components/panel/ds/DeltaCell";
 import {
   CompareBarChart,
   CompareTrendChart,
@@ -38,7 +39,7 @@ import {
 } from "@/lib/panel/presentation";
 import { loadTenantStatus } from "@/lib/panel/tenant-status";
 import { derivedMetrics } from "@/lib/panel/mock-data";
-import { formatConv, formatNumber, formatTry } from "@/lib/panel/format";
+import { formatLead, formatNumber, formatTry } from "@/lib/panel/format";
 
 function formatSharePct(v: number | null | undefined): string {
   if (v == null || !Number.isFinite(v)) return "—";
@@ -115,11 +116,17 @@ function cmp(
 export default async function GooglePage({
   searchParams,
 }: {
-  searchParams: Promise<{ period?: string; start?: string; end?: string }>;
+  searchParams: Promise<{
+    period?: string;
+    start?: string;
+    end?: string;
+    compare?: string;
+  }>;
 }) {
   const h = await headers();
   const slug = h.get("x-tenant-slug")!;
   const sp = await searchParams;
+  const compareOn = sp.compare !== "0";
   const range = await resolvePanelDateRange(sp);
   const [bundle, budgetPlan] = await Promise.all([
     requireBundle(slug, { from: range.startDate, to: range.endDate }),
@@ -174,10 +181,17 @@ export default async function GooglePage({
     .map((c) => ({ name: c.name, value: c.count }));
   const allConv = cur.allConv ?? null;
 
-  const resultLabel = ecommerce ? "Satış" : "Dönüşüm";
+  const resultLabel = ecommerce ? "Satış" : "Lead";
   const costLabel = ecommerce ? "Satış maliyeti" : "Lead maliyeti";
   const reasons = ch.reasons;
   const cplDelta = cur.conv > 0 && prev.conv > 0 ? deltaPct(d.cpa, dPrev.cpa) : null;
+  const ps = compareOn ? prevSeries : [];
+  const dSpend = compareOn ? deltaPct(cur.spend, prev.spend) : null;
+  const dConv = compareOn ? deltaPct(cur.conv, prev.conv) : null;
+  const dClicks = compareOn ? deltaPct(cur.clicks, prev.clicks) : null;
+  const dImpr = compareOn ? deltaPct(cur.impr, prev.impr) : null;
+  const dCtr = compareOn ? deltaPct(d.ctr, dPrev.ctr) : null;
+  const dCpl = compareOn ? cplDelta : null;
 
   return (
     <div className="space-y-6">
@@ -192,9 +206,7 @@ export default async function GooglePage({
           <h2 className="mt-1 text-xl font-semibold tracking-tight">
             {ch.sectionTitle}
           </h2>
-          <p className="mt-1 text-sm text-zinc-500">
-            {range.label} · önceki dönemle karşılaştırma
-          </p>
+          <p className="mt-1 text-sm text-zinc-500">{range.label}</p>
         </div>
         <StatusBadge status={ch.status} reasons={reasons} />
       </div>
@@ -202,6 +214,20 @@ export default async function GooglePage({
       <Suspense fallback={null}>
         <PeriodFilterBar label={range.label} />
       </Suspense>
+
+      <PeriodSummary
+        periodLabel={range.label}
+        currency={currency}
+        spend={cur.spend}
+        spendDelta={dSpend}
+        results={cur.conv}
+        resultsDelta={dConv}
+        resultLabel={resultLabel}
+        costPerResult={cur.conv > 0 ? d.cpa : null}
+        costDelta={dCpl}
+        leadMode={!ecommerce}
+        unknown={unknown}
+      />
 
       <TimezoneNotice platform="Google Ads" timeZone={bundle.tenant.mapping.adsTimezone} />
 
@@ -223,13 +249,13 @@ export default async function GooglePage({
             <div className="lg:col-span-3">
               <CompareTrendChart
                 title="Harcama trendi"
-                data={cmp(series, prevSeries, "spend")}
+                data={cmp(series, ps, "spend")}
                 format="money"
                 currency={currency}
                 total={cur.spend}
-                delta={deltaPct(cur.spend, prev.spend)}
+                delta={dSpend}
                 invert
-                variant="navy"
+                variant="light"
               />
             </div>
             <div className="lg:col-span-2">
@@ -237,104 +263,137 @@ export default async function GooglePage({
                 title="Dönüşüm türleri"
                 data={convActions}
                 centerLabel={resultLabel}
-                format="count1"
-                variant="dark"
-                delta={deltaPct(cur.conv, prev.conv)}
+                format="count"
+                variant="light"
+                delta={dConv}
               />
             </div>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             <StatTile
               label="Harcama"
               value={formatTry(cur.spend, currency)}
-              delta={deltaPct(cur.spend, prev.spend)}
+              delta={dSpend}
               invert
               values={series.map((p) => p.spend)}
-              color={GOOGLE_COLOR}
+              prevValues={compareOn ? ps.map((p) => p.spend) : undefined}
+              tipFormat="money"
+              color="#1c2057"
             />
             <StatTile
               label={resultLabel}
-              value={formatConv(cur.conv)}
-              delta={deltaPct(cur.conv, prev.conv)}
+              value={
+                ecommerce ? formatNumber(cur.conv, 0) : formatLead(cur.conv)
+              }
+              delta={dConv}
               values={series.map((p) => p.conv)}
-              color={GOOGLE_COLOR}
+              prevValues={compareOn ? ps.map((p) => p.conv) : undefined}
+              color="#1c2057"
             />
             {ecommerce ? (
               <StatTile
                 label="Getiri (ROAS)"
                 value={cur.spend > 0 ? `${formatNumber(d.roas, 2)}x` : "—"}
-                delta={cur.spend > 0 && prev.spend > 0 ? deltaPct(d.roas, dPrev.roas) : null}
-                values={series.map((p) => (p.spend > 0 ? p.convValue / p.spend : 0))}
-                color={GOOGLE_COLOR}
+                delta={
+                  compareOn && cur.spend > 0 && prev.spend > 0
+                    ? deltaPct(d.roas, dPrev.roas)
+                    : null
+                }
+                values={series.map((p) =>
+                  p.spend > 0 ? p.convValue / p.spend : 0,
+                )}
+                prevValues={
+                  compareOn
+                    ? ps.map((p) => (p.spend > 0 ? p.convValue / p.spend : 0))
+                    : undefined
+                }
+                tipFormat="multiplier"
+                color="#1c2057"
               />
             ) : (
               <StatTile
                 label={costLabel}
                 value={cur.conv > 0 ? formatTry(d.cpa, currency) : "—"}
-                delta={cplDelta}
+                delta={dCpl}
                 invert
                 values={series.map((p) => (p.conv > 0 ? p.spend / p.conv : 0))}
-                color={GOOGLE_COLOR}
+                prevValues={
+                  compareOn
+                    ? ps.map((p) => (p.conv > 0 ? p.spend / p.conv : 0))
+                    : undefined
+                }
+                tipFormat="money"
+                color="#1c2057"
               />
             )}
             <StatTile
               label="Tıklama"
               value={formatNumber(cur.clicks)}
-              delta={deltaPct(cur.clicks, prev.clicks)}
+              delta={dClicks}
               values={series.map((p) => p.clicks)}
-              color={GOOGLE_COLOR}
+              prevValues={compareOn ? ps.map((p) => p.clicks) : undefined}
+              color="#1c2057"
             />
             <StatTile
               label="Gösterim"
               value={formatNumber(cur.impr)}
-              delta={deltaPct(cur.impr, prev.impr)}
+              delta={dImpr}
               values={series.map((p) => p.impr)}
-              color={GOOGLE_COLOR}
+              prevValues={compareOn ? ps.map((p) => p.impr) : undefined}
+              color="#1c2057"
             />
             <StatTile
               label="Tıklama oranı"
               value={`${formatNumber(d.ctr, 2)}%`}
-              delta={deltaPct(d.ctr, dPrev.ctr)}
-              values={series.map((p) => (p.impr > 0 ? (p.clicks / p.impr) * 100 : 0))}
-              color={GOOGLE_COLOR}
-            />
-            <StatTile
-              label="Tıklama maliyeti"
-              value={cur.clicks > 0 ? formatTry(d.cpc, currency) : "—"}
-              delta={cur.clicks > 0 && prev.clicks > 0 ? deltaPct(d.cpc, dPrev.cpc) : null}
-              invert
-              values={series.map((p) => (p.clicks > 0 ? p.spend / p.clicks : 0))}
-              color={GOOGLE_COLOR}
+              delta={dCtr}
+              values={series.map((p) =>
+                p.impr > 0 ? (p.clicks / p.impr) * 100 : 0,
+              )}
+              prevValues={
+                compareOn
+                  ? ps.map((p) =>
+                      p.impr > 0 ? (p.clicks / p.impr) * 100 : 0,
+                    )
+                  : undefined
+              }
+              tipFormat="rate"
+              color="#1c2057"
             />
             {ecommerce ? (
               <StatTile
                 label={costLabel}
                 value={cur.conv > 0 ? formatTry(d.cpa, currency) : "—"}
-                delta={cplDelta}
+                delta={dCpl}
                 invert
                 values={series.map((p) => (p.conv > 0 ? p.spend / p.conv : 0))}
-                color={GOOGLE_COLOR}
+                prevValues={
+                  compareOn
+                    ? ps.map((p) => (p.conv > 0 ? p.spend / p.conv : 0))
+                    : undefined
+                }
+                tipFormat="money"
+                color="#1c2057"
               />
-            ) : (
+            ) : allConv != null ? (
               <StatTile
                 label="Tüm dönüşümler"
-                value={allConv != null ? formatConv(allConv) : "—"}
+                value={formatLead(allConv)}
                 hint="İkincil aksiyonlar dahil · KPI'ya girmez"
               />
-            )}
+            ) : null}
           </div>
 
           <div className={`grid gap-4 ${campaigns.length > 1 ? "lg:grid-cols-5" : ""}`}>
             <div className={campaigns.length > 1 ? "lg:col-span-3" : ""}>
               <CompareBarChart
                 title={`Günlük ${resultLabel.toLowerCase()}`}
-                data={cmp(series, prevSeries, "conv")}
-                format="count1"
+                data={cmp(series, ps, "conv")}
+                format="count"
                 total={cur.conv}
-                delta={deltaPct(cur.conv, prev.conv)}
-                variant="dark"
-                color={GOOGLE_COLOR}
+                delta={dConv}
+                variant="light"
+                color="#1c2057"
               />
             </div>
             {campaigns.length > 1 ? (
@@ -344,8 +403,8 @@ export default async function GooglePage({
                 data={campaigns.map((c) => ({ name: c.campaign, value: Math.round(c.spend) }))}
                 format="money"
                 currency={currency}
-                variant="navy"
-                color="#8fb3ff"
+                variant="light"
+                color="#1c2057"
                 layout="horizontal"
                 max={8}
               />
@@ -359,79 +418,20 @@ export default async function GooglePage({
                 Aktif kampanyalar
               </h3>
               <p className="mt-1 text-[11px] text-zinc-500">
-                Rozetler önceki döneme göre değişimi gösterir · kapalı
-                kampanyalar listelenmez
+                Sıralanabilir kolonlar · 0 lead / yüksek maliyet uyarı rozetli ·
+                kapalı kampanyalar listelenmez
               </p>
             </div>
-            {campaigns.length === 0 ? (
-              <p className="rounded-lg border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm text-zinc-600">
-                Bu dönemde aktif kampanya yok.
-              </p>
-            ) : (
-              <DataTable
-                headers={[
-                  "Kampanya",
-                  "Harcama",
-                  "Gösterim",
-                  "Tıklama",
-                  "CTR",
-                  resultLabel,
-                  ecommerce ? "Getiri" : costLabel,
-                ]}
-                numericCols={[1, 2, 3, 4, 5, 6]}
-              >
-                {campaigns.map((c) => {
-                  const p = prevByName.get(c.campaignId ?? c.campaign);
-                  const cd = derivedMetrics(c);
-                  const pd = p ? derivedMetrics(p) : null;
-                  return (
-                    <tr key={c.campaignId ?? c.campaign}>
-                      <td className="font-medium text-panel-fg">{c.campaign}</td>
-                      <td className="num">
-                        <DeltaCell
-                          value={formatTry(c.spend, currency)}
-                          delta={p ? deltaPct(c.spend, p.spend) : null}
-                          invert
-                        />
-                      </td>
-                      <td className="num">
-                        <DeltaCell
-                          value={formatNumber(c.impr)}
-                          delta={p ? deltaPct(c.impr, p.impr) : null}
-                        />
-                      </td>
-                      <td className="num">
-                        <DeltaCell
-                          value={formatNumber(c.clicks)}
-                          delta={p ? deltaPct(c.clicks, p.clicks) : null}
-                        />
-                      </td>
-                      <td className="num">{formatNumber(cd.ctr, 2)}%</td>
-                      <td className="num">
-                        <DeltaCell
-                          value={formatConv(c.conv)}
-                          delta={p ? deltaPct(c.conv, p.conv) : null}
-                        />
-                      </td>
-                      <td className="num">
-                        {ecommerce ? (
-                          <DeltaCell
-                            value={c.spend > 0 ? `${formatNumber(cd.roas, 2)}x` : "—"}
-                            delta={pd && c.spend > 0 && p!.spend > 0 ? deltaPct(cd.roas, pd.roas) : null}
-                          />
-                        ) : (
-                          <DeltaCell
-                            value={c.conv > 0 ? formatTry(cd.cpa, currency) : "—"}
-                            delta={pd && c.conv > 0 && p!.conv > 0 ? deltaPct(cd.cpa, pd.cpa) : null}
-                            invert
-                          />
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </DataTable>
-            )}
+            <CampaignReportTable
+              rows={campaigns.map((c) => ({
+                ...c,
+                prev: prevByName.get(c.campaignId ?? c.campaign) ?? null,
+              }))}
+              currency={currency}
+              ecommerce={ecommerce}
+              resultLabel={resultLabel}
+              costLabel={costLabel}
+            />
           </div>
 
           {!live.skippedReason && !live.campaignShares.error && live.campaignShares.rows.length > 0 ? (
@@ -477,7 +477,7 @@ export default async function GooglePage({
               <LabeledBarChart
                 title="En çok tıklanan anahtar kelimeler"
                 data={live.keywords.rows.map((r) => ({ name: r.keyword, value: r.clicks }))}
-                variant="dark"
+                variant="light"
                 color={GOOGLE_COLOR}
                 layout="horizontal"
                 max={10}
@@ -485,7 +485,7 @@ export default async function GooglePage({
               <LabeledBarChart
                 title="En çok tıklanan arama terimleri"
                 data={live.searchTerms.rows.map((r) => ({ name: r.searchTerm, value: r.clicks }))}
-                variant="dark"
+                variant="light"
                 color={GOOGLE_COLOR}
                 layout="horizontal"
                 max={10}

@@ -24,6 +24,12 @@ export function formatConv(value: number): string {
   return formatNumber(value, 1);
 }
 
+/** Lead / mesaj raporları: tam sayı (binlik ayraçlı). */
+export function formatLead(value: number): string {
+  if (!Number.isFinite(value) || value === 0) return "0";
+  return formatNumber(Math.round(value), 0);
+}
+
 export function formatPct(value: number, digits = 1): string {
   const sign = value > 0 ? "+" : "";
   return `${sign}${formatNumber(value, digits)}%`;
