@@ -35,13 +35,14 @@ import {
   unitMoney,
 } from "@/components/panel/ads-control/ControlParts";
 import {
-  ActionQueue,
   BeforeAfter,
   BrandSelect,
   GoalSummaryCard,
   ReadOnlyBadge,
   comparePeriodNote,
 } from "@/components/panel/ads-control/ControlUi";
+import { GoogleControlHierarchy } from "@/components/panel/ads-control/GoogleControlHierarchy";
+import { WinnersMemory } from "@/components/panel/ads-control/WinnersMemory";
 import { goalLabel, type AdGoal, type TenantKind } from "@/lib/panel/ads-control/core";
 import {
   G_DECISION_LABEL,
@@ -54,6 +55,7 @@ import {
   type GoogleControlSnapshot,
   type GRow,
 } from "@/lib/panel/ads-control/google-load";
+import type { WinnerItem } from "@/lib/panel/ads-control/winners-memory";
 import {
   biddingLabel,
   channelLabel,
@@ -495,6 +497,7 @@ export default function GoogleControlBoard({
   snapshot,
   overview,
   rangeLabel,
+  winners = [],
 }: {
   view: GoogleView;
   /** Marka analizi (view = "brand"). */
@@ -502,6 +505,7 @@ export default function GoogleControlBoard({
   /** Tüm markalar (view = "all"). */
   overview: GoogleAnalyzeSnapshot | null;
   rangeLabel: string;
+  winners?: WinnerItem[];
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -598,6 +602,7 @@ export default function GoogleControlBoard({
           setGoalFilter={setGoalFilter}
           tab={tab}
           setTab={setTab}
+          winners={winners}
         />
       )}
     </div>
@@ -610,12 +615,14 @@ function BrandView({
   setGoalFilter,
   tab,
   setTab,
+  winners,
 }: {
   snapshot: GoogleControlSnapshot;
   goalFilter: GoalFilter;
   setGoalFilter: (g: GoalFilter) => void;
   tab: TabId;
   setTab: (t: TabId) => void;
+  winners: WinnerItem[];
 }) {
   const [channelFilter, setChannelFilter] = useState<ChannelFilter>("all");
   const brand = snapshot.brand;
@@ -654,11 +661,6 @@ function BrandView({
   const compareNote = comparePeriodNote(snapshot.startDate, snapshot.endDate);
   const spendTotal = snapshot.goals.reduce((s, g) => s + g.cur.cost, 0);
   const money = (n: number) => unitMoney(n, cur);
-
-  const levelMap = (
-    level: (typeof actions)[number]["level"],
-  ): "campaign" | "adset" | "ad" =>
-    level === "campaign" ? "campaign" : level === "ad" ? "ad" : "adset";
 
   return (
     <>
@@ -786,21 +788,23 @@ function BrandView({
             </div>
           </Card>
 
-          {actions.length > 0 ? (
-            <ActionQueue
-              compareNote={compareNote}
-              items={actions.map((a, i) => ({
-                key: `${a.level}-${a.name}-${i}`,
-                level: levelMap(a.level),
-                name: a.name,
-                severity: a.severity,
-                spend: a.spend,
-                title: a.title,
-                action: a.action,
-                currency: cur,
-              }))}
-            />
-          ) : null}
+          <WinnersMemory items={winners} currency={cur} platform="google" />
+
+          <GoogleControlHierarchy
+            campaigns={
+              active === "all"
+                ? snapshot.campaigns
+                : snapshot.campaigns.filter((c) => c.goal === active)
+            }
+            ads={
+              active === "all"
+                ? snapshot.ads
+                : snapshot.ads.filter((a) => a.goal === active)
+            }
+            kind={kind}
+            currency={cur}
+          />
+
           {snapshot.generalFindings.length > 0 ? (
             <Card title="Genel teşhisler">
               <Findings items={snapshot.generalFindings} fluid />

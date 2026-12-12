@@ -4,6 +4,7 @@ import { auth } from "@/auth";
 import ControlBoard from "@/components/panel/ads-control/ControlBoard";
 import { isStaffRole } from "@/lib/panel/host";
 import { loadControlSnapshot } from "@/lib/panel/ads-control/load";
+import { rememberMetaWinners } from "@/lib/panel/ads-control/winners-memory";
 import { resolvePanelDateRange } from "@/lib/panel/period";
 
 export const dynamic = "force-dynamic";
@@ -30,5 +31,20 @@ export default async function AdsControlPage({
     startDate: range.startDate,
     endDate: range.endDate,
   });
-  return <ControlBoard snapshot={snapshot} rangeLabel={range.label} />;
+  const winners =
+    snapshot.brand != null
+      ? await rememberMetaWinners(
+          snapshot.brand.slug,
+          snapshot.ads,
+          snapshot.brand.kind,
+          snapshot.brand.currency,
+        )
+      : [];
+  return (
+    <ControlBoard
+      snapshot={snapshot}
+      rangeLabel={range.label}
+      winners={winners}
+    />
+  );
 }

@@ -72,7 +72,6 @@ import {
   unitMoney,
 } from "@/components/panel/ads-control/ControlParts";
 import {
-  ActionQueue,
   BeforeAfter,
   BrandSelect,
   FindingBlock,
@@ -82,6 +81,9 @@ import {
   dashOr,
   metaAdsUrl,
 } from "@/components/panel/ads-control/ControlUi";
+import { ControlHierarchy } from "@/components/panel/ads-control/ControlHierarchy";
+import { WinnersMemory } from "@/components/panel/ads-control/WinnersMemory";
+import type { WinnerItem } from "@/lib/panel/ads-control/winners-memory";
 import { formatConv, formatNumber, formatTry } from "@/lib/panel/format";
 
 const VERDICT_CLASS: Record<Verdict, string> = {
@@ -900,9 +902,11 @@ function series(
 export default function ControlBoard({
   snapshot,
   rangeLabel,
+  winners = [],
 }: {
   snapshot: ControlSnapshot;
   rangeLabel: string;
+  winners?: WinnerItem[];
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -937,7 +941,6 @@ export default function ControlBoard({
   const activeFilter: GoalFilter = goalFilter !== "all" && !presentGoals.includes(goalFilter) ? "all" : goalFilter;
   const visibleGoals = snapshot.goals.filter((g) => activeFilter === "all" || g.goal === activeFilter);
   const visibleKeys = visibleGoals.map((g) => g.goal);
-  const actions = snapshot.actions.filter((a) => activeFilter === "all" || a.goal === activeFilter);
   const anyInferred = [...snapshot.campaigns, ...snapshot.adsets].some((r) => r.structure.inferred);
 
   const spend = series(snapshot.daily, snapshot.prevDaily, visibleKeys, (d) => d.spend);
@@ -1351,7 +1354,7 @@ export default function ControlBoard({
                       setGoalFilter(g.goal);
                       setTab("campaigns");
                       document
-                        .getElementById("control-actions")
+                        .getElementById("control-hierarchy")
                         ?.scrollIntoView({ behavior: "smooth" });
                     }}
                   />
@@ -1360,48 +1363,27 @@ export default function ControlBoard({
             </div>
           </section>
 
-          {actions.length > 0 ? (
-            <div id="control-actions">
-              <ActionQueue
-                compareNote={compareNote}
-                items={actions.map((a, i) => {
-                  const row =
-                    a.level === "campaign"
-                      ? snapshot.campaigns.find((c) => c.id === a.entityId)
-                      : a.level === "adset"
-                        ? snapshot.adsets.find((c) => c.id === a.entityId)
-                        : snapshot.ads.find((c) => c.id === a.entityId);
-                  return {
-                    key: `${a.entityId}-${a.code}-${i}`,
-                    entityId: a.entityId,
-                    level: a.level,
-                    name: a.name,
-                    severity: a.severity,
-                    spend: a.spend,
-                    title: a.title,
-                    action: a.action,
-                    currency: cur,
-                    metaUrl: metaAdsUrl({
-                      accountId: brand.metaAccountId,
-                      level: a.level,
-                      entityId: a.entityId,
-                    }),
-                    finding: row?.findings.find((f) => f.code === a.code),
-                    extrasOpts: row
-                      ? {
-                          ctr: row.metrics.ctrEff,
-                          prevCtr: row.prevMetrics?.ctrEff ?? null,
-                          frequency: row.metrics.frequency,
-                          prevFrequency: row.prevMetrics?.frequency ?? null,
-                          cpm: row.metrics.cpm,
-                          prevCpm: row.prevMetrics?.cpm ?? null,
-                        }
-                      : undefined,
-                  };
-                })}
-              />
-            </div>
-          ) : null}
+          <WinnersMemory items={winners} currency={cur} platform="meta" />
+
+          <ControlHierarchy
+            campaigns={
+              activeFilter === "all"
+                ? snapshot.campaigns
+                : snapshot.campaigns.filter((c) => c.goal === activeFilter)
+            }
+            adsets={
+              activeFilter === "all"
+                ? snapshot.adsets
+                : snapshot.adsets.filter((c) => c.goal === activeFilter)
+            }
+            ads={
+              activeFilter === "all"
+                ? snapshot.ads
+                : snapshot.ads.filter((c) => c.goal === activeFilter)
+            }
+            kind={kind}
+            currency={cur}
+          />
 
           {/* Detay sekmeleri */}
           <div className="space-y-4">

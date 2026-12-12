@@ -69,6 +69,10 @@ export type ControlRow = {
   id: string;
   name: string;
   parent: string;
+  /** Kampanya kimliği (set/reklam hiyerarşisi). */
+  campaignId?: string;
+  /** Reklam seti kimliği (reklam hiyerarşisi). */
+  adsetId?: string;
   /** Analiz hedefi — KPI'lar ve kıyas grubu buna göre seçilir. */
   goal: AdGoal;
   /** Reklamın götürdüğü yer (web sitesi / profil / mesaj …). */
@@ -290,6 +294,8 @@ type Group = {
   id: string;
   name: string;
   parent: string;
+  campaignId?: string;
+  adsetId?: string;
   structure: AdStructure;
   /** Kampanyada birden çok yapı (hedef/yönlendirme) harcıyor. */
   mixed: boolean;
@@ -314,6 +320,7 @@ function group(
   name: string,
   parent: string,
   structure: AdStructure,
+  ids?: { campaignId?: string; adsetId?: string },
 ): Group {
   let g = map.get(id);
   if (!g) {
@@ -321,6 +328,8 @@ function group(
       id,
       name: name || id,
       parent,
+      campaignId: ids?.campaignId,
+      adsetId: ids?.adsetId,
       structure,
       mixed: false,
       cur: emptyTotals(),
@@ -739,12 +748,20 @@ export async function loadControlSnapshot(opts: {
     const st = structureOf(r.adsetId, r.campaignId, r.campaignName);
     const setSnap = latestAdsetChange.get(r.adsetId);
     const sm = adsetMetaById.get(r.adsetId);
-    touch(group(adsetMap, r.adsetId, r.adsetName, r.campaignName, st), r, toRaw(r), {
-      since: setSnap?.since ?? adsetChangeSince.get(r.adsetId) ?? null,
-      kind: setSnap?.kind ?? "structure",
-      summary: setSnap?.summary ?? null,
-      metaUpdatedYmd: entityUpdatedYmd(sm?.updatedTime, sm?.syncedAt),
-    });
+    touch(
+      group(adsetMap, r.adsetId, r.adsetName, r.campaignName, st, {
+        campaignId: r.campaignId || undefined,
+        adsetId: r.adsetId || undefined,
+      }),
+      r,
+      toRaw(r),
+      {
+        since: setSnap?.since ?? adsetChangeSince.get(r.adsetId) ?? null,
+        kind: setSnap?.kind ?? "structure",
+        summary: setSnap?.summary ?? null,
+        metaUpdatedYmd: entityUpdatedYmd(sm?.updatedTime, sm?.syncedAt),
+      },
+    );
   }
   const campaignMap = new Map<string, Group>();
   const adMap = new Map<string, Group>();
@@ -781,20 +798,35 @@ export async function loadControlSnapshot(opts: {
     const sm = adsetMetaById.get(r.adsetId);
     const adUpdated = entityUpdatedYmd(am?.updatedTime, am?.syncedAt);
     const setUpdated = entityUpdatedYmd(sm?.updatedTime, sm?.syncedAt);
-    touch(group(adMap, r.adId, r.adName, r.adsetName || r.campaignName, st), r, raw, {
-      since: snap?.since ?? null,
-      kind: snap?.kind ?? "creative",
-      summary: snap?.summary ?? null,
-      metaUpdatedYmd: adUpdated ?? setUpdated,
-    });
+    touch(
+      group(adMap, r.adId, r.adName, r.adsetName || r.campaignName, st, {
+        campaignId: r.campaignId || undefined,
+        adsetId: r.adsetId || undefined,
+      }),
+      r,
+      raw,
+      {
+        since: snap?.since ?? null,
+        kind: snap?.kind ?? "creative",
+        summary: snap?.summary ?? null,
+        metaUpdatedYmd: adUpdated ?? setUpdated,
+      },
+    );
     const campaignId = r.campaignId || r.campaignName;
     // Kampanya: en güncel Meta tarihi + varsa reklam/set cutover özeti.
-    touch(group(campaignMap, campaignId, r.campaignName, "", st), r, raw, {
-      since: snap?.since ?? null,
-      kind: snap?.kind ?? "meta",
-      summary: snap?.summary ?? null,
-      metaUpdatedYmd: adUpdated ?? setUpdated,
-    });
+    touch(
+      group(campaignMap, campaignId, r.campaignName, "", st, {
+        campaignId: r.campaignId || undefined,
+      }),
+      r,
+      raw,
+      {
+        since: snap?.since ?? null,
+        kind: snap?.kind ?? "meta",
+        summary: snap?.summary ?? null,
+        metaUpdatedYmd: adUpdated ?? setUpdated,
+      },
+    );
     if (cur) {
       const mix = campaignMix.get(campaignId) ?? new Map();
       const k = `${st.goal}|${st.destination}`;
@@ -891,6 +923,8 @@ export async function loadControlSnapshot(opts: {
       id: g.id,
       name: g.name,
       parent: g.parent,
+      campaignId: g.campaignId,
+      adsetId: g.adsetId,
       goal,
       destination,
       format,

@@ -4,6 +4,7 @@ import { auth } from "@/auth";
 import GoogleControlBoard from "@/components/panel/ads-control/GoogleControlBoard";
 import { isStaffRole } from "@/lib/panel/host";
 import { loadGoogleControlSnapshot } from "@/lib/panel/ads-control/google-load";
+import { rememberGoogleWinners } from "@/lib/panel/ads-control/winners-memory";
 import { loadGoogleAdsAnalyze } from "@/lib/panel/ads-publish/google-analyze";
 import { resolvePanelDateRange } from "@/lib/panel/period";
 
@@ -52,7 +53,23 @@ export default async function GoogleControlPage({
     startDate: range.startDate,
     endDate: range.endDate,
   });
+  const winners =
+    snapshot.brand != null
+      ? await rememberGoogleWinners(
+          snapshot.brand.slug,
+          snapshot.keywords,
+          snapshot.terms,
+          snapshot.brand.kind,
+          snapshot.brand.currency,
+        )
+      : [];
   return (
-    <GoogleControlBoard view="brand" snapshot={snapshot} overview={null} rangeLabel={range.label} />
+    <GoogleControlBoard
+      view="brand"
+      snapshot={snapshot}
+      overview={null}
+      rangeLabel={range.label}
+      winners={winners}
+    />
   );
 }
