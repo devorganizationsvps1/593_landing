@@ -49,6 +49,17 @@ export type ActiveCampaign = {
   lastDate: string | null;
 };
 
+/** Yayındaki Meta reklam kreatifı — Kampanyalar slider’ı için. */
+export type ActiveCreative = {
+  adId: string;
+  adName: string;
+  campaignName: string;
+  adsetName: string;
+  imageUrl: string | null;
+  thumbnailUrl: string | null;
+  permalinkUrl: string | null;
+};
+
 export type ActiveCampaignBrand = {
   id: string;
   slug: string;
@@ -56,6 +67,8 @@ export type ActiveCampaignBrand = {
   coverUrl: string | null;
   currency: string;
   campaigns: ActiveCampaign[];
+  /** Şu an ACTIVE Meta reklamlar (görselli, tekilleştirilmiş). */
+  creatives: ActiveCreative[];
   spend: number;
   spendMonth: number;
   /** Markanın bu ayki toplam plan bütçesi (varsa). */
@@ -73,6 +86,8 @@ export type ActiveCampaignsSnapshot = {
     brands: number;
     meta: number;
     google: number;
+    /** Yayındaki Meta kreatif (görsel) adedi. */
+    creatives: number;
     spend: number;
     conversions: number;
     spendMonth: number;
@@ -191,10 +206,16 @@ export async function loadActiveCampaigns(opts: {
         where: { effectiveStatus: "ACTIVE" },
         select: {
           tenantId: true,
+          adId: true,
+          adName: true,
           adsetId: true,
           adsetName: true,
           campaignName: true,
           effectiveStatus: true,
+          imageHash: true,
+          imageUrl: true,
+          thumbnailUrl: true,
+          permalinkUrl: true,
         },
       }),
       prisma.campaignAlias.findMany({
@@ -227,6 +248,9 @@ export async function loadActiveCampaigns(opts: {
   const metaHasAd = new Set<string>();
   const metaLive = new Set<string>();
   const metaAdsetInfo = new Map<string, { name: string; parentName: string }>();
+  /** tenantId → tekilleştirilmiş aktif kreatifler (görsel hash / URL) */
+  const creativesByTenant = new Map<string, ActiveCreative[]>();
+  const creativeSeen = new Map<string, Set<string>>();
   for (const ad of metaAds) {
     const id = ad.adsetId.trim();
     if (!id) continue;
@@ -236,6 +260,28 @@ export async function loadActiveCampaigns(opts: {
     if (ad.adsetName && !metaAdsetInfo.has(k)) {
       metaAdsetInfo.set(k, { name: ad.adsetName, parentName: ad.campaignName });
     }
+    if (ad.effectiveStatus !== "ACTIVE") continue;
+    const media = ad.imageUrl || ad.thumbnailUrl;
+    if (!media) continue;
+    const dedupe = ad.imageHash || media;
+    let seen = creativeSeen.get(ad.tenantId);
+    if (!seen) {
+      seen = new Set();
+      creativeSeen.set(ad.tenantId, seen);
+    }
+    if (seen.has(dedupe)) continue;
+    seen.add(dedupe);
+    const list = creativesByTenant.get(ad.tenantId) ?? [];
+    list.push({
+      adId: ad.adId,
+      adName: ad.adName || "Reklam",
+      campaignName: ad.campaignName || "",
+      adsetName: ad.adsetName || "",
+      imageUrl: ad.imageUrl,
+      thumbnailUrl: ad.thumbnailUrl,
+      permalinkUrl: ad.permalinkUrl,
+    });
+    creativesByTenant.set(ad.tenantId, list);
   }
 
   const aliasMap = new Map(
@@ -324,10 +370,13 @@ export async function loadActiveCampaigns(opts: {
   const brands: ActiveCampaignBrand[] = [];
   for (const t of tenants) {
     const m = byTenant.get(t.id);
-    if (!m || m.size === 0) continue;
-    const campaigns = [...m.values()].sort(
-      (a, b) => b.spend - a.spend || a.name.localeCompare(b.name, "tr"),
-    );
+    const creatives = creativesByTenant.get(t.id) ?? [];
+    if ((!m || m.size === 0) && creatives.length === 0) continue;
+    const campaigns = m
+      ? [...m.values()].sort(
+          (a, b) => b.spend - a.spend || a.name.localeCompare(b.name, "tr"),
+        )
+      : [];
     brands.push({
       id: t.id,
       slug: t.slug,
@@ -335,6 +384,7 @@ export async function loadActiveCampaigns(opts: {
       coverUrl: t.coverUrl,
       currency: t.currency,
       campaigns,
+      creatives,
       spend: campaigns.reduce((s, c) => s + c.spend, 0),
       spendMonth: campaigns.reduce((s, c) => s + c.spendMonth, 0),
       monthlyBudget: tenantBudgetMap.get(t.id) ?? null,
@@ -342,6 +392,7 @@ export async function loadActiveCampaigns(opts: {
   }
 
   const all = brands.flatMap((b) => b.campaigns);
+  const creativeCount = brands.reduce((s, b) => s + b.creatives.length, 0);
   return {
     today,
     yesterday,
@@ -352,6 +403,7 @@ export async function loadActiveCampaigns(opts: {
       brands: brands.length,
       meta: all.filter((c) => c.provider === "meta").length,
       google: all.filter((c) => c.provider === "google").length,
+      creatives: creativeCount,
       spend: all.reduce((s, c) => s + c.spend, 0),
       conversions: all.reduce((s, c) => s + c.conversions, 0),
       spendMonth: all.reduce((s, c) => s + c.spendMonth, 0),
