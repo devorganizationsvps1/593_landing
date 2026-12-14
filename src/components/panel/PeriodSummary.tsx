@@ -48,11 +48,10 @@ export function PeriodSummary({
 }: PeriodSummaryProps) {
   if (unknown) {
     return (
-      <aside className="rounded-panel-lg border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm text-zinc-600">
+      <aside className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-600">
         <p className="font-medium text-zinc-800">Dönem özeti · {periodLabel}</p>
-        <p className="mt-1">
-          Kanallar şu an kontrol edilemiyor; rakamlar kasıtlı olarak boş
-          bırakıldı.
+        <p className="mt-0.5 text-zinc-500">
+          Kanallar kontrol edilemiyor; rakamlar boş bırakıldı.
         </p>
       </aside>
     );

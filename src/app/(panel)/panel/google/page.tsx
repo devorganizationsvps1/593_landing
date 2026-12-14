@@ -215,35 +215,46 @@ export default async function GooglePage({
         <PeriodFilterBar label={range.label} />
       </Suspense>
 
-      <PeriodSummary
-        periodLabel={range.label}
-        currency={currency}
-        spend={cur.spend}
-        spendDelta={dSpend}
-        results={cur.conv}
-        resultsDelta={dConv}
-        resultLabel={resultLabel}
-        costPerResult={cur.conv > 0 ? d.cpa : null}
-        costDelta={dCpl}
-        leadMode={!ecommerce}
-        unknown={unknown}
-      />
-
-      <TimezoneNotice platform="Google Ads" timeZone={bundle.tenant.mapping.adsTimezone} />
-
-      {reasons.length > 0 && ch.status !== "ok" ? (
-        <ul className="space-y-1 rounded-panel-md border border-panel-warn/30 bg-panel-warn-bg px-4 py-3 text-sm text-panel-fg">
-          {reasons.map((r) => (
-            <li key={r}>• {r}</li>
-          ))}
-        </ul>
-      ) : null}
-
       {unknown ? (
-        <div className="rounded-lg border border-zinc-200 bg-zinc-100 px-4 py-3 text-sm text-zinc-700">
-          Google Ads verisi şu an alınamıyor. Metrikler 0 olarak yazılmadı.
-        </div>
+        <aside className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-600">
+          <p className="font-medium text-zinc-800">
+            Google Ads verisi alınamıyor · {range.label}
+          </p>
+          <p className="mt-0.5 text-zinc-500">
+            {reasons.length > 0
+              ? reasons.join(" · ")
+              : "Metrikler 0 olarak yazılmadı."}
+          </p>
+        </aside>
       ) : (
+        <>
+          <PeriodSummary
+            periodLabel={range.label}
+            currency={currency}
+            spend={cur.spend}
+            spendDelta={dSpend}
+            results={cur.conv}
+            resultsDelta={dConv}
+            resultLabel={resultLabel}
+            costPerResult={cur.conv > 0 ? d.cpa : null}
+            costDelta={dCpl}
+            leadMode={!ecommerce}
+          />
+
+          <TimezoneNotice
+            platform="Google Ads"
+            timeZone={bundle.tenant.mapping.adsTimezone}
+          />
+
+          {reasons.length > 0 && ch.status !== "ok" ? (
+            <p className="rounded-lg border border-amber-200/80 bg-amber-50 px-3 py-1.5 text-xs text-amber-950">
+              {reasons.join(" · ")}
+            </p>
+          ) : null}
+        </>
+      )}
+
+      {!unknown ? (
         <>
           <div className="grid items-stretch gap-4 lg:grid-cols-5">
             <div className="h-full lg:col-span-3">
@@ -512,7 +523,7 @@ export default async function GooglePage({
             </div>
           )}
         </>
-      )}
+      ) : null}
     </div>
   );
 }
