@@ -35,13 +35,13 @@ function MetricStrip({
     { label: out.yieldLabel, value: out.yieldValue },
   ];
   return (
-    <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+    <dl className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-lg bg-zinc-50 px-2.5 py-1.5">
       {items.map((it) => (
-        <div key={it.label} className="rounded-lg bg-zinc-50 px-2.5 py-2">
-          <dt className="text-[10px] font-medium uppercase tracking-wide text-zinc-500">
+        <div key={it.label} className="flex items-baseline gap-1.5">
+          <dt className="text-[10px] font-medium uppercase tracking-wide text-zinc-400">
             {it.label}
           </dt>
-          <dd className="mt-0.5 text-sm font-semibold tabular-nums text-zinc-900">
+          <dd className="text-[12px] font-semibold tabular-nums text-zinc-900">
             {it.value}
           </dd>
         </div>
@@ -228,14 +228,14 @@ export function ControlHierarchy({
             <button
               type="button"
               onClick={() => toggle(c.id)}
-              className="flex w-full items-start gap-3 border-b border-zinc-100 bg-zinc-50/80 px-4 py-3.5 text-left hover:bg-zinc-50"
+              className="flex w-full items-start gap-2.5 border-b border-zinc-100 bg-zinc-50/80 px-3 py-2.5 text-left hover:bg-zinc-50"
             >
-              <span className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-sm font-semibold text-zinc-600 ring-1 ring-zinc-200">
+              <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-white text-xs font-semibold text-zinc-600 ring-1 ring-zinc-200">
                 {isOpen ? "−" : "+"}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="flex flex-wrap items-center gap-2">
-                  <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
+                <span className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
                     Kampanya
                   </span>
                   {c.decision ? (
@@ -243,27 +243,27 @@ export function ControlHierarchy({
                       {DECISION_LABEL[c.decision]}
                     </span>
                   ) : null}
-                  <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-600">
+                  <span className="rounded-full bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600">
                     {DESTINATION_LABEL[c.destination]}
                   </span>
                 </span>
-                <span className="mt-0.5 block text-base font-semibold text-zinc-900">
+                <span className="mt-0.5 block text-sm font-semibold text-zinc-900">
                   {c.name}
                 </span>
-                <span className="mt-1 block text-sm text-zinc-500">
+                <span className="mt-0.5 block text-[11px] text-zinc-500">
                   {c.adsets.length} set · {adCount} reklam · {out.resultLabel}:{" "}
                   {out.resultValue} · {out.yieldLabel}: {out.yieldValue}
                 </span>
               </span>
             </button>
-            <div className="space-y-4 px-4 py-4">
+            <div className="space-y-2.5 px-3 py-2.5">
               <MetricStrip row={c} kind={kind} currency={currency} />
               {isOpen ? (
                 c.adsets.length === 0 ? (
                   <p className="text-sm text-zinc-500">Bu kampanyada set yok.</p>
                 ) : (
                   <div>
-                    <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                    <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
                       Bu kampanyanın setleri
                     </p>
                     <div className="flex gap-3 overflow-x-auto pb-1">
@@ -274,34 +274,34 @@ export function ControlHierarchy({
                             key={s.id}
                             className="w-[min(100%,22rem)] shrink-0 rounded-xl border border-zinc-200 bg-zinc-50/50 sm:w-[min(100%,28rem)] lg:w-[32rem]"
                           >
-                            <div className="border-b border-zinc-200 px-3 py-2.5">
-                              <p className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
-                                Reklam seti
-                              </p>
-                              <p className="mt-0.5 text-sm font-semibold text-zinc-900">
-                                {s.name}
-                              </p>
-                              <p className="mt-1 text-xs text-zinc-500">
-                                {s.ads.length} reklam · set toplamı:{" "}
-                                {sOut.resultLabel} {sOut.resultValue} ·{" "}
-                                {formatTry(s.totals.spend, currency)}
-                              </p>
-                              <div className="mt-2">
-                                <MetricStrip
-                                  row={s}
-                                  kind={kind}
-                                  currency={currency}
-                                />
+                            <div className="space-y-1.5 border-b border-zinc-200 px-2.5 py-2">
+                              <div>
+                                <p className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
+                                  Reklam seti
+                                </p>
+                                <p className="mt-0.5 text-sm font-semibold text-zinc-900">
+                                  {s.name}
+                                </p>
+                                <p className="mt-0.5 text-[11px] text-zinc-500">
+                                  {s.ads.length} reklam · set toplamı:{" "}
+                                  {sOut.resultLabel} {sOut.resultValue} ·{" "}
+                                  {formatTry(s.totals.spend, currency)}
+                                </p>
                               </div>
+                              <MetricStrip
+                                row={s}
+                                kind={kind}
+                                currency={currency}
+                              />
                             </div>
-                            <div className="px-3 py-3">
+                            <div className="px-2.5 py-2.5">
                               {s.ads.length === 0 ? (
                                 <p className="text-xs text-zinc-500">
                                   Bu sette reklam yok.
                                 </p>
                               ) : (
                                 <>
-                                  <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
+                                  <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
                                     Bu setteki reklamlar
                                   </p>
                                   <div className="flex gap-2.5 overflow-x-auto pb-1">
