@@ -83,7 +83,6 @@ import {
 } from "@/components/panel/ads-control/ControlUi";
 import { ControlHierarchy } from "@/components/panel/ads-control/ControlHierarchy";
 import { CreativeAnalysis } from "@/components/panel/ads-control/CreativeAnalysis";
-import { WinnersMemory } from "@/components/panel/ads-control/WinnersMemory";
 import type { WinnerItem } from "@/lib/panel/ads-control/winners-memory";
 import { formatConv, formatNumber, formatTry } from "@/lib/panel/format";
 
@@ -913,6 +912,7 @@ export default function ControlBoard({
   const pathname = usePathname();
   const sp = useSearchParams();
   const [tab, setTab] = useState<TabId>("campaigns");
+  const [panelTab, setPanelTab] = useState<"creatives" | "hierarchy">("creatives");
   const [goalFilter, setGoalFilter] = useState<GoalFilter>("all");
   const [adsetPick, setAdsetPick] = useState<string>("");
   const { brand, summary } = snapshot;
@@ -1353,10 +1353,13 @@ export default function ControlBoard({
                     compareNote={compareNote}
                     onWarnClick={() => {
                       setGoalFilter(g.goal);
+                      setPanelTab("hierarchy");
                       setTab("campaigns");
-                      document
-                        .getElementById("control-hierarchy")
-                        ?.scrollIntoView({ behavior: "smooth" });
+                      requestAnimationFrame(() => {
+                        document
+                          .getElementById("control-hierarchy")
+                          ?.scrollIntoView({ behavior: "smooth" });
+                      });
                     }}
                   />
                 );
@@ -1364,8 +1367,37 @@ export default function ControlBoard({
             </div>
           </section>
 
-          <WinnersMemory items={winners} currency={cur} platform="meta" />
+          <Tabs
+            tabs={[
+              { id: "creatives" as const, label: "Kreatif analiz" },
+              { id: "hierarchy" as const, label: "Kampanya → set → reklam" },
+            ]}
+            active={panelTab}
+            onChange={setPanelTab}
+          />
 
+          {panelTab === "creatives" ? (
+            <CreativeAnalysis
+              rows={(activeFilter === "all"
+                ? snapshot.ads
+                : snapshot.ads.filter((c) => c.goal === activeFilter)
+              ).map((a) => ({
+                id: a.id,
+                name: a.name,
+                format: a.format,
+                destination: a.destination,
+                totals: a.totals,
+                thumbnailUrl: a.thumbnailUrl,
+                parent: a.parent,
+              }))}
+              kind={kind}
+              currency={cur}
+              minSpend={brand.minSpend}
+              platform="meta"
+              winners={winners}
+            />
+          ) : (
+          <>
           <ControlHierarchy
             campaigns={
               activeFilter === "all"
@@ -1384,25 +1416,6 @@ export default function ControlBoard({
             }
             kind={kind}
             currency={cur}
-          />
-
-          <CreativeAnalysis
-            rows={(activeFilter === "all"
-              ? snapshot.ads
-              : snapshot.ads.filter((c) => c.goal === activeFilter)
-            ).map((a) => ({
-              id: a.id,
-              name: a.name,
-              format: a.format,
-              destination: a.destination,
-              totals: a.totals,
-              thumbnailUrl: a.thumbnailUrl,
-              parent: a.parent,
-            }))}
-            kind={kind}
-            currency={cur}
-            minSpend={brand.minSpend}
-            platform="meta"
           />
 
           {/* Detay sekmeleri */}
@@ -1491,6 +1504,8 @@ export default function ControlBoard({
               </div>
             )}
           </div>
+          </>
+          )}
 
           {/* Grafikler — isteğe bağlı, aşağıda */}
           <details className="rounded-2xl border border-zinc-200 bg-white open:pb-4">

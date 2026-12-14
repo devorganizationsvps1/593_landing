@@ -3,68 +3,16 @@
 import { useMemo, useState } from "react";
 import {
   DESTINATION_LABEL,
-  primaryConversions,
-  type AdDestination,
   type TenantKind,
-  type Totals,
 } from "@/lib/panel/ads-control/core";
 import type {
   ControlCampaign,
   ControlCreative,
   ControlRow,
 } from "@/lib/panel/ads-control/load";
+import { outcomeLabel } from "@/lib/panel/ads-control/outcome-label";
 import { formatNumber, formatTry } from "@/lib/panel/format";
 import { DECISION_LABEL } from "@/lib/panel/ads-control/rules";
-
-function costOf(spend: number, count: number): number | null {
-  return count > 0 ? spend / count : null;
-}
-
-function outcomeLabel(
-  kind: TenantKind,
-  destination: AdDestination,
-  t: Totals,
-): { resultLabel: string; resultValue: string; yieldLabel: string; yieldValue: string } {
-  const msg = t.messagingStarts;
-  const form = t.formLeads;
-  if (destination === "messaging" || (kind === "lead" && msg > 0 && form <= 0)) {
-    const n = msg > 0 ? msg : primaryConversions(t, "messaging");
-    const cpa = costOf(t.spend, n);
-    return {
-      resultLabel: "Mesaj",
-      resultValue: formatNumber(n, 1),
-      yieldLabel: "Mesaj maliyeti",
-      yieldValue: cpa != null ? formatTry(cpa) : "—",
-    };
-  }
-  if (destination === "form" || (kind === "lead" && form > 0)) {
-    const n = form > 0 ? form : primaryConversions(t, "form");
-    const cpa = costOf(t.spend, n);
-    return {
-      resultLabel: "Form lead",
-      resultValue: formatNumber(n, 1),
-      yieldLabel: "Form maliyeti",
-      yieldValue: cpa != null ? formatTry(cpa) : "—",
-    };
-  }
-  if (kind === "ecommerce") {
-    const roas = t.spend > 0 && t.convValue > 0 ? t.convValue / t.spend : null;
-    return {
-      resultLabel: "Satış",
-      resultValue: formatNumber(t.conversions, 1),
-      yieldLabel: "Getiri",
-      yieldValue: roas != null ? `${formatNumber(roas, 2)}x` : "—",
-    };
-  }
-  const n = primaryConversions(t, destination);
-  const cpa = costOf(t.spend, n);
-  return {
-    resultLabel: "Dönüşüm",
-    resultValue: formatNumber(n, 1),
-    yieldLabel: "CPA",
-    yieldValue: cpa != null ? formatTry(cpa) : "—",
-  };
-}
 
 function MetricStrip({
   row,

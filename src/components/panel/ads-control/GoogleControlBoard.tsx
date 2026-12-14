@@ -43,7 +43,6 @@ import {
 } from "@/components/panel/ads-control/ControlUi";
 import { CreativeAnalysis } from "@/components/panel/ads-control/CreativeAnalysis";
 import { GoogleControlHierarchy } from "@/components/panel/ads-control/GoogleControlHierarchy";
-import { WinnersMemory } from "@/components/panel/ads-control/WinnersMemory";
 import { goalLabel, type AdGoal, type TenantKind } from "@/lib/panel/ads-control/core";
 import { googleTotalsAsCreative } from "@/lib/panel/ads-control/creative-scores";
 import {
@@ -514,6 +513,7 @@ export default function GoogleControlBoard({
   const pathname = usePathname();
   const sp = useSearchParams();
   const [tab, setTab] = useState<TabId>("campaigns");
+  const [panelTab, setPanelTab] = useState<"creatives" | "hierarchy">("creatives");
   const [goalFilter, setGoalFilter] = useState<GoalFilter>("all");
 
   function go(patch: { view?: GoogleView; brand?: string }) {
@@ -605,6 +605,8 @@ export default function GoogleControlBoard({
           setGoalFilter={setGoalFilter}
           tab={tab}
           setTab={setTab}
+          panelTab={panelTab}
+          setPanelTab={setPanelTab}
           winners={winners}
         />
       )}
@@ -618,6 +620,8 @@ function BrandView({
   setGoalFilter,
   tab,
   setTab,
+  panelTab,
+  setPanelTab,
   winners,
 }: {
   snapshot: GoogleControlSnapshot;
@@ -625,6 +629,8 @@ function BrandView({
   setGoalFilter: (g: GoalFilter) => void;
   tab: TabId;
   setTab: (t: TabId) => void;
+  panelTab: "creatives" | "hierarchy";
+  setPanelTab: (t: "creatives" | "hierarchy") => void;
   winners: WinnerItem[];
 }) {
   const [channelFilter, setChannelFilter] = useState<ChannelFilter>("all");
@@ -770,7 +776,10 @@ function BrandView({
                     status={status}
                     warnCount={warns}
                     compareNote={compareNote}
-                    onWarnClick={() => setTab("campaigns")}
+                    onWarnClick={() => {
+                      setPanelTab("hierarchy");
+                      setTab("campaigns");
+                    }}
                   />
                 );
               })}
@@ -792,8 +801,34 @@ function BrandView({
             </div>
           </Card>
 
-          <WinnersMemory items={winners} currency={cur} platform="google" />
+          <Tabs
+            tabs={[
+              { id: "creatives" as const, label: "Kreatif analiz" },
+              { id: "hierarchy" as const, label: "Kampanya → grup → reklam" },
+            ]}
+            active={panelTab}
+            onChange={setPanelTab}
+          />
 
+          {panelTab === "creatives" ? (
+            <CreativeAnalysis
+              rows={inGoal(snapshot.ads).map((a) => ({
+                id: a.id,
+                name: a.name,
+                format: "unknown" as const,
+                destination: "website" as const,
+                totals: googleTotalsAsCreative(a.totals),
+                thumbnailUrl: null,
+                parent: a.parent,
+              }))}
+              kind={kind}
+              currency={cur}
+              minSpend={250}
+              platform="google"
+              winners={winners}
+            />
+          ) : (
+            <>
           <GoogleControlHierarchy
             campaigns={
               active === "all"
@@ -813,53 +848,6 @@ function BrandView({
             kind={kind}
             currency={cur}
           />
-
-          <CreativeAnalysis
-            rows={inGoal(snapshot.ads).map((a) => ({
-              id: a.id,
-              name: a.name,
-              format: "unknown" as const,
-              destination: "website" as const,
-              totals: googleTotalsAsCreative(a.totals),
-              thumbnailUrl: null,
-              parent: a.parent,
-            }))}
-            kind={kind}
-            currency={cur}
-            minSpend={250}
-            platform="google"
-          />
-
-          {snapshot.generalFindings.length > 0 ? (
-            <Card title="Genel teşhisler">
-              <Findings items={snapshot.generalFindings} fluid />
-            </Card>
-          ) : null}
-
-          <div className="grid gap-4 xl:grid-cols-2">
-            <CompareTrendChart
-              title={active === "all" ? "Günlük maliyet (tüm hedefler)" : `${label(active)} — günlük maliyet`}
-              data={cost.points}
-              format="money"
-              currency={cur}
-              total={cost.total}
-              delta={deltaPct(cost.total, cost.prevTotal)}
-              variant="light"
-            />
-            {outcomes.map((o) => (
-              <CompareBarChart
-                key={o.goal}
-                title={o.title}
-                data={o.points}
-                format={o.format}
-                currency={cur}
-                total={o.total}
-                delta={deltaPct(o.total, o.prevTotal)}
-                variant="light"
-                color={GOAL_COLOR[o.goal]}
-              />
-            ))}
-          </div>
 
           <div className="flex flex-wrap items-center gap-3">
             <Tabs tabs={TABS} active={tab} onChange={setTab} />
@@ -996,6 +984,39 @@ function BrandView({
               />
             </Card>
           )}
+            </>
+          )}
+
+          {snapshot.generalFindings.length > 0 ? (
+            <Card title="Genel teşhisler">
+              <Findings items={snapshot.generalFindings} fluid />
+            </Card>
+          ) : null}
+
+          <div className="grid gap-4 xl:grid-cols-2">
+            <CompareTrendChart
+              title={active === "all" ? "Günlük maliyet (tüm hedefler)" : `${label(active)} — günlük maliyet`}
+              data={cost.points}
+              format="money"
+              currency={cur}
+              total={cost.total}
+              delta={deltaPct(cost.total, cost.prevTotal)}
+              variant="light"
+            />
+            {outcomes.map((o) => (
+              <CompareBarChart
+                key={o.goal}
+                title={o.title}
+                data={o.points}
+                format={o.format}
+                currency={cur}
+                total={o.total}
+                delta={deltaPct(o.total, o.prevTotal)}
+                variant="light"
+                color={GOAL_COLOR[o.goal]}
+              />
+            ))}
+          </div>
         </>
       )}
     </>

@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * Kreatif analiz kart ızgarası — Meta / Google kontrol panellerine gömülü.
- * SPEC §4.2 + §6.1 (grid); sol menü / ayrı sayfa yok.
+ * Kreatif analiz — kazanan hafıza ile birleşik kart grid.
+ * Kampanya/set/reklam hiyerarşisi ayrı sekmede kalır.
  */
 import { useMemo, useState } from "react";
 import {
@@ -17,8 +17,11 @@ import {
   type CreativeScores,
   type ScoreTone,
 } from "@/lib/panel/ads-control/creative-scores";
+import { outcomeLabel } from "@/lib/panel/ads-control/outcome-label";
+import type { WinnerItem } from "@/lib/panel/ads-control/winners-memory";
 import { formatNumber, formatTry } from "@/lib/panel/format";
 import { Card, Pills } from "@/components/panel/ads-control/ControlParts";
+import { WinnersMemory } from "@/components/panel/ads-control/WinnersMemory";
 
 type FormatFilter = "all" | "video" | "image";
 type SortKey = "spend" | "hook" | "click" | "conversion";
@@ -90,28 +93,34 @@ function CreativeCard({
   kind,
   currency,
   showVideoScores,
+  winner,
 }: {
   row: CreativeMetricRow;
   scores: CreativeScores;
   kind: TenantKind;
   currency: string;
   showVideoScores: boolean;
+  winner?: WinnerItem | null;
 }) {
+  const t = row.totals;
+  const out = outcomeLabel(kind, row.destination, t, currency);
   const formatLabel =
     row.format === "unknown"
-      ? row.totals.videoPlay >= 100
+      ? t.videoPlay >= 100
         ? "Video"
         : "Kreatif"
       : CREATIVE_FORMAT_LABEL[row.format];
   const ctr =
-    row.totals.impressions > 0
-      ? ((row.totals.linkClicks > 0 ? row.totals.linkClicks : row.totals.clicks) /
-          row.totals.impressions) *
-        100
+    t.impressions > 0
+      ? ((t.linkClicks > 0 ? t.linkClicks : t.clicks) / t.impressions) * 100
       : null;
 
   return (
-    <article className="overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm">
+    <article
+      className={`overflow-hidden rounded-xl border bg-white shadow-sm ${
+        winner ? "border-zinc-900/20 ring-1 ring-zinc-900/10" : "border-zinc-200"
+      }`}
+    >
       <div className="relative aspect-[4/5] bg-zinc-100">
         {row.thumbnailUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -125,6 +134,11 @@ function CreativeCard({
             Önizleme yok
           </div>
         )}
+        {winner ? (
+          <span className="absolute left-2 top-2 rounded-md bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-white">
+            İyi kreatif
+          </span>
+        ) : null}
         <span className="absolute bottom-2 left-2 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-medium text-white">
           {formatLabel}
         </span>
@@ -138,22 +152,49 @@ function CreativeCard({
             {row.parent}
           </p>
         ) : null}
+
+        {/* Kazanan hafıza dilinde birincil KPI */}
+        <p className="text-[11px] tabular-nums text-zinc-700">
+          {winner ? (
+            <>
+              <span className="font-medium">{winner.metricLabel}</span>{" "}
+              {winner.metricValue}
+              <span className="text-zinc-400">
+                {" "}
+                · {formatTry(winner.spend, currency)}
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="font-medium">
+                {out.yieldLabel} {out.yieldValue}
+              </span>
+              <span className="text-zinc-400"> · {formatTry(t.spend, currency)}</span>
+            </>
+          )}
+        </p>
+
         <div className="space-y-1.5 border-t border-zinc-100 pt-2">
-          {kind === "ecommerce" && row.totals.convValue > 0 ? (
+          {kind === "ecommerce" && t.convValue > 0 ? (
             <MetricLine
               label="ROAS"
               value={
-                row.totals.spend > 0
-                  ? `${formatNumber(row.totals.convValue / row.totals.spend, 2)}x`
+                t.spend > 0
+                  ? `${formatNumber(t.convValue / t.spend, 2)}x`
                   : "—"
               }
             />
           ) : null}
-          <MetricLine label="Harcama" value={formatTry(row.totals.spend, currency)} />
+          <MetricLine label="Harcama" value={formatTry(t.spend, currency)} />
           {ctr != null ? (
             <MetricLine label="Bağlantı TO" value={`%${formatNumber(ctr, 2)}`} />
           ) : null}
+          <MetricLine
+            label={out.resultLabel}
+            value={`${out.resultValue} · ${out.yieldValue}`}
+          />
         </div>
+
         <div className="space-y-1.5 border-t border-zinc-100 pt-2">
           {showVideoScores ? (
             <>
@@ -175,16 +216,32 @@ export function CreativeAnalysis({
   currency,
   minSpend,
   platform,
+  winners = [],
 }: {
   rows: CreativeMetricRow[];
   kind: TenantKind;
   currency: string;
   minSpend: number;
-  /** Meta: kanca/tutma; Google: yalnızca tıklama/dönüşüm. */
   platform: "meta" | "google";
+  winners?: WinnerItem[];
 }) {
   const [formatFilter, setFormatFilter] = useState<FormatFilter>("all");
   const [sort, setSort] = useState<SortKey>(platform === "meta" ? "hook" : "click");
+
+  const metaWinners = useMemo(
+    () => winners.filter((w) => w.kind === "meta_creative"),
+    [winners],
+  );
+  const googleWinners = useMemo(
+    () => winners.filter((w) => w.kind !== "meta_creative"),
+    [winners],
+  );
+
+  const winnerById = useMemo(() => {
+    const map = new Map<string, WinnerItem>();
+    for (const w of metaWinners) map.set(w.id, w);
+    return map;
+  }, [metaWinners]);
 
   const scoreMap = useMemo(
     () => scoreCreatives(rows, kind, minSpend),
@@ -204,36 +261,32 @@ export function CreativeAnalysis({
           (r.format === "unknown" && r.totals.videoPlay < 100),
       );
     }
-    const scoreVal = (id: string, key: SortKey): number => {
-      if (key === "spend") {
-        return rows.find((r) => r.id === id)?.totals.spend ?? 0;
-      }
-      return scoreMap.get(id)?.[key]?.value ?? -1;
+    const scoreVal = (row: CreativeMetricRow, key: SortKey): number => {
+      if (key === "spend") return row.totals.spend;
+      return scoreMap.get(row.id)?.[key]?.value ?? -1;
     };
-    return [...list].sort((a, b) => scoreVal(b.id, sort) - scoreVal(a.id, sort));
-  }, [rows, formatFilter, sort, scoreMap]);
+    return [...list].sort((a, b) => {
+      const wa = winnerById.has(a.id) ? 1 : 0;
+      const wb = winnerById.has(b.id) ? 1 : 0;
+      if (wb !== wa) return wb - wa;
+      return scoreVal(b, sort) - scoreVal(a, sort);
+    });
+  }, [rows, formatFilter, sort, scoreMap, winnerById]);
 
   const showVideoScores = platform === "meta";
   const showFormatFilter = platform === "meta";
-
-  if (rows.length === 0) {
-    return (
-      <Card title="Kreatif analiz" note="Seçili dönemde reklam yok">
-        <p className="px-5 py-6 text-sm text-zinc-500">
-          Bu dönemde harcaması olan reklam bulunamadı.
-        </p>
-      </Card>
-    );
-  }
+  const winnerCount = platform === "meta" ? metaWinners.length : googleWinners.length;
 
   return (
-    <section id="creative-analysis" className="space-y-3">
+    <section id="creative-analysis" className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h3 className="text-sm font-semibold text-zinc-900">Kreatif analiz</h3>
           <p className="mt-0.5 text-[11px] text-zinc-500">
-            Akran yüzdelik puanı · yetersiz veri: gösterim &lt; 1.000 veya harcama &lt;{" "}
-            {formatTry(minSpend, currency)}
+            {platform === "meta"
+              ? "Kazanan hafıza + dönem kreatifleri · akran yüzdelik puanı"
+              : "Dönem reklamları · akran yüzdelik puanı"}
+            {winnerCount > 0 ? ` · ${winnerCount} kazanan` : ""}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -265,26 +318,43 @@ export function CreativeAnalysis({
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {filtered.slice(0, 24).map((row) => {
-          const scores = scoreMap.get(row.id);
-          if (!scores) return null;
-          return (
-            <CreativeCard
-              key={row.id}
-              row={row}
-              scores={scores}
-              kind={kind}
-              currency={currency}
-              showVideoScores={
-                showVideoScores &&
-                (row.format === "video" ||
-                  (row.format === "unknown" && row.totals.videoPlay >= 100))
-              }
-            />
-          );
-        })}
-      </div>
+      {/* Google: kelime/terim kazananları kreatif kartına map olmaz — aynı sekmede göster */}
+      {platform === "google" ? (
+        <WinnersMemory items={googleWinners} currency={currency} platform="google" />
+      ) : null}
+
+      {rows.length === 0 ? (
+        <Card title="Dönem kreatifleri" note="Seçili dönemde reklam yok">
+          <p className="px-5 py-6 text-sm text-zinc-500">
+            Bu dönemde harcaması olan reklam bulunamadı.
+            {platform === "meta" && metaWinners.length > 0
+              ? " Kazanan hafızadaki kreatifler dönem dışı da saklanır."
+              : ""}
+          </p>
+        </Card>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {filtered.slice(0, 24).map((row) => {
+            const scores = scoreMap.get(row.id);
+            if (!scores) return null;
+            return (
+              <CreativeCard
+                key={row.id}
+                row={row}
+                scores={scores}
+                kind={kind}
+                currency={currency}
+                winner={winnerById.get(row.id) ?? null}
+                showVideoScores={
+                  showVideoScores &&
+                  (row.format === "video" ||
+                    (row.format === "unknown" && row.totals.videoPlay >= 100))
+                }
+              />
+            );
+          })}
+        </div>
+      )}
       {filtered.length > 24 ? (
         <p className="text-center text-[11px] text-zinc-400">
           İlk 24 / {filtered.length} kreatif · sıralamayı değiştirerek diğerlerini görün
