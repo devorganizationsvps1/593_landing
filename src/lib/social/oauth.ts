@@ -65,7 +65,8 @@ export const OAUTH_STATE_TTL_SEC = 10 * 60;
 export type OAuthState = {
   /** Marka slug'ı. */
   t: string;
-  p: SocialPlatformKey;
+  /** "meta": tek Facebook girişiyle Facebook sayfası + Instagram (bkz. meta-oauth.ts). */
+  p: SocialPlatformKey | "meta";
   /** Başlatan staff kullanıcı id'si. */
   u: string;
   n: string;
@@ -119,7 +120,7 @@ export function decodeState(raw: string | null, nonceCookie: string | null | und
  * Platform paneline kayıtlı olması gereken dönüş adresi. Prod'da sabit kök
  * (PUBLIC_APP_URL / admin.<root>); geliştirmede isteğin geldiği host.
  */
-export function oauthRedirectUri(platform: SocialPlatformKey, request: Request): string {
+export function oauthRedirectUri(platform: SocialPlatformKey | "meta", request: Request): string {
   return `${oauthBaseUrl(request)}/api/social/oauth/${platform}/callback`;
 }
 

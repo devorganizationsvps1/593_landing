@@ -19,6 +19,7 @@ import BrandSettingsDisclosure from "@/components/panel/BrandSettingsDisclosure"
 import BrandStatusExplainer from "@/components/panel/BrandStatusExplainer";
 import BrandSocialAccounts from "@/components/panel/BrandSocialAccounts";
 import { oauthAvailability } from "@/lib/social/oauth-providers";
+import { metaOAuthAvailability } from "@/lib/social/meta-oauth";
 import { PanelTable } from "@/components/panel/ui";
 import { prisma } from "@/lib/db";
 import {
@@ -550,6 +551,7 @@ export default async function BrandDetailPage({ params, searchParams }: Props) {
           initial={socialAccounts}
           canEdit={can(session.user.role, "brands.edit")}
           oauth={oauthAvailability()}
+          metaOAuth={metaOAuthAvailability()}
         />
       ) : null}
 

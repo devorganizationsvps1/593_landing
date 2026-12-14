@@ -16,25 +16,34 @@ import type { MetaPageOption } from "@/lib/social/meta";
 import type { SerializedSocialAccount } from "@/lib/social/state";
 
 /**
- * Marka → sosyal hesaplar (otomatik paylaşım). Meta: system user'a atanmış
- * sayfalardan seçilir; Instagram sayfaya bağlıysa birlikte gelir.
+ * Marka → sosyal hesaplar (otomatik paylaşım). Meta iki yoldan bağlanır:
+ * "Facebook ile bağlan" (sayfayı yöneten kişinin girişi → sayfa seçimi) ya da
+ * ajans BM'sinde system user'a atanmış sayfalardan seçim. Instagram sayfaya
+ * bağlıysa birlikte gelir.
  */
+type MetaSource = "system" | "oauth";
+
 export default function BrandSocialAccounts({
   tenantSlug,
   initial,
   canEdit,
   oauth = {},
+  metaOAuth,
 }: {
   tenantSlug: string;
   initial: SerializedSocialAccount[];
   canEdit: boolean;
   /** OAuth ile bağlanan platformlar → istemci kimliği hazır mı. */
   oauth?: Partial<Record<SocialPlatformKey, { ready: boolean; hint: string | null }>>;
+  /** "Facebook ile bağlan" hazır mı (META_APP_ID / META_APP_SECRET). */
+  metaOAuth?: { ready: boolean; hint: string | null };
 }) {
   const [accounts, setAccounts] = useState(initial);
   const [pages, setPages] = useState<MetaPageOption[] | null>(null);
   const [missingScopes, setMissingScopes] = useState<string[] | null>(null);
   const [pageId, setPageId] = useState("");
+  /** Açık sayfa listesi hangi yoldan geldi. */
+  const [source, setSource] = useState<MetaSource>("system");
   const [busy, setBusy] = useState<string | null>(null);
   // OAuth dönüşü: ?social=<platform> | ?social_error=<mesaj> — gösterilir, adresten temizlenir.
   const search = useSearchParams();
@@ -47,25 +56,47 @@ export default function BrandSocialAccounts({
   });
   useEffect(() => {
     const url = new URL(window.location.href);
-    if (!url.searchParams.has("social") && !url.searchParams.has("social_error")) return;
+    // Facebook girişinden dönüş: izin verilen sayfalar seçim için açılır.
+    const pick = url.searchParams.get("social_pick") === "meta" && !url.searchParams.has("social_error");
+    if (!url.searchParams.has("social") && !url.searchParams.has("social_error") && !url.searchParams.has("social_pick")) {
+      return;
+    }
     url.searchParams.delete("social");
     url.searchParams.delete("social_error");
+    url.searchParams.delete("social_pick");
     window.history.replaceState(window.history.state, "", url.toString());
+    if (pick) void loadPages("oauth");
+    // Yalnızca ilk açılışta, adresteki dönüş parametrelerine göre çalışır.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const byPlatform = new Map(accounts.map((a) => [a.platform, a]));
 
-  async function loadPages() {
+  async function loadPages(from: MetaSource) {
     setBusy("pages");
     setError(null);
+    setSource(from);
     try {
-      const res = await fetch("/api/panel/social/meta/pages");
+      const res = await fetch(
+        from === "oauth"
+          ? `/api/panel/social/meta/pages?source=oauth&tenant=${encodeURIComponent(tenantSlug)}`
+          : "/api/panel/social/meta/pages",
+      );
       const json = (await res.json()) as { pages?: MetaPageOption[]; missingScopes?: string[] | null; error?: string };
       if (!res.ok) throw new Error(json.error || "Sayfalar alınamadı");
       setPages(json.pages ?? []);
       setMissingScopes(json.missingScopes ?? null);
+      const list = json.pages ?? [];
       const current = byPlatform.get("facebook")?.externalId;
-      setPageId(current && json.pages?.some((p) => p.pageId === current) ? current : "");
+      const usable = list.filter((p) => p.canPost);
+      // Mevcut sayfa listede varsa o; Facebook girişinde tek sayfa seçildiyse o hazır gelir.
+      setPageId(
+        current && list.some((p) => p.pageId === current)
+          ? current
+          : from === "oauth" && usable.length === 1
+            ? usable[0]!.pageId
+            : "",
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Sayfalar alınamadı");
     } finally {
@@ -81,7 +112,7 @@ export default function BrandSocialAccounts({
       const res = await fetch(`/api/panel/tenants/${tenantSlug}/social-accounts`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider: "meta", pageId }),
+        body: JSON.stringify({ provider: source === "oauth" ? "meta_oauth" : "meta", pageId }),
       });
       const json = (await res.json()) as { accounts?: SerializedSocialAccount[]; error?: string };
       if (!res.ok) throw new Error(json.error || "Bağlanamadı");
@@ -119,8 +150,9 @@ export default function BrandSocialAccounts({
       <div>
         <h3 className="text-base font-semibold text-[#141111]">Sosyal hesaplar</h3>
         <p className="mt-1 text-sm text-zinc-500">
-          İçerik takviminden otomatik paylaşım yapılacak hesaplar. Meta sayfası BM&apos;de system user&apos;a
-          atanmış olmalı; bağlı Instagram profesyonel hesabı birlikte eklenir. YouTube kanalı, kanalın sahibi ya da
+          İçerik takviminden otomatik paylaşım yapılacak hesaplar. Facebook sayfası, sayfayı yöneten Facebook
+          hesabıyla giriş yapılarak ya da BM&apos;de system user&apos;a atanmış sayfalardan seçilerek bağlanır; bağlı
+          Instagram profesyonel hesabı birlikte eklenir. YouTube kanalı, kanalın sahibi ya da
           yöneticisi olan Google hesabıyla; TikTok hesabı, markanın TikTok hesabıyla giriş yapılarak bağlanır.
         </p>
       </div>
@@ -174,7 +206,7 @@ export default function BrandSocialAccounts({
                         : o.hint
                       : p === "instagram"
                         ? "Facebook sayfasıyla birlikte bağlanır."
-                        : "Aşağıdan Meta sayfası seçin."}
+                        : "Aşağıdan Facebook ile bağlanın ya da sayfa seçin."}
                 </p>
               )}
               {ready && o?.ready && canEdit ? (
@@ -217,20 +249,70 @@ export default function BrandSocialAccounts({
       {canEdit ? (
         <div className="space-y-3 rounded-xl border border-dashed border-zinc-300 p-4">
           {pages === null ? (
-            <button type="button" className={btnSecondary} disabled={busy !== null} onClick={loadPages}>
-              {busy === "pages" ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Link2 className="size-4" aria-hidden />}
-              {byPlatform.has("facebook") ? "Meta sayfasını değiştir" : "Meta sayfası bağla"}
-            </button>
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {metaOAuth?.ready ? (
+                  <a
+                    href={`/api/social/oauth/meta/start?tenant=${encodeURIComponent(tenantSlug)}`}
+                    className={btnPrimary}
+                    aria-disabled={busy !== null}
+                  >
+                    {busy === "pages" && source === "oauth" ? (
+                      <Loader2 className="size-4 animate-spin" aria-hidden />
+                    ) : (
+                      <Link2 className="size-4" aria-hidden />
+                    )}
+                    Facebook ile bağlan
+                  </a>
+                ) : null}
+                <button
+                  type="button"
+                  className={btnSecondary}
+                  disabled={busy !== null}
+                  onClick={() => loadPages("system")}
+                >
+                  {busy === "pages" && source === "system" ? (
+                    <Loader2 className="size-4 animate-spin" aria-hidden />
+                  ) : (
+                    <Link2 className="size-4" aria-hidden />
+                  )}
+                  {byPlatform.has("facebook") ? "BM sayfalarından değiştir" : "BM sayfalarından seç"}
+                </button>
+              </div>
+              <p className="text-xs text-zinc-500">
+                {metaOAuth?.ready
+                  ? "Facebook ile bağlan: sayfayı yöneten Facebook hesabıyla giriş yapın, sayfayı ve Instagram hesabını seçip izin verin. Sayfa ajans BM'sine atanmışsa BM sayfalarından da seçebilirsiniz."
+                  : (metaOAuth?.hint ?? "Facebook ile bağlan kapalı.") + " Şimdilik yalnızca BM sayfalarından seçilebilir."}
+              </p>
+            </div>
           ) : (
             <>
+              <p className="text-sm font-semibold text-[#141111]">
+                {source === "oauth" ? "Facebook girişi tamam — bağlanacak sayfayı seçin" : "BM sayfalarından seçin"}
+              </p>
               {missingScopes && missingScopes.length ? (
                 <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                  System user token&apos;ında yayın izinleri eksik: <span className="font-mono">{missingScopes.join(", ")}</span>.
-                  Token&apos;ı bu izinlerle yeniden oluşturmadan paylaşım yapılamaz.
+                  {source === "oauth" ? (
+                    <>
+                      Facebook girişinde şu izinler verilmedi:{" "}
+                      <span className="font-mono">{missingScopes.join(", ")}</span>. Tekrar giriş yapıp tüm izinleri
+                      onaylamadan paylaşım yapılamaz.
+                    </>
+                  ) : (
+                    <>
+                      System user token&apos;ında yayın izinleri eksik:{" "}
+                      <span className="font-mono">{missingScopes.join(", ")}</span>. Token&apos;ı bu izinlerle yeniden
+                      oluşturmadan paylaşım yapılamaz.
+                    </>
+                  )}
                 </p>
               ) : null}
               {pages.length === 0 ? (
-                <p className="text-sm text-zinc-600">System user&apos;a atanmış sayfa bulunamadı.</p>
+                <p className="text-sm text-zinc-600">
+                  {source === "oauth"
+                    ? "Facebook girişinde hiçbir sayfa seçilmedi. Tekrar giriş yapıp izin ekranında sayfayı işaretleyin."
+                    : "System user'a atanmış sayfa bulunamadı."}
+                </p>
               ) : (
                 <div className="flex flex-wrap items-end gap-2">
                   <label className="min-w-64 flex-1 text-xs text-zinc-600">

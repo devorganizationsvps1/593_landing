@@ -1,15 +1,20 @@
 /**
  * Meta (Facebook sayfası + Instagram profesyonel hesap) paylaşımı.
  *
- * Kimlik: ajans BM system user token'ı (META_SYSTEM_USER_TOKEN). Sayfa token'ı
- * her paylaşımda bu token'la alınır, DB'de token tutulmaz. Gerekli izinler:
- * pages_show_list, pages_read_engagement, pages_manage_posts,
+ * Kimlik, hesabın nasıl bağlandığına göre iki türlüdür:
+ *  - `meta_system_user`: ajans BM system user token'ı (META_SYSTEM_USER_TOKEN).
+ *    Sayfa token'ı her paylaşımda bu token'la alınır, DB'de token tutulmaz.
+ *    Sayfalar BM'de system user'a "içerik oluşturma" yetkisiyle atanmış olmalı.
+ *  - `oauth`: "Facebook ile bağlan" (bkz. meta-oauth.ts). Girişte alınan
+ *    süresiz sayfa token'ı hesap kaydında şifreli tutulur.
+ * Gerekli izinler: pages_show_list, pages_read_engagement, pages_manage_posts,
  * instagram_basic, instagram_content_publish (+ business_management).
- * Sayfalar BM'de system user'a "içerik oluşturma" yetkisiyle atanmış olmalı.
  *
  * POST istekleri otomatik tekrar EDİLMEZ (çift paylaşım riski); tekrar,
  * yayın motorunun yalnızca güvenli hatalarda yaptığı denemedir.
  */
+import { openToken } from "@/lib/crypto/token-box";
+import { prisma } from "@/lib/db";
 import { getMetaSystemUserToken } from "@/lib/integrations/tokens";
 import { publicMediaUrl, readMedia } from "@/lib/social/media";
 import type { SocialAccount } from "@prisma/client";
@@ -145,8 +150,29 @@ type AccountsResp = {
 
 /** System user'a atanmış sayfalar (+ bağlı Instagram hesabı). */
 export async function listMetaPages(): Promise<MetaPageOption[]> {
-  const token = getMetaSystemUserToken();
-  const out: MetaPageOption[] = [];
+  return (await listMetaPagesWithTokens(getMetaSystemUserToken())).map(withoutPageToken);
+}
+
+/** İstemciye gidecek sayfa kaydı — sayfa token'ı ayıklanır. */
+export function withoutPageToken(p: MetaPageOption & { accessToken: string | null }): MetaPageOption {
+  return {
+    pageId: p.pageId,
+    pageName: p.pageName,
+    pagePicture: p.pagePicture,
+    canPost: p.canPost,
+    instagram: p.instagram,
+  };
+}
+
+/**
+ * Verilen token'ın (system user ya da Facebook girişiyle alınan kullanıcı
+ * token'ı) yönetebildiği sayfalar. `accessToken` sayfa token'ıdır — istemciye
+ * GÖNDERİLMEZ.
+ */
+export async function listMetaPagesWithTokens(
+  token: string,
+): Promise<Array<MetaPageOption & { accessToken: string | null }>> {
+  const out: Array<MetaPageOption & { accessToken: string | null }> = [];
   let url: string | null = `${GRAPH}/me/accounts`;
   let params: Record<string, unknown> = {
     access_token: token,
@@ -163,6 +189,7 @@ export async function listMetaPages(): Promise<MetaPageOption[]> {
         pageName: p.name,
         pagePicture: p.picture?.data?.url ?? null,
         canPost: Boolean(p.access_token) && (!p.tasks || p.tasks.includes("CREATE_CONTENT")),
+        accessToken: p.access_token ?? null,
         instagram: ig
           ? {
               id: ig.id,
@@ -181,9 +208,9 @@ export async function listMetaPages(): Promise<MetaPageOption[]> {
 }
 
 /** Token'da eksik yayın izinleri (kontrol edilemezse null). */
-export async function missingMetaPublishScopes(): Promise<string[] | null> {
+export async function missingMetaPublishScopes(userToken?: string): Promise<string[] | null> {
   try {
-    const token = getMetaSystemUserToken();
+    const token = userToken ?? getMetaSystemUserToken();
     const resp = await call<{ data?: Array<{ permission: string; status: string }> }>(
       "GET",
       `${GRAPH}/me/permissions`,
@@ -200,7 +227,18 @@ export async function missingMetaPublishScopes(): Promise<string[] | null> {
 
 const pageTokenCache = new Map<string, { token: string; at: number }>();
 
-async function pageToken(pageId: string): Promise<string> {
+/** Hesabın bağlanma türü — sayfa token'ının nereden geleceğini belirler. */
+type MetaAuth = Pick<SocialAccount, "authSource" | "accessTokenEnc">;
+
+/** Meta "token geçersiz" (#190): şifre değişti, izin kaldırıldı ya da oturum düştü. */
+const META_RECONNECT = "Facebook bağlantısının izni düştü — hesabı “Facebook ile bağlan” ile yeniden bağlayın.";
+
+async function pageToken(pageId: string, auth: MetaAuth): Promise<string> {
+  if (auth.authSource === "oauth") {
+    const stored = openToken(auth.accessTokenEnc);
+    if (!stored) throw new PublishError(META_RECONNECT);
+    return stored;
+  }
   const hit = pageTokenCache.get(pageId);
   if (hit && Date.now() - hit.at < 30 * 60_000) return hit.token;
   const resp = await call<{ access_token?: string }>("GET", `${GRAPH}/${pageId}`, {
@@ -315,11 +353,11 @@ async function igPublish(igId: string, containerId: string, token: string): Prom
   }
 }
 
-export async function publishInstagram(ctx: PublishContext): Promise<PublishResult> {
+async function publishInstagramInner(ctx: PublishContext): Promise<PublishResult> {
   const pageId = ctx.account.parentExternalId;
   if (!pageId) throw new PublishError("Instagram hesabının bağlı Facebook sayfası yok — hesabı yeniden bağlayın.");
   const igId = ctx.account.externalId;
-  const token = await pageToken(pageId);
+  const token = await pageToken(pageId, ctx.account);
 
   let containerId: string | null = null;
   if (ctx.target.progressRef) {
@@ -439,18 +477,18 @@ async function fbSetThumbnail(
 
 /** Yayınlanmış Facebook videosunun / Reels'in kapağını değiştirir; olmazsa `PublishError`. */
 export async function updateFacebookCover(
-  account: Pick<SocialAccount, "externalId">,
+  account: Pick<SocialAccount, "externalId"> & MetaAuth,
   videoId: string,
   key: string,
 ): Promise<void> {
-  const token = await pageToken(account.externalId);
+  const token = await pageToken(account.externalId, account);
   const warning = await fbSetThumbnail(videoId, key, token, "Kapak değiştirilemedi");
   if (warning) throw new PublishError(warning.replace(" Kapağı Facebook'ta elle değiştirebilirsiniz.", ""));
 }
 
-export async function publishFacebook(ctx: PublishContext): Promise<PublishResult> {
+async function publishFacebookInner(ctx: PublishContext): Promise<PublishResult> {
   const pageId = ctx.account.externalId;
-  const token = await pageToken(pageId);
+  const token = await pageToken(pageId, ctx.account);
   const { media, caption } = ctx;
   const format = ctx.target.format;
 
@@ -535,12 +573,12 @@ export async function publishFacebook(ctx: PublishContext): Promise<PublishResul
  * `instagram_manage_contents` izni gerekir.
  */
 export async function deleteMetaPost(
-  account: Pick<SocialAccount, "platform" | "externalId" | "parentExternalId">,
+  account: Pick<SocialAccount, "platform" | "externalId" | "parentExternalId"> & MetaAuth,
   externalId: string,
 ): Promise<void> {
   const pageId = account.platform === "instagram" ? account.parentExternalId : account.externalId;
   if (!pageId) throw new PublishError("Hesabın bağlı Facebook sayfası yok — hesabı yeniden bağlayın.");
-  const token = await pageToken(pageId);
+  const token = await pageToken(pageId, account);
   let res: Response;
   try {
     res = await fetch(`${GRAPH}/${externalId}?access_token=${encodeURIComponent(token)}`, { method: "DELETE" });
@@ -561,4 +599,42 @@ export async function deleteMetaPost(
     throw errorFrom(json.error, res.status);
   }
   if (!res.ok || json?.success === false) throw new PublishError(`Meta silmeyi onaylamadı (HTTP ${res.status})`);
+}
+
+/* ───────────────────────── yayın girişleri ───────────────────────── */
+
+/**
+ * Facebook girişiyle bağlanan hesapta token düşmüşse (#190) hesabı "yeniden
+ * bağlanmalı" durumuna çeker; marka sayfasında uyarı olarak görünür.
+ */
+async function flagRevoked(account: SocialAccount, err: unknown): Promise<void> {
+  if (account.authSource !== "oauth" || !(err instanceof PublishError)) return;
+  if (err.code !== 190 && err.message !== META_RECONNECT) return;
+  try {
+    // Aynı sayfa token'ını paylaşan Facebook + Instagram kayıtları birlikte işaretlenir.
+    await prisma.socialAccount.updateMany({
+      where: { tenantId: account.tenantId, platform: { in: ["facebook", "instagram"] }, authSource: "oauth" },
+      data: { status: "error", lastError: META_RECONNECT },
+    });
+  } catch (dbErr) {
+    console.error("[social-meta] reconnect flag", dbErr);
+  }
+}
+
+export async function publishInstagram(ctx: PublishContext): Promise<PublishResult> {
+  try {
+    return await publishInstagramInner(ctx);
+  } catch (err) {
+    await flagRevoked(ctx.account, err);
+    throw err;
+  }
+}
+
+export async function publishFacebook(ctx: PublishContext): Promise<PublishResult> {
+  try {
+    return await publishFacebookInner(ctx);
+  } catch (err) {
+    await flagRevoked(ctx.account, err);
+    throw err;
+  }
 }
