@@ -697,14 +697,14 @@ function BrandView({
         <EmptyState title="Bu dönemde harcama yok" description="Seçilen dönemde bu markanın Google Ads harcaması bulunmuyor." />
       ) : (
         <>
-          <section className="rounded-2xl border border-zinc-200 bg-white p-4 sm:p-5">
+          <section className="rounded-2xl border border-zinc-200 bg-white p-3 sm:p-4">
             <div className="flex flex-wrap items-end justify-between gap-2">
               <h3 className="text-sm font-semibold text-zinc-900">
                 Harcama dağılımı · {formatTry(spendTotal, cur)}
               </h3>
               <p className="text-[11px] text-zinc-500">{compareNote}</p>
             </div>
-            <div className="mt-3">
+            <div className="mt-2">
               <SegmentedBar
                 ariaLabel="Maliyetin hedeflere dağılımı"
                 format={(v) => formatTry(v, cur)}
@@ -722,7 +722,7 @@ function BrandView({
                 }))}
               />
             </div>
-            <div className="mt-4 grid gap-3">
+            <div className="mt-2.5 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
               {visibleGoals.map((g) => {
                 const primary =
                   g.goal === "sales" && kind === "ecommerce"
