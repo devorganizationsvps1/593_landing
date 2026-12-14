@@ -20,18 +20,18 @@ const TONE: Record<
 > = {
   critical: {
     label: "Bakılmalı",
-    dot: "bg-rose-500",
-    text: "text-rose-700",
+    dot: "bg-panel-critical",
+    text: "text-panel-critical",
   },
   warn: {
     label: "Göz atın",
-    dot: "bg-amber-400",
-    text: "text-amber-700",
+    dot: "bg-panel-warn",
+    text: "text-panel-warn",
   },
   unknown: {
-    label: "Kontrol edilemedi",
-    dot: "bg-zinc-300",
-    text: "text-zinc-500",
+    label: "Bağlantı eksik",
+    dot: "bg-panel-fg-muted",
+    text: "text-panel-fg-secondary",
   },
 };
 
@@ -43,8 +43,8 @@ const ALERT_TONE: Record<AlertSeverity, ReasonTone | null> = {
 };
 
 /**
- * Marka detayı — “Kritik / Uyarı” rozetinin nedenini kanal kanal ve ne
- * yapılması gerektiğiyle açıklar. Liste sayfası rozet göstermez; detay burada.
+ * Marka detayı — yalnız aksiyon gerektiren konuları listeler.
+ * “Sorun yok” satırları gösterilmez (gürültü).
  */
 export default function BrandStatusExplainer({
   status,
@@ -57,11 +57,10 @@ export default function BrandStatusExplainer({
     { key: "google", label: "Google Ads", s: status.google },
     { key: "meta", label: "Meta", s: status.meta },
     { key: "budget", label: "Bütçe", s: status.budget },
-    { key: "ga4", label: "GA4", s: status.ga4 },
+    { key: "ga4", label: "Web sitesi", s: status.ga4 },
     { key: "gtm", label: "GTM", s: status.gtm },
   ];
 
-  // Kanal sebeplerinde zaten anlatılmayan açık uyarılar.
   const known = new Set(channels.flatMap((c) => c.s.reasons.map((r) => r.text)));
   const alertReasons: StatusReason[] = openAlerts
     .filter((a) => ALERT_TONE[a.severity] && a.message && !known.has(a.message))
@@ -71,64 +70,67 @@ export default function BrandStatusExplainer({
       fix: "Aşağıdaki Uyarılar bölümünden sorumlu atayın veya çözüldü olarak işaretleyin.",
     }));
 
-  const all = [...channels.flatMap((c) => c.s.reasons), ...alertReasons];
-  const actionable = all.filter((r) => r.tone !== "unknown").length;
-  const unknownCount = all.length - actionable;
+  const issueChannels = channels
+    .map((c) => ({
+      ...c,
+      reasons: c.s.reasons.filter((r) => r.tone !== "unknown"),
+      unknowns: c.s.reasons.filter((r) => r.tone === "unknown"),
+    }))
+    .filter((c) => c.reasons.length > 0);
 
-  const summary =
-    all.length === 0
-      ? "Her şey yolunda — dikkat gerektiren bir konu yok."
-      : actionable === 0
-        ? `Acil bir sorun yok. ${unknownCount} kanal kontrol edilemedi; çoğunlukla kurulum eksiğidir, reklamları etkilemez.`
-        : `${actionable} konu dikkat istiyor${unknownCount ? `, ${unknownCount} kanal kontrol edilemedi` : ""}.`;
+  const actionableAlerts = alertReasons.filter((r) => r.tone !== "unknown");
+  const allActionable = [
+    ...issueChannels.flatMap((c) => c.reasons),
+    ...actionableAlerts,
+  ];
+
+  if (allActionable.length === 0) {
+    return (
+      <section className="flex items-start gap-3 rounded-panel-lg border border-panel-border bg-panel-surface px-4 py-3.5 shadow-panel sm:px-5">
+        <CheckCircle2
+          className="mt-0.5 size-5 shrink-0 text-panel-ok"
+          aria-hidden
+        />
+        <div>
+          <h3 className="text-sm font-semibold text-panel-fg">Durum</h3>
+          <p className="mt-0.5 text-sm text-panel-fg-secondary">
+            Dikkat gerektiren bir konu yok.
+          </p>
+        </div>
+      </section>
+    );
+  }
 
   return (
-    <section className="space-y-4 rounded-xl border border-zinc-200 bg-white p-4 sm:p-5">
+    <section className="space-y-3 rounded-panel-lg border border-panel-border bg-panel-surface p-4 shadow-panel sm:p-5">
       <div className="flex items-start gap-3">
-        {all.length === 0 ? (
-          <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-600" aria-hidden />
-        ) : (
-          <Info className="mt-0.5 size-5 shrink-0 text-zinc-400" aria-hidden />
-        )}
+        <Info className="mt-0.5 size-5 shrink-0 text-panel-fg-muted" aria-hidden />
         <div>
-          <h3 className="text-sm font-semibold text-zinc-900">Durum özeti</h3>
-          <p className="mt-0.5 text-sm text-zinc-600">{summary}</p>
+          <h3 className="text-sm font-semibold text-panel-fg">Dikkat gerekenler</h3>
+          <p className="mt-0.5 text-sm text-panel-fg-secondary">
+            {allActionable.length} konu · yalnız bakılması gerekenler listeleniyor
+          </p>
         </div>
       </div>
 
-      <ul className="divide-y divide-zinc-100 rounded-lg border border-zinc-100">
-        {channels.map(({ key, label, s }) => (
+      <ul className="divide-y divide-panel-border rounded-panel-md border border-panel-border">
+        {issueChannels.map(({ key, label, reasons }) => (
           <li key={key} className="grid gap-2 px-3 py-3 sm:grid-cols-[7rem_1fr]">
-            <p className="text-xs font-semibold text-zinc-700">{label}</p>
-            {s.reasons.length === 0 ? (
-              <p className="flex items-center gap-1.5 text-xs text-zinc-500">
-                <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden />
-                Sorun yok
-              </p>
-            ) : (
-              <ReasonList reasons={s.reasons} />
-            )}
+            <p className="text-xs font-semibold text-panel-fg">{label}</p>
+            <ReasonList reasons={reasons} />
           </li>
         ))}
-        {alertReasons.length > 0 ? (
+        {actionableAlerts.length > 0 ? (
           <li className="grid gap-2 px-3 py-3 sm:grid-cols-[7rem_1fr]">
-            <p className="text-xs font-semibold text-zinc-700">
+            <p className="text-xs font-semibold text-panel-fg">
               <a href="#uyarilar" className="hover:underline">
                 Açık uyarılar
               </a>
             </p>
-            <ReasonList reasons={alertReasons} />
+            <ReasonList reasons={actionableAlerts} />
           </li>
         ) : null}
       </ul>
-
-      {unknownCount > 0 ? (
-        <p className="text-[11px] leading-relaxed text-zinc-400">
-          “Kontrol edilemedi”: o kanalın verisi okunamadığı için durumu bilinmiyor.
-          Bu bir arıza değil, genelde bağlantı veya kurulum eksiğidir. Kanal bu
-          markada kullanılmıyorsa Entegrasyonlar’dan kapatırsanız uyarı kalkar.
-        </p>
-      ) : null}
     </section>
   );
 }
@@ -140,17 +142,21 @@ function ReasonList({ reasons }: { reasons: StatusReason[] }) {
         const t = TONE[r.tone];
         return (
           <li key={r.text} className="flex gap-2">
-            <span className={`mt-1.5 size-1.5 shrink-0 rounded-full ${t.dot}`} aria-hidden />
+            <span
+              className={`mt-1.5 size-1.5 shrink-0 rounded-full ${t.dot}`}
+              aria-hidden
+            />
             <div className="min-w-0 space-y-0.5">
-              <p className="text-sm text-zinc-800">
+              <p className="text-sm text-panel-fg">
                 {r.text}{" "}
-                <span className={`whitespace-nowrap text-[10px] font-semibold uppercase tracking-wide ${t.text}`}>
+                <span className={`whitespace-nowrap text-xs font-medium ${t.text}`}>
                   · {t.label}
                 </span>
               </p>
               {r.fix ? (
-                <p className="text-xs text-zinc-500">
-                  <span className="font-medium text-zinc-600">Ne yapmalı:</span> {r.fix}
+                <p className="text-xs text-panel-fg-secondary">
+                  <span className="font-medium text-panel-fg">Ne yapmalı:</span>{" "}
+                  {r.fix}
                 </p>
               ) : null}
             </div>

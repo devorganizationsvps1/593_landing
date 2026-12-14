@@ -38,19 +38,22 @@ export default function AgencyBrandCard({
   const media = resolveBrandCover({ slug, name, coverUrl: cover });
   const showMedia = media && media.src !== brokenSrc;
   const href = `/brands/${encodeURIComponent(slug)}`;
-  // Liste sakin kalsın: rozet yok, yalnızca bakılması gereken markada küçük nokta.
   const needsLook = !inactive && (health === "critical" || health === "warn");
 
   return (
     <div
-      className={`group/card relative flex flex-col overflow-hidden rounded-[1.15rem] border bg-white transition ${
-        grabbing ? "cursor-grab active:cursor-grabbing" : "hover:border-zinc-300 hover:shadow-sm"
-      } ${inactive ? "border-zinc-200/80" : "border-zinc-200/90"}`}
+      className={`group/card relative flex flex-col overflow-hidden rounded-panel-lg border bg-panel-surface transition ${
+        grabbing
+          ? "cursor-grab active:cursor-grabbing"
+          : "hover:border-panel-border-strong hover:shadow-panel"
+      } ${inactive ? "border-panel-border/80 opacity-80" : "border-panel-border"}`}
     >
-      {/* İşlemler kartın üstünde, her zaman görünür. */}
+      {/* Kapak / görünürlük — hover’da; düzenleme modunda her zaman */}
       <div
-        className={`flex flex-wrap gap-1 px-2 pt-2 sm:px-2.5 sm:pt-2.5 ${
-          grabbing ? "pointer-events-none opacity-40" : ""
+        className={`absolute right-2 top-2 z-10 flex flex-wrap justify-end gap-1 transition ${
+          grabbing
+            ? "pointer-events-none opacity-0"
+            : "opacity-0 group-hover/card:opacity-100 focus-within:opacity-100"
         }`}
         data-no-dnd
         onPointerDown={(event) => event.stopPropagation()}
@@ -65,19 +68,23 @@ export default function AgencyBrandCard({
             setBrokenSrc(null);
           }}
         />
-        <BrandVisibilityToggle tenantSlug={slug} visible={visible} variant="toolbar" />
+        <BrandVisibilityToggle
+          tenantSlug={slug}
+          visible={visible}
+          variant="toolbar"
+        />
       </div>
 
       <Link
         href={href}
-        className={`group flex flex-col focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e91825] ${
+        className={`group flex flex-col focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-panel-accent ${
           settled ? "" : "pointer-events-none"
         }`}
       >
-        <div className="aspect-square w-full px-2 pb-2 pt-1.5 sm:px-2.5 sm:pb-2.5">
+        <div className="aspect-square w-full p-2.5 sm:p-3">
           <div
-            className={`flex h-full w-full items-center justify-center overflow-hidden rounded-[0.85rem] bg-[#f4f1ea] transition duration-300 group-hover:bg-[#f7f4ed] ${
-              inactive ? "opacity-60 grayscale" : ""
+            className={`flex h-full w-full items-center justify-center overflow-hidden rounded-panel-md bg-panel-surface-muted transition duration-300 ${
+              inactive ? "grayscale" : ""
             }`}
           >
             {showMedia ? (
@@ -95,30 +102,34 @@ export default function AgencyBrandCard({
                 }
               />
             ) : (
-              <span className="select-none text-2xl font-semibold tracking-tight text-zinc-400 sm:text-3xl">
+              <span className="select-none text-2xl font-semibold tracking-tight text-panel-fg-muted sm:text-3xl">
                 {brandInitials(name)}
               </span>
             )}
           </div>
         </div>
 
-        <div className="flex items-start justify-center gap-1.5 px-3 pb-3.5 pt-0.5 text-center">
-          {needsLook ? (
-            <span
-              className="mt-[0.3rem] size-1.5 shrink-0 rounded-full bg-amber-400"
-              title="Kontrol edilecek bir konu var — detayda açıklaması var"
-              aria-label="Kontrol edilecek konu var"
-            />
-          ) : null}
-          <p className="line-clamp-2 text-[11px] font-medium leading-snug tracking-tight text-zinc-800 sm:text-xs">
-            {name}
+        <div className="space-y-0.5 px-3 pb-3.5 text-center">
+          <div className="flex items-start justify-center gap-1.5">
+            {needsLook ? (
+              <span
+                className="mt-[0.35rem] size-1.5 shrink-0 rounded-full bg-panel-warn"
+                title="Kontrol edilecek konu var — detayda açıklama"
+                aria-label="Kontrol edilecek konu var"
+              />
+            ) : null}
+            <p className="line-clamp-2 text-xs font-semibold leading-snug tracking-tight text-panel-fg sm:text-sm">
+              {name}
+            </p>
+          </div>
+          <p className="truncate font-mono text-[11px] text-panel-fg-secondary">
+            {slug}
           </p>
+          {inactive ? (
+            <p className="text-[11px] text-panel-fg-muted">Devre dışı</p>
+          ) : null}
         </div>
-        {inactive ? (
-          <p className="-mt-2 pb-3 text-center text-[10px] text-zinc-400">Devre dışı</p>
-        ) : null}
       </Link>
-
     </div>
   );
 }

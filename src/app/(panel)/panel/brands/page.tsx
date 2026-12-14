@@ -98,12 +98,12 @@ export default async function BrandsPage({
       <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold tracking-tight">
-            Ajans — marka listesi
-          </h2>
-          <p className="mt-1 text-sm text-zinc-500">
-            Kareye tıklayarak detay, senkron ve ayarlara gidin. Panel:{" "}
-            <code className="text-zinc-400">slug.{root}</code>
+          <h1 className="text-2xl font-semibold tracking-tight text-panel-fg">
+            Markalar
+          </h1>
+          <p className="mt-1 text-sm text-panel-fg-secondary">
+            Karttan detaya gidin · müşteri paneli{" "}
+            <code className="text-panel-fg-muted">slug.{root}</code>
           </p>
         </div>
         <div className="flex flex-wrap items-end justify-end gap-2.5 sm:gap-3">
@@ -172,37 +172,42 @@ export default async function BrandsPage({
       ) : null}
 
       {tableView ? null : (
-      <ol className="rounded-lg border border-zinc-200 bg-zinc-50/80 px-4 py-3 text-xs leading-relaxed text-zinc-600">
-        <li>
-          1. Meta’da hesap BM’de olsun · system user’a varlık ata (
-          <code className="text-zinc-500">act_…</code>).
-        </li>
-        <li>
-          2. <span className="font-medium text-zinc-800">Yeni marka</span> —
-          slug + Meta act_ (map önerir) + Google ID’ler.
-        </li>
-        <li>3. İsteğe bağlı müşteri e-posta / şifre.</li>
-        <li>
-          4. Marka detayından{" "}
-          <span className="font-medium text-zinc-800">Meta</span> sonra{" "}
-          <span className="font-medium text-zinc-800">Google</span> çek.
-        </li>
-        <li>
-          5. Bütçe planı — marka aylık / kampanya günlük-aylık (wizard veya
-          marka detayı).
-        </li>
-        <li>
-          6.{" "}
-          <code className="text-zinc-500">
-            {"{slug}"}.{root}
-          </code>{" "}
-          ile müşteri girişini doğrula · eksikler için Ayarlar.
-        </li>
-      </ol>
+        <details className="group rounded-panel-md border border-panel-border bg-panel-surface-muted/60 px-4 py-2.5 text-sm text-panel-fg-secondary">
+          <summary className="cursor-pointer list-none font-medium text-panel-fg marker:content-none [&::-webkit-details-marker]:hidden">
+            Yeni marka kurulumu{" "}
+            <span className="font-normal text-panel-fg-muted group-open:hidden">
+              · adımlar
+            </span>
+          </summary>
+          <ol className="mt-2 space-y-1 text-xs leading-relaxed">
+            <li>
+              1. Meta’da hesap BM’de olsun · system user’a varlık ata (
+              <code className="text-panel-fg-muted">act_…</code>).
+            </li>
+            <li>
+              2. <span className="font-medium text-panel-fg">Yeni marka</span> —
+              slug + Meta act_ + Google ID’ler.
+            </li>
+            <li>3. İsteğe bağlı müşteri e-posta / şifre.</li>
+            <li>
+              4. Marka detayından{" "}
+              <span className="font-medium text-panel-fg">Meta</span> sonra{" "}
+              <span className="font-medium text-panel-fg">Google</span> çek.
+            </li>
+            <li>5. Bütçe planı — marka aylık / kampanya günlük-aylık.</li>
+            <li>
+              6.{" "}
+              <code className="text-panel-fg-muted">
+                {"{slug}"}.{root}
+              </code>{" "}
+              ile müşteri girişini doğrula.
+            </li>
+          </ol>
+        </details>
       )}
 
       {tableView ? null : brands.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-zinc-300 bg-white px-4 py-10 text-center text-sm text-zinc-500">
+        <p className="rounded-panel-lg border border-dashed border-panel-border bg-panel-surface px-4 py-10 text-center text-sm text-panel-fg-secondary">
           {showInactive
             ? "Devre dışı marka yok."
             : "Henüz aktif marka yok. Yeni marka ekleyin."}

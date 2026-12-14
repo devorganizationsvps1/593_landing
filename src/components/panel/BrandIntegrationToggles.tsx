@@ -58,11 +58,9 @@ export default function BrandIntegrationToggles({
   return (
     <section className="space-y-4 rounded-xl border border-zinc-200 bg-white p-4 sm:p-5">
       <div>
-        <h3 className="text-base font-semibold text-[#141111]">Platformlar</h3>
-        <p className="mt-1 text-sm text-zinc-500">
-          Markanın kullanmadığı platformu kapatın: veri çekilmez, eksik kurulum
-          ve çekim hataları uyarı olarak görünmez. Kapatınca o platformun eski
-          hata kayıtları ve açık uyarıları temizlenir.
+        <h3 className="text-sm font-semibold text-panel-fg">Platformlar</h3>
+        <p className="mt-1 text-xs text-panel-fg-secondary">
+          Kullanılmayan platformu kapatın — veri çekilmez, uyarı üretmez.
         </p>
       </div>
       {error ? (
