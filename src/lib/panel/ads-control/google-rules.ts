@@ -84,10 +84,83 @@ export const INFO_INTENT =
   /\b(nedir|nasıl|nasil|bedava|ücretsiz|ucretsiz|pdf|örnek|ornek|iş ilanı|is ilani|maaş|maas|ikinci el|ne demek|indir|wikipedia)\b/i;
 export const PRICE_INTENT = /\b(ucuz|en ucuz)\b/i;
 
-const BRAND_NEG = /marka\s*dı[şs]ı|markasız|non[-\s]?brand/i;
-export function isBrandCampaign(name: string): boolean {
-  if (BRAND_NEG.test(name)) return false;
-  return /marka|brand/i.test(name);
+/** Marka dışı / generic — önce bunlar elenir (içinde “marka” geçse bile). */
+const BRAND_NEG =
+  /marka[\s_-]*dı[şs]ı|marka[\s_-]*disi|markas[ıi]z|non[\s_-]?brand|generic\s*search/i;
+
+const BRAND_STOP = new Set([
+  "ltd",
+  "ltdsti",
+  "aş",
+  "as",
+  "tic",
+  "san",
+  "ve",
+  "the",
+  "ads",
+  "agency",
+  "digital",
+  "media",
+  "group",
+  "holding",
+  "shop",
+  "store",
+  "online",
+]);
+
+/** Tenant adı / slug’dan kampanya adında aranacak ipuçları. */
+export function brandNameHints(
+  name?: string | null,
+  slug?: string | null,
+): string[] {
+  const out: string[] = [];
+  const push = (raw: string) => {
+    const t = raw.trim();
+    if (t.length < 3) return;
+    if (BRAND_STOP.has(t.toLocaleLowerCase("tr-TR"))) return;
+    out.push(t);
+  };
+  if (slug) {
+    push(slug);
+    for (const p of slug.split(/[-_]+/)) push(p);
+  }
+  if (name) {
+    push(name);
+    for (const p of name.split(/[\s|/·\-_.,]+/)) push(p);
+  }
+  const seen = new Set<string>();
+  const uniq: string[] = [];
+  for (const h of out) {
+    const k = h.toLocaleLowerCase("tr-TR");
+    if (seen.has(k)) continue;
+    seen.add(k);
+    uniq.push(h);
+  }
+  return uniq;
+}
+
+/**
+ * Marka kampanyası mı?
+ * 1) Açık “marka dışı / non-brand” → hayır
+ * 2) İsimde marka|brand → evet
+ * 3) Tenant adı/slug kampanya adında geçiyorsa → evet (ajans isimlendirmesi)
+ */
+export function isBrandCampaign(
+  name: string,
+  brandHints?: string[] | null,
+): boolean {
+  const n = (name || "").trim();
+  if (!n) return false;
+  if (BRAND_NEG.test(n)) return false;
+  if (/marka|brand/i.test(n)) return true;
+  if (!brandHints?.length) return false;
+  const lower = n.toLocaleLowerCase("tr-TR");
+  for (const h of brandHints) {
+    const needle = h.trim().toLocaleLowerCase("tr-TR");
+    if (needle.length < 3) continue;
+    if (lower.includes(needle)) return true;
+  }
+  return false;
 }
 export const isPmaxCampaign = (name: string): boolean => /pmax|performance\s*max/i.test(name);
 export const isNonSearchCampaign = (name: string): boolean =>
@@ -222,6 +295,8 @@ export type GCampaignEval = {
   goal?: AdGoal;
   /** campaign.advertising_channel_type — varsa ad tahmininin yerine geçer. */
   channelType?: string | null;
+  /** Tenant adı/slug ipuçları — marka kampanyası tespiti. */
+  brandHints?: string[] | null;
 };
 
 /** Arama CTR eşikleri yalnızca Arama ağında anlamlıdır. */
@@ -233,7 +308,7 @@ function isSearchLike(name: string, channelType?: string | null): boolean {
 export function evaluateGoogleCampaign(i: GCampaignEval): Finding[] {
   const T = G_THRESHOLDS;
   const out: Finding[] = [];
-  const brand = isBrandCampaign(i.name);
+  const brand = isBrandCampaign(i.name, i.brandHints);
   const m = gMetrics(i.cur);
   const b = gMetrics(i.benchmark);
   const goal = i.goal ?? "sales";

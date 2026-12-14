@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type {
+  GAdGroupRow,
   GAdRow,
   GCampaignRow,
 } from "@/lib/panel/ads-control/google-load";
@@ -102,8 +103,33 @@ function parseParent(parent: string): { campaign: string; adGroup: string } {
   };
 }
 
-function buildTree(campaigns: GCampaignRow[], ads: GAdRow[]): TreeCampaign[] {
+function buildTree(
+  campaigns: GCampaignRow[],
+  ads: GAdRow[],
+  adGroups: GAdGroupRow[] = [],
+): TreeCampaign[] {
   const byCampaign = new Map<string, Map<string, TreeAdGroup>>();
+
+  // Önce canlı reklam grubu metrikleri (reklamsız gruplar da gelsin).
+  for (const ag of adGroups) {
+    const campaign = ag.parent;
+    let groups = byCampaign.get(campaign);
+    if (!groups) {
+      groups = new Map();
+      byCampaign.set(campaign, groups);
+    }
+    groups.set(ag.name, {
+      key: ag.adGroupId || `${campaign}›${ag.name}`,
+      name: ag.name,
+      cost: ag.totals.cost,
+      clicks: ag.totals.clicks,
+      impr: ag.totals.impr,
+      conv: ag.totals.conv,
+      convValue: ag.totals.convValue,
+      ads: [],
+    });
+  }
+
   for (const ad of ads) {
     const { campaign, adGroup } = parseParent(ad.parent);
     let groups = byCampaign.get(campaign);
@@ -114,7 +140,7 @@ function buildTree(campaigns: GCampaignRow[], ads: GAdRow[]): TreeCampaign[] {
     let g = groups.get(adGroup);
     if (!g) {
       g = {
-        key: `${campaign}›${adGroup}`,
+        key: ad.adGroupId || `${campaign}›${adGroup}`,
         name: adGroup,
         cost: 0,
         clicks: 0,
@@ -125,11 +151,14 @@ function buildTree(campaigns: GCampaignRow[], ads: GAdRow[]): TreeCampaign[] {
       };
       groups.set(adGroup, g);
     }
-    g.cost += ad.totals.cost;
-    g.clicks += ad.totals.clicks;
-    g.impr += ad.totals.impr;
-    g.conv += ad.totals.conv;
-    g.convValue += ad.totals.convValue;
+    // Grup toplamı API’den geldiyse bozma; yoksa reklamlardan topla.
+    if (g.cost <= 0) {
+      g.cost += ad.totals.cost;
+      g.clicks += ad.totals.clicks;
+      g.impr += ad.totals.impr;
+      g.conv += ad.totals.conv;
+      g.convValue += ad.totals.convValue;
+    }
     g.ads.push(ad);
   }
 
@@ -158,15 +187,20 @@ const DECISION_CLASS: Record<GDecision, string> = {
 export function GoogleControlHierarchy({
   campaigns,
   ads,
+  adGroups = [],
   kind,
   currency,
 }: {
   campaigns: GCampaignRow[];
   ads: GAdRow[];
+  adGroups?: GAdGroupRow[];
   kind: TenantKind;
   currency: string;
 }) {
-  const tree = useMemo(() => buildTree(campaigns, ads), [campaigns, ads]);
+  const tree = useMemo(
+    () => buildTree(campaigns, ads, adGroups),
+    [campaigns, ads, adGroups],
+  );
   const [open, setOpen] = useState<Set<string>>(
     () => new Set(tree.map((c) => c.id)),
   );

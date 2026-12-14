@@ -10,6 +10,7 @@ import {
   evaluateSearchTerms,
   googleCampaignDecision,
   googleGoal,
+  brandNameHints,
   irrelevantSpendShare,
   isBrandCampaign,
   isPmaxCampaign,
@@ -25,8 +26,17 @@ describe("campaign name detection", () => {
   it("separates brand from non-brand and detects PMax", () => {
     expect(isBrandCampaign("Arama_Marka_Satış_2026")).toBe(true);
     expect(isBrandCampaign("Arama_MarkaDışı_Satış_Elbise_2026")).toBe(false);
+    expect(isBrandCampaign("Arama_Marka_Disi_Elbise")).toBe(false);
     expect(isBrandCampaign("Search | non-brand")).toBe(false);
     expect(isPmaxCampaign("PMax - Feed 1")).toBe(true);
+  });
+
+  it("matches tenant brand name/slug when marka|brand token missing", () => {
+    const hints = brandNameHints("Mareen Beauty", "mareen");
+    expect(isBrandCampaign("Mareen Exact Search", hints)).toBe(true);
+    expect(isBrandCampaign("593 / Mareen / Arama", hints)).toBe(true);
+    expect(isBrandCampaign("Elbise Genel Satış", hints)).toBe(false);
+    expect(isBrandCampaign("Mareen Marka Dışı Elbise", hints)).toBe(false);
   });
 });
 

@@ -41,9 +41,11 @@ import {
   ReadOnlyBadge,
   comparePeriodNote,
 } from "@/components/panel/ads-control/ControlUi";
+import { CreativeAnalysis } from "@/components/panel/ads-control/CreativeAnalysis";
 import { GoogleControlHierarchy } from "@/components/panel/ads-control/GoogleControlHierarchy";
 import { WinnersMemory } from "@/components/panel/ads-control/WinnersMemory";
 import { goalLabel, type AdGoal, type TenantKind } from "@/lib/panel/ads-control/core";
+import { googleTotalsAsCreative } from "@/lib/panel/ads-control/creative-scores";
 import {
   G_DECISION_LABEL,
   type GAdRow,
@@ -52,6 +54,7 @@ import {
   type GDay,
   type GGeoRow,
   type GGoalSummary,
+  type GKeywordRow,
   type GoogleControlSnapshot,
   type GRow,
 } from "@/lib/panel/ads-control/google-load";
@@ -669,6 +672,7 @@ function BrandView({
         {brand.targetCpa != null ? ` · hedef ${EBM_LABEL} ${formatTry(brand.targetCpa, cur)}` : ""}
         {snapshot.endClamped ? ` · son ${snapshot.lagDays}g gecikme payı` : ""}
         {snapshot.daysOfData < 14 ? " · kısa dönem" : ""}
+        {` · veri ${snapshot.coverage.campaigns} kampanya · ${snapshot.coverage.adGroups} grup · ${snapshot.coverage.keywords} kelime · ${snapshot.coverage.terms} terim · ${snapshot.coverage.ads} reklam`}
       </p>
       {snapshot.liveErrors.length > 0 ? (
         <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
@@ -796,6 +800,11 @@ function BrandView({
                 ? snapshot.campaigns
                 : snapshot.campaigns.filter((c) => c.goal === active)
             }
+            adGroups={
+              active === "all"
+                ? snapshot.adGroups
+                : snapshot.adGroups.filter((g) => g.goal === active)
+            }
             ads={
               active === "all"
                 ? snapshot.ads
@@ -803,6 +812,22 @@ function BrandView({
             }
             kind={kind}
             currency={cur}
+          />
+
+          <CreativeAnalysis
+            rows={inGoal(snapshot.ads).map((a) => ({
+              id: a.id,
+              name: a.name,
+              format: "unknown" as const,
+              destination: "website" as const,
+              totals: googleTotalsAsCreative(a.totals),
+              thumbnailUrl: null,
+              parent: a.parent,
+            }))}
+            kind={kind}
+            currency={cur}
+            minSpend={250}
+            platform="google"
           />
 
           {snapshot.generalFindings.length > 0 ? (
@@ -934,13 +959,41 @@ function BrandView({
             </Card>
           )}
           {tab === "terms" && (
-            <Card title="Arama terimleri" flush>
-              <RowsTable rows={inGoal(snapshot.terms)} nameLabel="Arama terimi" kind={kind} currency={cur} emptyText="Arama terimi yok." />
+            <Card
+              title={`Arama terimleri · ${snapshot.coverage.terms}`}
+              note="PAUSED kampanyalar dönem harcamasıyla dahil"
+              flush
+            >
+              <RowsTable
+                rows={inGoal(snapshot.terms)}
+                nameLabel="Arama terimi"
+                kind={kind}
+                currency={cur}
+                emptyText="Arama terimi yok."
+              />
             </Card>
           )}
           {tab === "keywords" && (
-            <Card title="Anahtar kelimeler" flush>
-              <RowsTable rows={inGoal(snapshot.keywords)} nameLabel="Anahtar kelime" kind={kind} currency={cur} emptyText="Anahtar kelime yok." />
+            <Card
+              title={`Anahtar kelimeler · ${snapshot.coverage.keywords}`}
+              note="Kalite puanı (1–10) · PAUSED kampanyalar dönem harcamasıyla dahil"
+              flush
+            >
+              <RowsTable
+                rows={inGoal(snapshot.keywords)}
+                nameLabel="Anahtar kelime"
+                kind={kind}
+                currency={cur}
+                emptyText="Anahtar kelime yok."
+                subLine={(r) => {
+                  const k = r as GKeywordRow;
+                  const qs =
+                    k.qualityScore != null
+                      ? `Kalite ${k.qualityScore}/10`
+                      : "Kalite —";
+                  return `${qs}${k.matchType ? ` · ${k.matchType}` : ""}`;
+                }}
+              />
             </Card>
           )}
         </>

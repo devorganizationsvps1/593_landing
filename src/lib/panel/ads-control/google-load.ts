@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { istanbulYmd, ymdToUtcDate } from "@/lib/date/tr";
 import {
+  fetchAdsAdGroups,
   fetchAdsAds,
   fetchAdsAuctionInsights,
   fetchAdsCampaignLostShare,
@@ -25,6 +26,7 @@ import {
   googleCampaignDecision,
   googleGoal,
   irrelevantSpendShare,
+  brandNameHints,
   isBrandCampaign,
   type GDecision,
   type GMetrics,
@@ -89,6 +91,21 @@ export type GAction = {
 export type GAdRow = GRow & {
   channelType: string | null;
   adType: string | null;
+  adGroupId?: string;
+  campaignId?: string;
+};
+
+/** Reklam grubu satırı. */
+export type GAdGroupRow = GRow & {
+  campaignId: string;
+  adGroupId: string;
+};
+
+/** Anahtar kelime — kalite puanı ile. */
+export type GKeywordRow = GRow & {
+  matchType: string;
+  qualityScore: number | null;
+  keyword: string;
 };
 
 /** Bölge satırı. */
@@ -144,8 +161,9 @@ export type GoogleControlSnapshot = {
   daily: GDay[];
   prevDaily: GDay[];
   campaigns: GCampaignRow[];
+  adGroups: GAdGroupRow[];
   terms: GRow[];
-  keywords: GRow[];
+  keywords: GKeywordRow[];
   ads: GAdRow[];
   geos: GGeoRow[];
   auctions: GAuctionRow[];
@@ -156,6 +174,16 @@ export type GoogleControlSnapshot = {
   liveErrors: string[];
   /** İzin/erişim kısıtı gibi yumuşak uyarılar (kırmızı banner değil). */
   liveNotes: string[];
+  /** Yüklenen satır sayıları — kapsam notu. */
+  coverage: {
+    campaigns: number;
+    adGroups: number;
+    keywords: number;
+    terms: number;
+    ads: number;
+    geos: number;
+    auctions: number;
+  };
 };
 
 /** API izin / erişim hataları sayfayı kırmızı banner’a boğmaz. */
@@ -258,8 +286,9 @@ export async function loadGoogleControlSnapshot(opts: {
     daily: [] as GDay[],
     prevDaily: [] as GDay[],
     campaigns: [] as GCampaignRow[],
+    adGroups: [] as GAdGroupRow[],
     terms: [] as GRow[],
-    keywords: [] as GRow[],
+    keywords: [] as GKeywordRow[],
     ads: [] as GAdRow[],
     geos: [] as GGeoRow[],
     auctions: [] as GAuctionRow[],
@@ -268,11 +297,22 @@ export async function loadGoogleControlSnapshot(opts: {
     actions: [] as GAction[],
     liveErrors: [] as string[],
     liveNotes: [] as string[],
+    coverage: {
+      campaigns: 0,
+      adGroups: 0,
+      keywords: 0,
+      terms: 0,
+      ads: 0,
+      geos: 0,
+      auctions: 0,
+    },
   };
   if (!tenant) return { ...base, brand: null, summary: null };
 
   const customerId = resolveAdsCustomerId(tenant);
   const targetCpa = num(tenant.thresholds?.cplTarget) > 0 ? num(tenant.thresholds?.cplTarget) : null;
+  const hints = brandNameHints(tenant.name, tenant.slug);
+  const isBrand = (campaignName: string) => isBrandCampaign(campaignName, hints);
 
   const dbRows = await prisma.googleAdsMetric.findMany({
     where: {
@@ -296,9 +336,10 @@ export async function loadGoogleControlSnapshot(opts: {
     addG(isCur ? summaryCur : summaryPrev, t);
     const id = r.campaignId || r.campaignName || "unknown";
     const c = campMap.get(id) ?? { name: r.campaignName || id, cur: emptyG(), prev: emptyG() };
+    if (r.campaignName) c.name = r.campaignName;
     addG(isCur ? c.cur : c.prev, t);
     campMap.set(id, c);
-    if (isCur) addG(isBrandCampaign(r.campaignName) ? brandT : nonBrandT, t);
+    if (isCur) addG(isBrand(c.name) ? brandT : nonBrandT, t);
   }
 
   // Canlı detay — gerçek hatalar liveErrors; API izin kısıtları liveNotes.
@@ -316,17 +357,54 @@ export async function loadGoogleControlSnapshot(opts: {
   let termRows: Awaited<ReturnType<typeof fetchAdsSearchTerms>> = [];
   let kwRows: Awaited<ReturnType<typeof fetchAdsKeywords>> = [];
   let adRows: Awaited<ReturnType<typeof fetchAdsAds>> = [];
+  let adGroupRows: Awaited<ReturnType<typeof fetchAdsAdGroups>> = [];
   let geoRows: Awaited<ReturnType<typeof fetchAdsGeoPerformance>> = [];
   let auctionRows: Awaited<ReturnType<typeof fetchAdsAuctionInsights>>["rows"] = [];
   if (customerId) {
-    const [sh, st, kw, adsLive, geoLive, auctionLive] = await Promise.allSettled([
-      fetchAdsCampaignLostShare({ customerId, from: startDate, to: endDate }),
-      fetchAdsSearchTerms({ customerId, from: startDate, to: endDate, tenantType: kind }),
-      fetchAdsKeywords({ customerId, from: startDate, to: endDate, tenantType: kind }),
-      fetchAdsAds({ customerId, from: startDate, to: endDate, tenantType: kind }),
-      fetchAdsGeoPerformance({ customerId, from: startDate, to: endDate }),
-      fetchAdsAuctionInsights({ customerId, from: startDate, to: endDate }),
-    ]);
+    const [sh, st, kw, adsLive, agLive, geoLive, auctionLive] =
+      await Promise.allSettled([
+        fetchAdsCampaignLostShare({ customerId, from: startDate, to: endDate }),
+        fetchAdsSearchTerms({
+          customerId,
+          from: startDate,
+          to: endDate,
+          tenantType: kind,
+          limit: 120,
+        }),
+        fetchAdsKeywords({
+          customerId,
+          from: startDate,
+          to: endDate,
+          tenantType: kind,
+          limit: 120,
+        }),
+        fetchAdsAds({
+          customerId,
+          from: startDate,
+          to: endDate,
+          tenantType: kind,
+          limit: 100,
+        }),
+        fetchAdsAdGroups({
+          customerId,
+          from: startDate,
+          to: endDate,
+          tenantType: kind,
+          limit: 100,
+        }),
+        fetchAdsGeoPerformance({
+          customerId,
+          from: startDate,
+          to: endDate,
+          limit: 80,
+        }),
+        fetchAdsAuctionInsights({
+          customerId,
+          from: startDate,
+          to: endDate,
+          limit: 100,
+        }),
+      ]);
     const msg = (r: PromiseRejectedResult) =>
       r.reason instanceof Error ? r.reason.message : String(r.reason);
     if (sh.status === "fulfilled") {
@@ -348,6 +426,8 @@ export async function loadGoogleControlSnapshot(opts: {
     else classifyLiveFailure("Anahtar kelimeler", msg(kw), liveErrors, liveNotes);
     if (adsLive.status === "fulfilled") adRows = adsLive.value;
     else classifyLiveFailure("Reklamlar", msg(adsLive), liveErrors, liveNotes);
+    if (agLive.status === "fulfilled") adGroupRows = agLive.value;
+    else classifyLiveFailure("Reklam grupları", msg(agLive), liveErrors, liveNotes);
     if (geoLive.status === "fulfilled") geoRows = geoLive.value;
     else classifyLiveFailure("Bölgeler", msg(geoLive), liveErrors, liveNotes);
     if (auctionLive.status === "fulfilled") {
@@ -386,7 +466,10 @@ export async function loadGoogleControlSnapshot(opts: {
     const t = { cost: num(r.cost), impr: r.impressions, clicks: r.clicks, conv: num(r.conversions), convValue: num(r.convValue) };
     addG(r.date >= curFrom ? goalCur[goal] : goalPrev[goal], t);
     if (r.date >= curFrom) {
-      addG(isBrandCampaign(r.campaignName) ? goalBrand[goal] : goalNonBrand[goal], t);
+      const cName =
+        campMap.get(r.campaignId || r.campaignName || "unknown")?.name ||
+        r.campaignName;
+      addG(isBrand(cName) ? goalBrand[goal] : goalNonBrand[goal], t);
     }
     const day = dayIndex.get(r.date.toISOString().slice(0, 10));
     if (day) addG(day.goals[goal], t);
@@ -402,7 +485,8 @@ export async function loadGoogleControlSnapshot(opts: {
     .map(([id, c]) => {
       const sh = shares.get(id) ?? null;
       const goal = goalById.get(id) ?? "sales";
-      const benchmark = isBrandCampaign(c.name) ? goalBrand[goal] : goalNonBrand[goal];
+      const brand = isBrand(c.name);
+      const benchmark = brand ? goalBrand[goal] : goalNonBrand[goal];
       const findings = evaluateGoogleCampaign({
         cur: c.cur,
         prev: c.prev.impr > 0 ? c.prev : null,
@@ -413,6 +497,7 @@ export async function loadGoogleControlSnapshot(opts: {
         shares: sh,
         goal,
         channelType: sh?.channelType,
+        brandHints: hints,
       });
       const d = googleCampaignDecision({
         cur: c.cur,
@@ -435,7 +520,7 @@ export async function loadGoogleControlSnapshot(opts: {
         metrics: gMetrics(c.cur),
         prevMetrics: c.prev.impr > 0 ? gMetrics(c.prev) : null,
         findings,
-        brand: isBrandCampaign(c.name),
+        brand,
         decision: d.decision,
         decisionReason: d.reason,
         budgetLost: sh?.budgetLost ?? null,
@@ -465,9 +550,17 @@ export async function loadGoogleControlSnapshot(opts: {
     .sort(bySpend);
   const irr = irrelevantSpendShare(termInputs);
 
-  const kwInputs = kwRows.map((r) => ({ keyword: r.keyword, matchType: r.matchType, campaign: r.campaign, adGroup: r.adGroup, totals: toT(r), goal: goalOfName(r.campaign) }));
+  const kwInputs = kwRows.map((r) => ({
+    keyword: r.keyword,
+    matchType: r.matchType,
+    campaign: r.campaign,
+    adGroup: r.adGroup,
+    totals: toT(r),
+    goal: goalOfName(r.campaign),
+    qualityScore: r.qualityScore,
+  }));
   const kwFind = evaluateKeywords({ rows: kwInputs, targetCpa, benchmark: salesBench });
-  const keywords: GRow[] = kwInputs
+  const keywords: GKeywordRow[] = kwInputs
     .map((r) => ({
       id: `${r.campaign}~${r.adGroup}~${r.keyword}~${r.matchType}`,
       name: `${r.keyword} [${r.matchType}]`,
@@ -477,14 +570,38 @@ export async function loadGoogleControlSnapshot(opts: {
       metrics: gMetrics(r.totals),
       prevMetrics: null,
       findings: kwFind.byKey.get(`${r.campaign}~${r.adGroup}~${r.keyword}~${r.matchType}`) ?? [],
+      matchType: r.matchType,
+      qualityScore: r.qualityScore,
+      keyword: r.keyword,
     }))
+    .sort(bySpend);
+
+  const adGroups: GAdGroupRow[] = adGroupRows
+    .filter((r) => r.spend > 0)
+    .map((r) => {
+      const totals = toT(r);
+      return {
+        id: r.adGroupId,
+        name: r.adGroup,
+        parent: r.campaign,
+        campaignId: r.campaignId,
+        adGroupId: r.adGroupId,
+        goal: goalOfName(r.campaign),
+        totals,
+        metrics: gMetrics(totals),
+        prevMetrics: null,
+        findings: [],
+      };
+    })
     .sort(bySpend);
 
   const adInputs = adRows.map((r) => ({
     adId: r.adId,
     adName: r.adName,
     campaign: r.campaign,
+    campaignId: r.campaignId,
     adGroup: r.adGroup,
+    adGroupId: r.adGroupId,
     channelType: r.channelType,
     totals: toT(r),
     goal: goalOfName(r.campaign),
@@ -498,6 +615,8 @@ export async function loadGoogleControlSnapshot(opts: {
       goal: r.goal,
       channelType: r.channelType,
       adType: adRows.find((a) => a.adId === r.adId)?.adType ?? null,
+      adGroupId: r.adGroupId,
+      campaignId: r.campaignId,
       totals: r.totals,
       metrics: gMetrics(r.totals),
       prevMetrics: null,
@@ -631,6 +750,7 @@ export async function loadGoogleControlSnapshot(opts: {
     daily,
     prevDaily,
     campaigns,
+    adGroups,
     terms,
     keywords,
     ads,
@@ -641,5 +761,14 @@ export async function loadGoogleControlSnapshot(opts: {
     actions,
     liveErrors,
     liveNotes,
+    coverage: {
+      campaigns: campaigns.length,
+      adGroups: adGroups.length,
+      keywords: keywords.length,
+      terms: terms.length,
+      ads: ads.length,
+      geos: geos.length,
+      auctions: auctions.length,
+    },
   };
 }

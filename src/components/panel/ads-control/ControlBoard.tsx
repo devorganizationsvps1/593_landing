@@ -82,6 +82,7 @@ import {
   metaAdsUrl,
 } from "@/components/panel/ads-control/ControlUi";
 import { ControlHierarchy } from "@/components/panel/ads-control/ControlHierarchy";
+import { CreativeAnalysis } from "@/components/panel/ads-control/CreativeAnalysis";
 import { WinnersMemory } from "@/components/panel/ads-control/WinnersMemory";
 import type { WinnerItem } from "@/lib/panel/ads-control/winners-memory";
 import { formatConv, formatNumber, formatTry } from "@/lib/panel/format";
@@ -1383,6 +1384,25 @@ export default function ControlBoard({
             }
             kind={kind}
             currency={cur}
+          />
+
+          <CreativeAnalysis
+            rows={(activeFilter === "all"
+              ? snapshot.ads
+              : snapshot.ads.filter((c) => c.goal === activeFilter)
+            ).map((a) => ({
+              id: a.id,
+              name: a.name,
+              format: a.format,
+              destination: a.destination,
+              totals: a.totals,
+              thumbnailUrl: a.thumbnailUrl,
+              parent: a.parent,
+            }))}
+            kind={kind}
+            currency={cur}
+            minSpend={brand.minSpend}
+            platform="meta"
           />
 
           {/* Detay sekmeleri */}

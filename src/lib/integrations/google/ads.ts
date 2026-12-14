@@ -392,6 +392,8 @@ export type AdsKeywordRow = {
   adGroup: string;
   keyword: string;
   matchType: string;
+  /** 1–10; yoksa null. */
+  qualityScore: number | null;
   spend: number;
   impr: number;
   clicks: number;
@@ -438,7 +440,13 @@ const METRIC_SELECT = `
   metrics.conversions_value
 `;
 
-/** Active-campaign ad groups for the date range (aggregated, top 50 by spend). */
+/**
+ * Dönem harcaması için: REMOVED hariç tüm kampanyalar (PAUSED dahil).
+ * Yalnızca ENABLED alınırsa dönem içi harcama eksik kalır.
+ */
+const CAMPAIGN_IN_PERIOD = `campaign.status != 'REMOVED'`;
+
+/** Reklam grupları — dönem harcamasına göre (PAUSED kampanya dahil). */
 export async function fetchAdsAdGroups(opts: {
   customerId: string;
   from: string;
@@ -447,7 +455,7 @@ export async function fetchAdsAdGroups(opts: {
   limit?: number;
 }): Promise<AdsAdGroupRow[]> {
   const customerId = opts.customerId.replace(/-/g, "");
-  const limit = opts.limit ?? 50;
+  const limit = opts.limit ?? 100;
   const query = `
     SELECT
       campaign.id,
@@ -458,7 +466,7 @@ export async function fetchAdsAdGroups(opts: {
       ${METRIC_SELECT}
     FROM ad_group
     WHERE segments.date BETWEEN '${opts.from}' AND '${opts.to}'
-      AND campaign.status = 'ENABLED'
+      AND ${CAMPAIGN_IN_PERIOD}
       AND ad_group.status != 'REMOVED'
     ORDER BY metrics.cost_micros DESC
     LIMIT ${limit}
@@ -497,7 +505,7 @@ export async function fetchAdsAdGroups(opts: {
   return applyCounted(rows, counted, (r) => r.adGroupId);
 }
 
-/** Active-campaign keywords (keyword_view), top 50 by spend. */
+/** Anahtar kelimeler — dönem harcamasına göre (PAUSED dahil) + kalite puanı. */
 export async function fetchAdsKeywords(opts: {
   customerId: string;
   from: string;
@@ -506,7 +514,7 @@ export async function fetchAdsKeywords(opts: {
   limit?: number;
 }): Promise<AdsKeywordRow[]> {
   const customerId = opts.customerId.replace(/-/g, "");
-  const limit = opts.limit ?? 50;
+  const limit = opts.limit ?? 120;
   const query = `
     SELECT
       campaign.id,
@@ -517,10 +525,11 @@ export async function fetchAdsKeywords(opts: {
       ad_group_criterion.criterion_id,
       ad_group_criterion.keyword.text,
       ad_group_criterion.keyword.match_type,
+      ad_group_criterion.quality_info.quality_score,
       ${METRIC_SELECT}
     FROM keyword_view
     WHERE segments.date BETWEEN '${opts.from}' AND '${opts.to}'
-      AND campaign.status = 'ENABLED'
+      AND ${CAMPAIGN_IN_PERIOD}
       AND ad_group_criterion.status != 'REMOVED'
     ORDER BY metrics.cost_micros DESC
     LIMIT ${limit}
@@ -535,12 +544,15 @@ export async function fetchAdsKeywords(opts: {
     adGroupCriterion?: {
       criterionId?: string;
       keyword?: { text?: string; matchType?: string };
+      qualityInfo?: { qualityScore?: number | string };
     };
     metrics?: MetricsFields;
   }>).map((row) => {
     const campaign = row.campaign?.name || "(kampanya)";
     const adGroup = row.adGroup?.name || "(grup)";
     const keyword = row.adGroupCriterion?.keyword?.text || "(kelime)";
+    const qsRaw = row.adGroupCriterion?.qualityInfo?.qualityScore;
+    const qs = qsRaw == null || qsRaw === "" ? null : Number(qsRaw);
     criterionKeys.push(
       `${row.adGroup?.id ?? ""}~${row.adGroupCriterion?.criterionId ?? ""}`,
     );
@@ -551,6 +563,7 @@ export async function fetchAdsKeywords(opts: {
       adGroup,
       keyword,
       matchType: row.adGroupCriterion?.keyword?.matchType || "—",
+      qualityScore: qs != null && Number.isFinite(qs) && qs > 0 ? qs : null,
       ...metricsFromRow(row.metrics),
     };
   });
@@ -581,7 +594,7 @@ export async function fetchAdsKeywords(opts: {
   });
 }
 
-/** Active-campaign search terms, top 50 by spend. Search campaigns only. */
+/** Arama terimleri — dönem harcamasına göre (PAUSED dahil). */
 export async function fetchAdsSearchTerms(opts: {
   customerId: string;
   from: string;
@@ -590,7 +603,7 @@ export async function fetchAdsSearchTerms(opts: {
   limit?: number;
 }): Promise<AdsSearchTermRow[]> {
   const customerId = opts.customerId.replace(/-/g, "");
-  const limit = opts.limit ?? 50;
+  const limit = opts.limit ?? 120;
   const query = `
     SELECT
       search_term_view.search_term,
@@ -602,7 +615,7 @@ export async function fetchAdsSearchTerms(opts: {
       ${METRIC_SELECT}
     FROM search_term_view
     WHERE segments.date BETWEEN '${opts.from}' AND '${opts.to}'
-      AND campaign.status = 'ENABLED'
+      AND ${CAMPAIGN_IN_PERIOD}
     ORDER BY metrics.cost_micros DESC
     LIMIT ${limit}
   `;
@@ -695,7 +708,7 @@ export type AdsAuctionInsightRow = {
   outrankingShare: number | null;
 };
 
-/** Active-campaign ads (ad_group_ad), top N by spend. */
+/** Reklamlar — dönem harcamasına göre (PAUSED kampanya dahil). */
 export async function fetchAdsAds(opts: {
   customerId: string;
   from: string;
@@ -704,7 +717,7 @@ export async function fetchAdsAds(opts: {
   limit?: number;
 }): Promise<AdsAdRow[]> {
   const customerId = opts.customerId.replace(/-/g, "");
-  const limit = opts.limit ?? 50;
+  const limit = opts.limit ?? 100;
   const query = `
     SELECT
       campaign.id,
@@ -720,7 +733,7 @@ export async function fetchAdsAds(opts: {
       ${METRIC_SELECT}
     FROM ad_group_ad
     WHERE segments.date BETWEEN '${opts.from}' AND '${opts.to}'
-      AND campaign.status = 'ENABLED'
+      AND ${CAMPAIGN_IN_PERIOD}
       AND ad_group_ad.status != 'REMOVED'
     ORDER BY metrics.cost_micros DESC
     LIMIT ${limit}
@@ -838,7 +851,7 @@ export async function fetchAdsGeoPerformance(opts: {
   limit?: number;
 }): Promise<AdsGeoRow[]> {
   const customerId = opts.customerId.replace(/-/g, "");
-  const limit = opts.limit ?? 60;
+  const limit = opts.limit ?? 80;
   // user_location_view: WHERE’deki campaign.status SELECT’te zorunlu.
   const query = `
     SELECT
@@ -850,7 +863,7 @@ export async function fetchAdsGeoPerformance(opts: {
       ${METRIC_SELECT}
     FROM user_location_view
     WHERE segments.date BETWEEN '${opts.from}' AND '${opts.to}'
-      AND campaign.status = 'ENABLED'
+      AND ${CAMPAIGN_IN_PERIOD}
     ORDER BY metrics.cost_micros DESC
     LIMIT ${limit}
   `;
@@ -896,7 +909,7 @@ export async function fetchAdsAuctionInsights(opts: {
   limit?: number;
 }): Promise<{ rows: AdsAuctionInsightRow[]; unavailableReason: string | null }> {
   const customerId = opts.customerId.replace(/-/g, "");
-  const limit = opts.limit ?? 80;
+  const limit = opts.limit ?? 100;
   const query = `
     SELECT
       campaign.id,
@@ -912,7 +925,7 @@ export async function fetchAdsAuctionInsights(opts: {
       metrics.auction_insight_search_outranking_share
     FROM campaign
     WHERE segments.date BETWEEN '${opts.from}' AND '${opts.to}'
-      AND campaign.status = 'ENABLED'
+      AND ${CAMPAIGN_IN_PERIOD}
       AND campaign.advertising_channel_type = 'SEARCH'
     LIMIT ${limit}
   `;
@@ -1027,7 +1040,7 @@ export async function fetchAdsCampaignLostShare(opts: {
       metrics.cost_micros
     FROM campaign
     WHERE segments.date BETWEEN '${opts.from}' AND '${opts.to}'
-      AND campaign.status = 'ENABLED'
+      AND ${CAMPAIGN_IN_PERIOD}
     ORDER BY metrics.cost_micros DESC
   `;
 
