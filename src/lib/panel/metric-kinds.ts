@@ -35,8 +35,8 @@ export const METRIC_CATALOG: Record<string, MetricDef> = {
     id: "spend",
     label: "Harcama",
     kind: "money",
-    goodDirection: "down",
-    hint: "Reklam harcaması",
+    goodDirection: "neutral",
+    hint: "Reklam harcaması — artış/azalış tek başına iyi veya kötü değildir",
     tenantTypes: ["both"],
   },
   revenue: {

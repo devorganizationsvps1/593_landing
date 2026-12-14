@@ -4,7 +4,6 @@ import PeriodFilterBar from "@/components/panel/PeriodFilterBar";
 import { PeriodSummary } from "@/components/panel/PeriodSummary";
 import { CampaignReportTable } from "@/components/panel/CampaignReportTable";
 import { TimezoneNotice } from "@/components/panel/TimezoneNotice";
-import { StatusBadge } from "@/components/panel/StatusBadge";
 import { DataTable } from "@/components/panel/ds";
 import {
   CompareBarChart,
@@ -31,7 +30,7 @@ import { useMockPanelData } from "@/lib/integrations/tokens";
 import { requireBundle } from "@/lib/panel/data";
 import { resolveAdsCustomerId } from "@/lib/panel/google-ads-customer-map";
 import { isIntegrationDisabled } from "@/lib/panel/integrations";
-import { resolvePanelDateRange } from "@/lib/panel/period";
+import { rangeEndsToday, resolvePanelDateRange } from "@/lib/panel/period";
 import {
   bucketSeries,
   buildPresentation,
@@ -43,7 +42,10 @@ import { formatLead, formatNumber, formatTry } from "@/lib/panel/format";
 
 function formatSharePct(v: number | null | undefined): string {
   if (v == null || !Number.isFinite(v)) return "—";
-  return `${(v * 100).toFixed(1)}%`;
+  return new Intl.NumberFormat("tr-TR", {
+    style: "percent",
+    maximumFractionDigits: 1,
+  }).format(v);
 }
 
 type LiveSlice<T> = {
@@ -187,8 +189,8 @@ export default async function GooglePage({
     .map((c) => ({ name: c.name, value: c.count }));
   const allConv = cur.allConv ?? null;
 
-  const resultLabel = ecommerce ? "Satış" : "Lead";
-  const costLabel = ecommerce ? "Satış maliyeti" : "Lead maliyeti";
+  const resultLabel = ecommerce ? "Satış" : "Dönüşüm";
+  const costLabel = ecommerce ? "Satış maliyeti" : "Dönüşüm maliyeti";
   const reasons = ch.reasons;
   const cplDelta = cur.conv > 0 && prev.conv > 0 ? deltaPct(d.cpa, dPrev.cpa) : null;
   const ps = compareOn ? prevSeries : [];
@@ -198,23 +200,33 @@ export default async function GooglePage({
   const dImpr = compareOn ? deltaPct(cur.impr, prev.impr) : null;
   const dCtr = compareOn ? deltaPct(d.ctr, dPrev.ctr) : null;
   const dCpl = compareOn ? cplDelta : null;
+  const partialToday = rangeEndsToday(range.endDate);
+  const lastSyncLabel = bundle.lastCheckAt
+    ? new Intl.DateTimeFormat("tr-TR", {
+        dateStyle: "short",
+        timeStyle: "short",
+        timeZone: "Europe/Istanbul",
+      }).format(new Date(bundle.lastCheckAt))
+    : null;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p
-            className="text-[11px] font-semibold uppercase tracking-[0.14em]"
-            style={{ color: GOOGLE_COLOR }}
-          >
-            Google Ads · {model.typeLabel}
+          <h1 className="text-2xl font-semibold tracking-tight text-panel-fg">
+            Google reklamları
+          </h1>
+          <p className="mt-1 text-sm text-panel-fg-secondary">
+            {range.label}
+            {lastSyncLabel ? ` · Son güncelleme ${lastSyncLabel}` : ""}
           </p>
-          <h2 className="mt-1 text-xl font-semibold tracking-tight">
-            {ch.sectionTitle}
-          </h2>
-          <p className="mt-1 text-sm text-zinc-500">{range.label}</p>
+          {!ecommerce ? (
+            <p className="mt-1 text-xs text-panel-fg-secondary">
+              Randevu sayfası ziyaretleri ve arama dahil — Meta lead ile aynı
+              şekilde sayılmıyor.
+            </p>
+          ) : null}
         </div>
-        <StatusBadge status={ch.status} reasons={reasons} />
       </div>
 
       <Suspense fallback={null}>
@@ -271,7 +283,8 @@ export default async function GooglePage({
                 currency={currency}
                 total={cur.spend}
                 delta={dSpend}
-                invert
+                neutral
+                lastIsPartial={partialToday}
                 variant="light"
               />
             </div>
@@ -280,6 +293,7 @@ export default async function GooglePage({
                 title="Dönüşüm türleri"
                 data={convActions}
                 centerLabel={resultLabel}
+                centerTotal={cur.conv}
                 format="count"
                 variant="light"
                 delta={dConv}
@@ -287,29 +301,30 @@ export default async function GooglePage({
             </div>
           </div>
 
-          <div className="grid items-stretch gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid items-stretch gap-4 sm:grid-cols-3">
             <StatTile
+              size="lg"
               label="Harcama"
               value={formatTry(cur.spend, currency)}
               delta={dSpend}
-              invert
-              values={series.map((p) => p.spend)}
-              prevValues={compareOn ? ps.map((p) => p.spend) : undefined}
-              tipFormat="money"
-              color="#1c2057"
+              neutral
             />
             <StatTile
+              size="lg"
               label={resultLabel}
               value={
                 ecommerce ? formatNumber(cur.conv, 0) : formatLead(cur.conv)
               }
               delta={dConv}
-              values={series.map((p) => p.conv)}
-              prevValues={compareOn ? ps.map((p) => p.conv) : undefined}
-              color="#1c2057"
+              hint={
+                !ecommerce
+                  ? "Randevu sayfası ziyaretleri ve arama dahil."
+                  : undefined
+              }
             />
             {ecommerce ? (
               <StatTile
+                size="lg"
                 label="Getiri (ROAS)"
                 value={cur.spend > 0 ? `${formatNumber(d.roas, 2)}x` : "—"}
                 delta={
@@ -317,89 +332,38 @@ export default async function GooglePage({
                     ? deltaPct(d.roas, dPrev.roas)
                     : null
                 }
-                values={series.map((p) =>
-                  p.spend > 0 ? p.convValue / p.spend : 0,
-                )}
-                prevValues={
-                  compareOn
-                    ? ps.map((p) => (p.spend > 0 ? p.convValue / p.spend : 0))
-                    : undefined
-                }
-                tipFormat="multiplier"
-                color="#1c2057"
               />
             ) : (
               <StatTile
+                size="lg"
                 label={costLabel}
                 value={cur.conv > 0 ? formatTry(d.cpa, currency) : "—"}
                 delta={dCpl}
                 invert
-                values={series.map((p) => (p.conv > 0 ? p.spend / p.conv : 0))}
-                prevValues={
-                  compareOn
-                    ? ps.map((p) => (p.conv > 0 ? p.spend / p.conv : 0))
-                    : undefined
-                }
-                tipFormat="money"
-                color="#1c2057"
+                hint="Meta lead maliyeti ile karşılaştırılmamalı."
               />
             )}
-            <StatTile
-              label="Tıklama"
-              value={formatNumber(cur.clicks)}
-              delta={dClicks}
-              values={series.map((p) => p.clicks)}
-              prevValues={compareOn ? ps.map((p) => p.clicks) : undefined}
-              color="#1c2057"
-            />
-            <StatTile
-              label="Gösterim"
-              value={formatNumber(cur.impr)}
-              delta={dImpr}
-              values={series.map((p) => p.impr)}
-              prevValues={compareOn ? ps.map((p) => p.impr) : undefined}
-              color="#1c2057"
-            />
-            <StatTile
-              label="Tıklama oranı"
-              value={`${formatNumber(d.ctr, 2)}%`}
-              delta={dCtr}
-              values={series.map((p) =>
-                p.impr > 0 ? (p.clicks / p.impr) * 100 : 0,
-              )}
-              prevValues={
-                compareOn
-                  ? ps.map((p) =>
-                      p.impr > 0 ? (p.clicks / p.impr) * 100 : 0,
-                    )
-                  : undefined
-              }
-              tipFormat="rate"
-              color="#1c2057"
-            />
-            {ecommerce ? (
-              <StatTile
-                label={costLabel}
-                value={cur.conv > 0 ? formatTry(d.cpa, currency) : "—"}
-                delta={dCpl}
-                invert
-                values={series.map((p) => (p.conv > 0 ? p.spend / p.conv : 0))}
-                prevValues={
-                  compareOn
-                    ? ps.map((p) => (p.conv > 0 ? p.spend / p.conv : 0))
-                    : undefined
-                }
-                tipFormat="money"
-                color="#1c2057"
-              />
-            ) : allConv != null ? (
-              <StatTile
-                label="Tüm dönüşümler"
-                value={formatLead(allConv)}
-                hint="İkincil aksiyonlar dahil · KPI'ya girmez"
-              />
-            ) : null}
           </div>
+          <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-panel-md border border-panel-border bg-panel-border sm:grid-cols-4">
+            {(
+              [
+                ["Gösterim", formatNumber(cur.impr)],
+                ["Tıklama", formatNumber(cur.clicks)],
+                ["Tıklama oranı", `${formatNumber(d.ctr, 2)}%`],
+                [
+                  "Tüm dönüşümler",
+                  allConv != null ? formatLead(allConv) : "—",
+                ],
+              ] as const
+            ).map(([k, v]) => (
+              <div key={k} className="bg-panel-surface px-4 py-3">
+                <dt className="text-xs text-panel-fg-secondary">{k}</dt>
+                <dd className="mt-1 text-lg font-semibold tabular-nums text-panel-fg">
+                  {v}
+                </dd>
+              </div>
+            ))}
+          </dl>
 
           <div className={`grid gap-4 ${campaigns.length > 1 ? "lg:grid-cols-5" : ""}`}>
             <div className={campaigns.length > 1 ? "lg:col-span-3" : ""}>
@@ -409,8 +373,9 @@ export default async function GooglePage({
                 format="count"
                 total={cur.conv}
                 delta={dConv}
+                lastIsPartial={partialToday}
                 variant="light"
-                color="#1c2057"
+                color="var(--panel-google)"
               />
             </div>
             {campaigns.length > 1 ? (
@@ -421,7 +386,7 @@ export default async function GooglePage({
                 format="money"
                 currency={currency}
                 variant="light"
-                color="#1c2057"
+                color="var(--panel-google)"
                 layout="horizontal"
                 max={8}
               />
@@ -451,40 +416,55 @@ export default async function GooglePage({
             />
           </div>
 
-          {!live.skippedReason && !live.campaignShares.error && live.campaignShares.rows.length > 0 ? (
+          {!live.skippedReason &&
+          !live.campaignShares.error &&
+          live.campaignShares.rows.some(
+            (r) =>
+              (r.rankLostIs ?? 0) > 0 ||
+              (r.budgetLostIs ?? 0) > 0 ||
+              (r.rankLostTopIs ?? 0) > 0 ||
+              (r.budgetLostTopIs ?? 0) > 0,
+          ) ? (
             <div className="space-y-2">
               <div>
-                <h4 className="text-xs font-semibold uppercase tracking-[0.1em] text-zinc-500">
-                  Kampanya · kaybedilen gösterim payı (canlı)
-                </h4>
-                <p className="mt-1 text-[11px] text-zinc-500">
-                  Yalnızca yayındaki arama kampanyaları · sıralama / bütçe
-                  nedeniyle kaçan gösterim payı · {range.label}
+                <h3 className="text-sm font-semibold text-panel-fg">
+                  Kaçan gösterim payı
+                </h3>
+                <p className="mt-1 text-xs text-panel-fg-secondary">
+                  Yayındaki arama kampanyaları · {range.label}
                 </p>
               </div>
               <DataTable
                 headers={[
                   "Kampanya",
-                  "Sıra · kayıp",
-                  "Sıra · üst kayıp",
-                  "Sıra · mutlak üst",
-                  "Bütçe · kayıp",
-                  "Bütçe · üst kayıp",
+                  "Sıralama nedeniyle kaçan",
+                  "Sıralama · üst",
+                  "Sıralama · mutlak üst",
+                  "Bütçe nedeniyle kaçan",
+                  "Bütçe · üst",
                   "Bütçe · mutlak üst",
                 ]}
                 numericCols={[1, 2, 3, 4, 5, 6]}
               >
-                {live.campaignShares.rows.map((r) => (
-                  <tr key={r.campaignId}>
-                    <td className="font-medium text-panel-fg">{r.campaign}</td>
-                    <td className="num">{formatSharePct(r.rankLostIs)}</td>
-                    <td className="num">{formatSharePct(r.rankLostTopIs)}</td>
-                    <td className="num">{formatSharePct(r.rankLostAbsTopIs)}</td>
-                    <td className="num">{formatSharePct(r.budgetLostIs)}</td>
-                    <td className="num">{formatSharePct(r.budgetLostTopIs)}</td>
-                    <td className="num">{formatSharePct(r.budgetLostAbsTopIs)}</td>
-                  </tr>
-                ))}
+                {live.campaignShares.rows
+                  .filter(
+                    (r) =>
+                      (r.rankLostIs ?? 0) > 0 ||
+                      (r.budgetLostIs ?? 0) > 0 ||
+                      (r.rankLostTopIs ?? 0) > 0 ||
+                      (r.budgetLostTopIs ?? 0) > 0,
+                  )
+                  .map((r) => (
+                    <tr key={r.campaignId}>
+                      <td className="font-medium text-panel-fg">{r.campaign}</td>
+                      <td className="num">{formatSharePct(r.rankLostIs)}</td>
+                      <td className="num">{formatSharePct(r.rankLostTopIs)}</td>
+                      <td className="num">{formatSharePct(r.rankLostAbsTopIs)}</td>
+                      <td className="num">{formatSharePct(r.budgetLostIs)}</td>
+                      <td className="num">{formatSharePct(r.budgetLostTopIs)}</td>
+                      <td className="num">{formatSharePct(r.budgetLostAbsTopIs)}</td>
+                    </tr>
+                  ))}
               </DataTable>
             </div>
           ) : null}

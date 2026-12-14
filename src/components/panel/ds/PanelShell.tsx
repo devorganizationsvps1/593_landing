@@ -273,14 +273,9 @@ function SidebarChrome({
           </div>
         ) : (
           <div className="min-w-0">
-            <p className="truncate text-base font-semibold text-panel-fg">
+            <p className="line-clamp-2 text-base font-semibold leading-snug text-panel-fg">
               {brandName}
             </p>
-            {brandTypeLabel ? (
-              <span className="mt-1 inline-flex rounded-md border border-panel-border bg-panel-surface-muted px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-panel-fg-secondary">
-                {brandTypeLabel}
-              </span>
-            ) : null}
           </div>
         )}
       </div>

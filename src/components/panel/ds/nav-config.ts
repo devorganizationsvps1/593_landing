@@ -11,13 +11,13 @@ export type PanelNavLink = {
 };
 
 export const TENANT_NAV_LINKS: PanelNavLink[] = [
-  { href: "/", label: "Sunum" },
-  { href: "/meta", label: "Meta", integration: "meta" },
-  { href: "/google", label: "Google Ads", integration: "google_ads" },
-  { href: "/ga4", label: "GA4", integration: "ga4" },
+  { href: "/", label: "Genel bakış" },
+  { href: "/meta", label: "Meta reklamları", integration: "meta" },
+  { href: "/google", label: "Google reklamları", integration: "google_ads" },
+  { href: "/ga4", label: "Web sitesi", integration: "ga4" },
   { href: "/gtm", label: "GTM", integration: "gtm" },
   { href: "/budget", label: "Bütçe" },
-  { href: "/search-console", label: "GSC", integration: "gsc" },
+  { href: "/search-console", label: "Google arama", integration: "gsc" },
 ];
 
 export const STAFF_NAV_LINKS: PanelNavLink[] = [
@@ -104,12 +104,13 @@ export function staffPageTitle(rawPath: string): string {
 }
 
 const TENANT_PAGE_TITLES: Record<string, string> = {
-  "/meta": "Meta",
-  "/google": "Google Ads",
-  "/ga4": "GA4",
+  "/": "Genel bakış",
+  "/meta": "Meta reklamları",
+  "/google": "Google reklamları",
+  "/ga4": "Web sitesi",
   "/gtm": "GTM",
   "/budget": "Bütçe",
-  "/search-console": "Search Console",
+  "/search-console": "Google arama",
   "/takvim": "Paylaşım takvimi",
 };
 

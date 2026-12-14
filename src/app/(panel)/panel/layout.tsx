@@ -204,10 +204,13 @@ export default async function PanelLayout({
 
   // Paylaşım takvimi olan markalarda menüye takvim bağlantısı gelir.
   const hasCalendar = await tenantHasCalendar(tenant.id);
-  const ecommerce = tenant.type === "ecommerce";
-  const typeLabel = ecommerce ? "E-TİCARET" : "LEAD";
   const roleLabel =
     session.user.role === "client" ? "müşteri" : session.user.role;
+  // GSC bağlantısı yoksa menüden gizle (ham hata / boş sayfa göstermeyelim).
+  const disabledNav = [...(tenant.disabledIntegrations ?? [])];
+  if (!tenant.mapping?.gscSiteUrl && !disabledNav.includes("gsc")) {
+    disabledNav.push("gsc");
+  }
 
   return (
     <AuthSessionProvider>
@@ -215,9 +218,8 @@ export default async function PanelLayout({
         <PanelShell
           variant="tenant"
           wide={browserPath === "/takvim"}
-          nav={tenantNavLinks(tenant.disabledIntegrations, { calendar: hasCalendar })}
+          nav={tenantNavLinks(disabledNav, { calendar: hasCalendar })}
           brandName={tenant.name}
-          brandTypeLabel={typeLabel}
           userEmail={session.user.email ?? ""}
           userRoleLabel={roleLabel}
         >

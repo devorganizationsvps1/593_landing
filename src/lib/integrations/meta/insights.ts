@@ -43,7 +43,8 @@ function actId(metaAccountId: string): string {
 
 /**
  * Tenant.type → primary KPI from Meta actions / action_values.
- * ecommerce: purchase (+ value/ROAS). lead: yalnızca başlayan mesajlaşma.
+ * ecommerce: purchase (+ value/ROAS).
+ * lead: başlayan mesajlaşma + form lead (marka paneli talep tanımı).
  */
 export function deriveMetaKpis(
   type: TenantType,
@@ -64,8 +65,8 @@ export function deriveMetaKpis(
     };
   }
 
-  // Lead markada Meta dönüşümü = başlayan mesajlaşma (form lead sayılmaz).
-  const { messaging: conversions } = deriveMetaLeadParts(actions);
+  const parts = deriveMetaLeadParts(actions);
+  const conversions = parts.messaging + parts.form;
   return {
     conversions,
     convValue: 0,

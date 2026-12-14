@@ -1,10 +1,8 @@
 import type { ReactNode } from "react";
-import { ChannelCard, StatusBadge } from "@/components/panel/ds";
+import { ChannelCard } from "@/components/panel/ds";
 import {
   CompareBarChart,
   CompareTrendChart,
-  DonutChart,
-  LabeledBarChart,
   StatTile,
   type ComparePoint,
 } from "@/components/panel/ds/viz";
@@ -12,6 +10,12 @@ import { GOOGLE_COLOR, META_COLOR, deltaPct } from "@/components/panel/ds/chart-
 import { PeriodSummary } from "@/components/panel/PeriodSummary";
 import type { PresentationModel, SeriesPoint } from "@/lib/panel/presentation";
 import { formatLead, formatNumber, formatTry } from "@/lib/panel/format";
+import {
+  costPerLead,
+  displayCampaignName,
+  metaLeads,
+} from "@/lib/panel/metrics/lead";
+import { rangeEndsToday } from "@/lib/panel/period";
 
 /** Bu dönem / önceki dönem kovalarını aynı sırada eşler. */
 export function comparePoints(
@@ -34,17 +38,20 @@ export function seriesValues(
 }
 
 /**
- * Marka sunumu — açık tema, KPI sparkline + önceki dönem, dönem özeti.
+ * Marka genel bakış — açık tema, dönem özeti, kanal kartları.
  */
 export default function PresentationDashboard({
   model,
   budget,
   compare = true,
+  periodEndYmd,
 }: {
   model: PresentationModel;
   budget?: ReactNode;
   /** false → önceki dönem sparkline / delta gizlenir */
   compare?: boolean;
+  /** Yarım gün çizimi için aralık bitişi (YYYY-MM-DD). */
+  periodEndYmd?: string;
 }) {
   const isLead = model.tenantType !== "ecommerce";
   const cur = model.currency;
@@ -52,54 +59,93 @@ export default function PresentationDashboard({
   const ps = compare ? model.prevSeries : [];
   const bothUnknown =
     model.google.status === "unknown" && model.meta.status === "unknown";
+  const partialToday = periodEndYmd ? rangeEndsToday(periodEndYmd) : false;
 
   const spendDelta = compare
     ? deltaPct(model.totalSpend, model.prev.spend)
     : null;
   const convDelta = compare ? deltaPct(model.totalConv, model.prev.conv) : null;
-  const cpl = model.totalConv > 0 ? model.totalSpend / model.totalConv : null;
-  const prevCpl = model.prev.conv > 0 ? model.prev.spend / model.prev.conv : null;
+  const metaCpl =
+    isLead && model.meta.status !== "unknown"
+      ? costPerLead(model.meta.spend, model.meta.conv)
+      : null;
+  const cpl = isLead
+    ? metaCpl
+    : model.totalConv > 0
+      ? model.totalSpend / model.totalConv
+      : null;
+  const prevMetaCpl =
+    isLead && model.meta.prevConv > 0
+      ? costPerLead(model.meta.prevSpend, model.meta.prevConv)
+      : null;
+  const prevCpl = isLead
+    ? prevMetaCpl
+    : model.prev.conv > 0
+      ? model.prev.spend / model.prev.conv
+      : null;
   const cplDelta =
     compare && cpl != null && prevCpl != null ? deltaPct(cpl, prevCpl) : null;
   const ctr = model.totalImpr > 0 ? (model.totalClicks / model.totalImpr) * 100 : 0;
-  const prevCtr = model.prev.impr > 0 ? (model.prev.clicks / model.prev.impr) * 100 : 0;
-  const revenueDelta =
-    compare && model.totalRevenue != null && model.prev.revenue != null
-      ? deltaPct(model.totalRevenue, model.prev.revenue)
-      : null;
 
   const resultLabel = isLead ? "Lead" : "Satış";
-  const campaignRows = [...model.google.campaigns, ...model.meta.campaigns]
+
+  const campaignTable = [...model.meta.campaigns, ...model.google.campaigns]
     .filter((c) => {
       if (c.spend <= 0) return false;
-      // effectiveStatus varsa yalnızca ACTIVE; yoksa harcaması olan kalır (Google).
       if (c.effectiveStatus) return c.effectiveStatus === "ACTIVE";
       return true;
     })
-    .map((c) => ({ name: c.campaign, value: Math.round(c.spend) }));
+    .map((c) => {
+      const isMetaCamp = model.meta.campaigns.some(
+        (m) => (m.campaignId ?? m.campaign) === (c.campaignId ?? c.campaign),
+      );
+      const leads = isMetaCamp
+        ? metaLeads({
+            messages: c.messages,
+            formLeads: c.formLeads,
+            conv: c.conv,
+          })
+        : c.conv;
+      return {
+        key: c.campaignId ?? c.campaign,
+        name: c.campaign,
+        display: displayCampaignName(c.campaign),
+        spend: c.spend,
+        leads,
+        cpl: costPerLead(c.spend, leads),
+        channel: isMetaCamp ? "Meta" : "Google",
+      };
+    })
+    .sort((a, b) => b.spend - a.spend)
+    .slice(0, 8);
 
-  const cplSeries = s.map((p) => (p.conv > 0 ? p.spend / p.conv : 0));
-  const prevCplSeries = ps.map((p) => (p.conv > 0 ? p.spend / p.conv : 0));
-  const ctrSeries = s.map((p) => (p.impr > 0 ? (p.clicks / p.impr) * 100 : 0));
-  const prevCtrSeries = ps.map((p) =>
-    p.impr > 0 ? (p.clicks / p.impr) * 100 : 0,
-  );
+  const channelSpend = [
+    {
+      key: "meta" as const,
+      name: "Meta",
+      value: model.meta.status === "unknown" ? 0 : model.meta.spend,
+      color: META_COLOR,
+    },
+    {
+      key: "google" as const,
+      name: "Google",
+      value: model.google.status === "unknown" ? 0 : model.google.spend,
+      color: GOOGLE_COLOR,
+    },
+  ].filter((c) => c.value > 0);
+  const channelTotal = channelSpend.reduce((s, c) => s + c.value, 0);
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-panel-accent">
-            Marka sunumu · {model.typeLabel}
-          </p>
-          <h2 className="mt-1 text-xl font-semibold tracking-tight text-panel-fg sm:text-2xl">
+          <h1 className="text-2xl font-semibold tracking-tight text-panel-fg sm:text-3xl">
             {model.brand}
-          </h2>
+          </h1>
           <p className="mt-1 text-sm text-panel-fg-secondary">
-            Meta + Google Ads · {model.periodLabel}
+            {model.periodLabel}
           </p>
         </div>
-        <StatusBadge status={model.health} reasons={model.healthReasons} />
       </div>
 
       <PeriodSummary
@@ -114,6 +160,11 @@ export default function PresentationDashboard({
         costDelta={cplDelta}
         leadMode={isLead}
         unknown={bothUnknown}
+        bestCampaign={
+          campaignTable[0]
+            ? { name: campaignTable[0].display, leads: campaignTable[0].leads }
+            : undefined
+        }
       />
 
       {model.healthReasons.length > 0 && model.health !== "ok" ? (
@@ -133,45 +184,75 @@ export default function PresentationDashboard({
             currency={cur}
             total={bothUnknown ? null : model.totalSpend}
             delta={spendDelta}
-            invert
+            neutral
+            lastIsPartial={partialToday}
             variant="light"
           />
         </div>
         <div className="h-full lg:col-span-2">
-          <DonutChart
-            title="Bütçe dağılımı"
-            data={[
-              {
-                name: "Meta",
-                value: model.meta.status === "unknown" ? 0 : model.meta.spend,
-                color: META_COLOR,
-              },
-              {
-                name: "Google Ads",
-                value:
-                  model.google.status === "unknown" ? 0 : model.google.spend,
-                color: GOOGLE_COLOR,
-              },
-            ]}
-            centerLabel="Harcama"
-            format="money"
-            currency={cur}
-            variant="light"
-          />
+          <section className="flex h-full min-h-[12rem] flex-col rounded-panel-lg border border-panel-border bg-panel-surface p-4 shadow-panel sm:p-5">
+            <h3 className="text-sm font-semibold text-panel-fg">
+              Bütçe dağılımı
+            </h3>
+            {channelSpend.length === 0 ? (
+              <p className="mt-6 text-sm text-panel-fg-secondary">
+                Bu dönem için harcama yok.
+              </p>
+            ) : (
+              <>
+                <div className="mt-4 flex h-2.5 overflow-hidden rounded-full bg-panel-surface-muted">
+                  {channelSpend.map((c) => (
+                    <div
+                      key={c.key}
+                      style={{
+                        width: `${channelTotal > 0 ? (c.value / channelTotal) * 100 : 0}%`,
+                        minWidth: 4,
+                        background: c.color,
+                      }}
+                    />
+                  ))}
+                </div>
+                <ul className="mt-3 space-y-1.5 text-sm tabular-nums">
+                  {channelSpend.map((c) => (
+                    <li
+                      key={c.key}
+                      className="flex items-center justify-between gap-3"
+                    >
+                      <span className="inline-flex items-center gap-2 text-panel-fg-secondary">
+                        <span
+                          className="size-2.5 rounded-full"
+                          style={{ background: c.color }}
+                        />
+                        {c.name}
+                      </span>
+                      <span className="font-semibold text-panel-fg">
+                        {formatTry(c.value, cur)}
+                        <span className="ml-2 font-normal text-panel-fg-secondary">
+                          %
+                          {channelTotal > 0
+                            ? formatNumber((c.value / channelTotal) * 100, 1)
+                            : "0"}
+                        </span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </section>
         </div>
       </div>
 
-      <div className="grid items-stretch gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid items-stretch gap-4 sm:grid-cols-3">
         <StatTile
+          size="lg"
           label="Toplam harcama"
           value={bothUnknown ? null : formatTry(model.totalSpend, cur)}
           delta={spendDelta}
-          invert
-          values={seriesValues(s, "spend")}
-          prevValues={compare ? seriesValues(ps, "spend") : undefined}
-          tipFormat="money"
+          neutral
         />
         <StatTile
+          size="lg"
           label={`Toplam ${resultLabel.toLowerCase()}`}
           value={
             bothUnknown
@@ -181,57 +262,44 @@ export default function PresentationDashboard({
                 : formatNumber(model.totalConv, 0)
           }
           delta={convDelta}
-          values={seriesValues(s, "conv")}
-          prevValues={compare ? seriesValues(ps, "conv") : undefined}
-          tipFormat="count"
         />
         <StatTile
+          size="lg"
           label={isLead ? "Lead maliyeti" : "Satış maliyeti"}
           value={bothUnknown ? null : cpl != null ? formatTry(cpl, cur) : "—"}
           delta={cplDelta}
           invert
-          values={cplSeries}
-          prevValues={compare ? prevCplSeries : undefined}
-          tipFormat="money"
-        />
-        <StatTile
-          label="Tıklama"
-          value={bothUnknown ? null : formatNumber(model.totalClicks)}
-          delta={
-            compare ? deltaPct(model.totalClicks, model.prev.clicks) : null
+          hint={
+            isLead
+              ? "Meta lead’e göre (mesaj + form). Google birim maliyeti ayrı sayılır."
+              : undefined
           }
-          values={seriesValues(s, "clicks")}
-          prevValues={compare ? seriesValues(ps, "clicks") : undefined}
         />
-        <StatTile
-          label="Gösterim"
-          value={bothUnknown ? null : formatNumber(model.totalImpr)}
-          delta={compare ? deltaPct(model.totalImpr, model.prev.impr) : null}
-          values={seriesValues(s, "impr")}
-          prevValues={compare ? seriesValues(ps, "impr") : undefined}
-        />
-        {isLead || model.totalRevenue == null ? (
-          <StatTile
-            label="Tıklama oranı"
-            value={bothUnknown ? null : `${formatNumber(ctr, 2)}%`}
-            delta={compare ? deltaPct(ctr, prevCtr) : null}
-            values={ctrSeries}
-            prevValues={compare ? prevCtrSeries : undefined}
-            tipFormat="rate"
-          />
-        ) : (
-          <StatTile
-            label="Toplam gelir"
-            value={formatTry(model.totalRevenue, cur)}
-            delta={revenueDelta}
-            values={seriesValues(s, "convValue")}
-            prevValues={
-              compare ? seriesValues(ps, "convValue") : undefined
-            }
-            tipFormat="money"
-          />
-        )}
       </div>
+      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-panel-md border border-panel-border bg-panel-border sm:grid-cols-3">
+        {(
+          [
+            [
+              "Tıklama",
+              bothUnknown ? "—" : formatNumber(model.totalClicks),
+            ],
+            [
+              "Gösterim",
+              bothUnknown ? "—" : formatNumber(model.totalImpr),
+            ],
+            isLead || model.totalRevenue == null
+              ? ["Tıklama oranı", bothUnknown ? "—" : `${formatNumber(ctr, 2)}%`]
+              : ["Toplam gelir", formatTry(model.totalRevenue, cur)],
+          ] as const
+        ).map(([k, v]) => (
+          <div key={k} className="bg-panel-surface px-4 py-3">
+            <dt className="text-xs text-panel-fg-secondary">{k}</dt>
+            <dd className="mt-1 text-lg font-semibold tabular-nums text-panel-fg">
+              {v}
+            </dd>
+          </div>
+        ))}
+      </dl>
 
       <div className="grid items-stretch gap-4 lg:grid-cols-5">
         <div className="h-full lg:col-span-3">
@@ -241,32 +309,42 @@ export default function PresentationDashboard({
             format="count"
             total={bothUnknown ? null : model.totalConv}
             delta={convDelta}
+            lastIsPartial={partialToday}
             variant="light"
             height={240}
           />
         </div>
         <div className="h-full lg:col-span-2">
-          <DonutChart
-            title={isLead ? "Dönüşüm türleri" : "Satış kaynağı"}
-            data={
-              isLead
-                ? model.conversionMix.map((m) => ({
-                    name: m.name,
-                    value: m.value,
-                  }))
-                : [
-                    { name: "Meta", value: model.meta.conv, color: META_COLOR },
-                    {
-                      name: "Google Ads",
-                      value: model.google.conv,
-                      color: GOOGLE_COLOR,
-                    },
-                  ]
-            }
-            centerLabel={resultLabel}
-            format="count"
-            variant="light"
-          />
+          <section className="flex h-full min-h-[12rem] flex-col rounded-panel-lg border border-panel-border bg-panel-surface p-4 shadow-panel sm:p-5">
+            <h3 className="text-sm font-semibold text-panel-fg">
+              {isLead ? "Dönüşüm türleri" : "Satış kaynağı"}
+            </h3>
+            {model.conversionMix.length === 0 ? (
+              <p className="mt-6 text-sm text-panel-fg-secondary">
+                Bu dönem için kırılım yok.
+              </p>
+            ) : (
+              <ul className="mt-4 space-y-2 text-sm">
+                {model.conversionMix.map((m) => (
+                  <li
+                    key={m.name}
+                    className="flex items-center justify-between gap-3"
+                  >
+                    <span className="inline-flex items-center gap-2 text-panel-fg-secondary">
+                      <span
+                        className="size-2.5 rounded-full"
+                        style={{ background: m.fill }}
+                      />
+                      {m.name}
+                    </span>
+                    <span className="font-semibold tabular-nums text-panel-fg">
+                      {formatLead(m.value)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         </div>
       </div>
 
@@ -276,19 +354,56 @@ export default function PresentationDashboard({
       </div>
 
       <div
-        className={`grid gap-4 ${budget && campaignRows.length > 1 ? "lg:grid-cols-2" : ""}`}
+        className={`grid gap-4 ${budget && campaignTable.length > 0 ? "lg:grid-cols-2" : ""}`}
       >
-        {campaignRows.length > 1 ? (
-          <LabeledBarChart
-            title="Kampanyalara göre harcama"
-            data={campaignRows}
-            format="money"
-            currency={cur}
-            layout="horizontal"
-            variant="light"
-            color="#1c2057"
-            max={8}
-          />
+        {campaignTable.length > 0 ? (
+          <section className="rounded-panel-lg border border-panel-border bg-panel-surface p-4 shadow-panel sm:p-5">
+            <h3 className="text-sm font-semibold text-panel-fg">
+              Kampanyalar
+            </h3>
+            <p className="mt-1 text-xs text-panel-fg-secondary">
+              Harcama, talep ve birim maliyet birlikte
+            </p>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full min-w-[28rem] text-left text-sm">
+                <thead>
+                  <tr className="border-b border-panel-border text-xs text-panel-fg-secondary">
+                    <th className="py-2 pr-3 font-medium">Kampanya</th>
+                    <th className="py-2 pr-3 text-right font-medium">Harcama</th>
+                    <th className="py-2 pr-3 text-right font-medium">
+                      {isLead ? "Lead" : "Satış"}
+                    </th>
+                    <th className="py-2 text-right font-medium">Maliyet</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {campaignTable.map((r) => (
+                    <tr key={r.key} className="border-t border-panel-border/70">
+                      <td className="max-w-[14rem] truncate py-2 pr-3 font-medium text-panel-fg">
+                        <span title={r.name}>{r.display || r.name}</span>
+                        <span className="ml-1.5 text-xs font-normal text-panel-fg-secondary">
+                          {r.channel}
+                        </span>
+                      </td>
+                      <td className="py-2 pr-3 text-right tabular-nums">
+                        {formatTry(r.spend, cur)}
+                      </td>
+                      <td className="py-2 pr-3 text-right tabular-nums">
+                        {formatLead(r.leads)}
+                      </td>
+                      <td className="py-2 text-right tabular-nums">
+                        {r.channel === "Google" && isLead
+                          ? "—"
+                          : r.cpl != null
+                            ? formatTry(r.cpl, cur)
+                            : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
         ) : null}
         {budget}
       </div>

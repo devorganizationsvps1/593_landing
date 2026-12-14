@@ -4,7 +4,6 @@ import PeriodFilterBar from "@/components/panel/PeriodFilterBar";
 import { PeriodSummary } from "@/components/panel/PeriodSummary";
 import { CampaignReportTable } from "@/components/panel/CampaignReportTable";
 import { TimezoneNotice } from "@/components/panel/TimezoneNotice";
-import { StatusBadge } from "@/components/panel/StatusBadge";
 import {
   CompareBarChart,
   CompareTrendChart,
@@ -17,7 +16,7 @@ import { META_COLOR, deltaPct } from "@/components/panel/ds/chart-theme";
 import { loadBrandBudgetPlan } from "@/lib/panel/brand-budget";
 import { requireBundle } from "@/lib/panel/data";
 import { withMetaPeriodReach } from "@/lib/panel/meta-reach";
-import { resolvePanelDateRange } from "@/lib/panel/period";
+import { rangeEndsToday, resolvePanelDateRange } from "@/lib/panel/period";
 import {
   bucketSeries,
   buildPresentation,
@@ -32,6 +31,7 @@ import {
 } from "@/lib/panel/mock-data";
 import { MetaCampaignHierarchy } from "@/components/panel/MetaCampaignHierarchy";
 import { formatLead, formatNumber, formatTry } from "@/lib/panel/format";
+import { costPerLead, metaLeads } from "@/lib/panel/metrics/lead";
 
 const COUNTRY_TR: Record<string, string> = {
   TR: "Türkiye",
@@ -102,8 +102,13 @@ function breakdownKeyTr(
       audience_network: "Audience Network",
       messenger: "Messenger",
       threads: "Threads",
+      whatsapp: "WhatsApp",
     };
-    return map[key] || key;
+    return map[key.toLowerCase()] || key;
+  }
+  if (kind === "age") {
+    if (/^unknown$/i.test(key)) return "Bilinmiyor";
+    return key;
   }
   if (kind === "device") {
     const map: Record<string, string> = {
@@ -181,6 +186,26 @@ function breakdownRows(
   return rows
     .filter((r) => r.breakdown === kind)
     .map((r) => ({ name: breakdownKeyTr(kind, r.key), value: Math.round(r.spend) }));
+}
+
+const AGE_ORDER = [
+  "18-24",
+  "25-34",
+  "35-44",
+  "45-54",
+  "55-64",
+  "65+",
+  "Bilinmiyor",
+];
+
+function sortAgeRows(
+  rows: Array<{ name: string; value: number }>,
+): Array<{ name: string; value: number }> {
+  return [...rows].sort((a, b) => {
+    const ia = AGE_ORDER.indexOf(a.name);
+    const ib = AGE_ORDER.indexOf(b.name);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+  });
 }
 
 export default async function MetaPage({
@@ -334,21 +359,31 @@ export default async function MetaPage({
     return c;
   });
 
-  const formLeads = bundle.conversions
-    .filter((c) => c.kind === "form" && c.source.toLowerCase().includes("meta"))
-    .reduce((s, c) => s + c.count, 0);
-  const waLeads = bundle.conversions
-    .filter((c) => c.kind === "whatsapp" && c.source.toLowerCase().includes("meta"))
-    .reduce((s, c) => s + c.count, 0);
+  const messageLeads = campaignsWithOutcomes.reduce(
+    (s, c) => s + (c.messages ?? 0),
+    0,
+  );
+  const formLeadsTotal = campaignsWithOutcomes.reduce(
+    (s, c) => s + (c.formLeads ?? 0),
+    0,
+  );
+  const totalMetaLeads = metaLeads({
+    messages: messageLeads || (cur.messages ?? 0),
+    formLeads: formLeadsTotal || (cur.formLeads ?? 0),
+    conv: cur.conv,
+  });
+  const metaCpl = costPerLead(cur.spend, totalMetaLeads);
+  const prevMetaLeads = metaLeads({
+    messages: prev.messages ?? 0,
+    formLeads: prev.formLeads ?? 0,
+    conv: prev.conv,
+  });
+  const prevMetaCpl = costPerLead(prev.spend, prevMetaLeads);
 
   const funnel = bundle.metaFunnel;
   const hasFunnel =
     ecommerce &&
     (funnel.viewContent > 0 || funnel.addToCart > 0 || funnel.checkout > 0 || funnel.purchase > 0);
-
-  const campaignSpendTotal = campaigns.reduce((s, c) => s + c.spend, 0);
-  const adsetSpendTotal = adsets.reduce((s, a) => s + a.spend, 0);
-  const adSpendTotal = activeAds.reduce((s, a) => s + a.spend, 0);
 
   const countryRows = breakdownRows(bundle.metaBreakdowns, "country");
   const regionRows = breakdownRows(bundle.metaBreakdowns, "region");
@@ -362,9 +397,23 @@ export default async function MetaPage({
   const resultLabel = ecommerce ? "Satış" : "Lead";
   const costLabel = ecommerce ? "Satış maliyeti" : "Lead maliyeti";
   const reasons = ch.reasons;
+  const partialToday = rangeEndsToday(range.endDate);
+  const lastSyncLabel = bundle.lastCheckAt
+    ? new Intl.DateTimeFormat("tr-TR", {
+        dateStyle: "short",
+        timeStyle: "short",
+        timeZone: "Europe/Istanbul",
+      }).format(new Date(bundle.lastCheckAt))
+    : null;
 
   const cplDelta =
-    cur.conv > 0 && prev.conv > 0 ? deltaPct(d.cpa, dPrev.cpa) : null;
+    metaCpl != null && prevMetaCpl != null
+      ? deltaPct(metaCpl, prevMetaCpl)
+      : null;
+  const leadDelta =
+    totalMetaLeads > 0 || prevMetaLeads > 0
+      ? deltaPct(totalMetaLeads, prevMetaLeads)
+      : null;
   const prevByName = new Map(
     metaPrevious.campaigns.map((c) => [c.campaignId ?? c.campaign, c]),
   );
@@ -374,24 +423,19 @@ export default async function MetaPage({
   const dClicks = compareOn ? deltaPct(cur.clicks, prev.clicks) : null;
   const dImpr = compareOn ? deltaPct(cur.impr, prev.impr) : null;
   const dCtr = compareOn ? deltaPct(d.ctr, dPrev.ctr) : null;
-  const dCpl = compareOn ? cplDelta : null;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p
-            className="text-[11px] font-semibold uppercase tracking-[0.14em]"
-            style={{ color: META_COLOR }}
-          >
-            Meta · Facebook & Instagram · {model.typeLabel}
+          <h1 className="text-2xl font-semibold tracking-tight text-panel-fg">
+            Meta reklamları
+          </h1>
+          <p className="mt-1 text-sm text-panel-fg-secondary">
+            {range.label}
+            {lastSyncLabel ? ` · Son güncelleme ${lastSyncLabel}` : ""}
           </p>
-          <h2 className="mt-1 text-xl font-semibold tracking-tight">
-            {ch.sectionTitle}
-          </h2>
-          <p className="mt-1 text-sm text-zinc-500">{range.label}</p>
         </div>
-        <StatusBadge status={ch.status} reasons={reasons} />
       </div>
 
       <Suspense fallback={null}>
@@ -416,11 +460,11 @@ export default async function MetaPage({
             currency={currency}
             spend={cur.spend}
             spendDelta={dSpend}
-            results={cur.conv}
-            resultsDelta={dConv}
+            results={ecommerce ? cur.conv : totalMetaLeads}
+            resultsDelta={ecommerce ? dConv : leadDelta}
             resultLabel={resultLabel}
-            costPerResult={cur.conv > 0 ? d.cpa : null}
-            costDelta={dCpl}
+            costPerResult={ecommerce ? (cur.conv > 0 ? d.cpa : null) : metaCpl}
+            costDelta={ecommerce ? (cur.conv > 0 && prev.conv > 0 ? deltaPct(d.cpa, dPrev.cpa) : null) : cplDelta}
             leadMode={!ecommerce}
           />
 
@@ -448,7 +492,8 @@ export default async function MetaPage({
                 currency={currency}
                 total={cur.spend}
                 delta={dSpend}
-                invert
+                neutral
+                lastIsPartial={partialToday}
                 variant="light"
               />
             </div>
@@ -457,6 +502,7 @@ export default async function MetaPage({
                 title="Yerleşime göre harcama"
                 data={breakdownRows(bundle.metaBreakdowns, "placement")}
                 centerLabel="Harcama"
+                centerTotal={cur.spend}
                 format="money"
                 currency={currency}
                 variant="light"
@@ -464,29 +510,32 @@ export default async function MetaPage({
             </div>
           </div>
 
-          <div className="grid items-stretch gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid items-stretch gap-4 sm:grid-cols-3">
             <StatTile
+              size="lg"
               label="Harcama"
               value={formatTry(cur.spend, currency)}
               delta={dSpend}
-              invert
-              values={series.map((p) => p.spend)}
-              prevValues={compareOn ? ps.map((p) => p.spend) : undefined}
-              tipFormat="money"
-              color="#1c2057"
+              neutral
             />
             <StatTile
+              size="lg"
               label={resultLabel}
               value={
-                ecommerce ? formatNumber(cur.conv, 0) : formatLead(cur.conv)
+                ecommerce
+                  ? formatNumber(cur.conv, 0)
+                  : formatLead(totalMetaLeads)
               }
-              delta={dConv}
-              values={series.map((p) => p.conv)}
-              prevValues={compareOn ? ps.map((p) => p.conv) : undefined}
-              color="#1c2057"
+              delta={ecommerce ? dConv : leadDelta}
+              hint={
+                !ecommerce && (messageLeads > 0 || formLeadsTotal > 0)
+                  ? `${formatLead(messageLeads || (cur.messages ?? 0))} mesaj · ${formatLead(formLeadsTotal || (cur.formLeads ?? 0))} form`
+                  : undefined
+              }
             />
             {ecommerce ? (
               <StatTile
+                size="lg"
                 label="Getiri (ROAS)"
                 value={cur.spend > 0 ? `${formatNumber(d.roas, 2)}x` : "—"}
                 delta={
@@ -494,100 +543,37 @@ export default async function MetaPage({
                     ? deltaPct(d.roas, dPrev.roas)
                     : null
                 }
-                values={series.map((p) =>
-                  p.spend > 0 ? p.convValue / p.spend : 0,
-                )}
-                prevValues={
-                  compareOn
-                    ? ps.map((p) => (p.spend > 0 ? p.convValue / p.spend : 0))
-                    : undefined
-                }
-                tipFormat="multiplier"
-                color="#1c2057"
               />
             ) : (
               <StatTile
+                size="lg"
                 label={costLabel}
-                value={cur.conv > 0 ? formatTry(d.cpa, currency) : "—"}
-                delta={dCpl}
+                value={metaCpl != null ? formatTry(metaCpl, currency) : "—"}
+                delta={cplDelta}
                 invert
-                values={series.map((p) => (p.conv > 0 ? p.spend / p.conv : 0))}
-                prevValues={
-                  compareOn
-                    ? ps.map((p) => (p.conv > 0 ? p.spend / p.conv : 0))
-                    : undefined
-                }
-                tipFormat="money"
-                color="#1c2057"
-              />
-            )}
-            <StatTile
-              label="Tıklama"
-              value={formatNumber(cur.clicks)}
-              delta={dClicks}
-              values={series.map((p) => p.clicks)}
-              prevValues={compareOn ? ps.map((p) => p.clicks) : undefined}
-              color="#1c2057"
-            />
-            <StatTile
-              label="Gösterim"
-              value={formatNumber(cur.impr)}
-              delta={dImpr}
-              values={series.map((p) => p.impr)}
-              prevValues={compareOn ? ps.map((p) => p.impr) : undefined}
-              color="#1c2057"
-            />
-            <StatTile
-              label="Tıklama oranı"
-              value={`${formatNumber(d.ctr, 2)}%`}
-              delta={dCtr}
-              values={series.map((p) =>
-                p.impr > 0 ? (p.clicks / p.impr) * 100 : 0,
-              )}
-              prevValues={
-                compareOn
-                  ? ps.map((p) =>
-                      p.impr > 0 ? (p.clicks / p.impr) * 100 : 0,
-                    )
-                  : undefined
-              }
-              tipFormat="rate"
-              color="#1c2057"
-            />
-            {!ecommerce ? (
-              <>
-                <StatTile label="Form lead" value={formatLead(formLeads)} />
-                <StatTile label="Mesaj" value={formatLead(waLeads)} />
-                <StatTile
-                  label="Erişim"
-                  value={cur.reach != null ? formatNumber(cur.reach) : "—"}
-                  delta={
-                    compareOn && cur.reach != null && prev.reach != null
-                      ? deltaPct(cur.reach, prev.reach)
-                      : null
-                  }
-                  values={series.map((p) => p.reach)}
-                  prevValues={compareOn ? ps.map((p) => p.reach) : undefined}
-                  color="#1c2057"
-                />
-              </>
-            ) : (
-              <StatTile
-                label={costLabel}
-                value={cur.conv > 0 ? formatTry(d.cpa, currency) : "—"}
-                delta={dCpl}
-                invert
-                values={series.map((p) => (p.conv > 0 ? p.spend / p.conv : 0))}
-                prevValues={
-                  compareOn
-                    ? ps.map((p) => (p.conv > 0 ? p.spend / p.conv : 0))
-                    : undefined
-                }
-                tipFormat="money"
-                color="#1c2057"
               />
             )}
           </div>
+          <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-panel-md border border-panel-border bg-panel-border sm:grid-cols-4">
+            {(
+              [
+                ["Gösterim", formatNumber(cur.impr)],
+                [
+                  "Erişim",
+                  cur.reach != null ? formatNumber(cur.reach) : "—",
+                ],
+                ["Tıklama", formatNumber(cur.clicks)],
+                ["Tıklama oranı", `%${formatNumber(d.ctr, 2)}`],
+              ] as const
+            ).map(([k, v]) => (
+              <div key={k} className="bg-panel-surface px-4 py-3">
+                <dt className="text-xs text-panel-fg-secondary">{k}</dt>
+                <dd className="mt-1 text-lg font-semibold tabular-nums text-panel-fg">
+                  {v}
+                </dd>
+              </div>
+            ))}
+          </dl>
 
           <div className="grid items-stretch gap-4 lg:grid-cols-5">
             <div className="h-full lg:col-span-3">
@@ -595,10 +581,11 @@ export default async function MetaPage({
                 title={`Günlük ${resultLabel.toLowerCase()}`}
                 data={cmp(series, ps, "conv")}
                 format="count"
-                total={cur.conv}
-                delta={dConv}
+                total={ecommerce ? cur.conv : totalMetaLeads}
+                delta={ecommerce ? dConv : leadDelta}
+                lastIsPartial={partialToday}
                 variant="light"
-                color="#1c2057"
+                color="var(--panel-meta)"
                 height={240}
               />
             </div>
@@ -632,13 +619,11 @@ export default async function MetaPage({
           <div className="grid items-stretch gap-4 lg:grid-cols-2">
             <LabeledBarChart
               title="Yaş gruplarına göre harcama"
-              data={breakdownRows(bundle.metaBreakdowns, "age").sort((a, b) =>
-                a.name.localeCompare(b.name),
-              )}
+              data={sortAgeRows(breakdownRows(bundle.metaBreakdowns, "age"))}
               format="money"
               currency={currency}
               variant="light"
-              color="#1c2057"
+              color="var(--panel-meta)"
               max={null}
             />
             {campaigns.length > 0 ? (
@@ -651,56 +636,11 @@ export default async function MetaPage({
                 format="money"
                 currency={currency}
                 variant="light"
-                color="#1c2057"
+                color="var(--panel-meta)"
                 layout="horizontal"
                 max={null}
               />
             ) : null}
-          </div>
-
-          {/* Seviye toplamları */}
-          <div className="rounded-xl border border-zinc-200 bg-white p-4">
-            <h3 className="text-sm font-semibold text-zinc-800">
-              Seviye toplamları
-            </h3>
-            <p className="mt-1 text-[11px] text-zinc-500">
-              Dönem içi kampanya / set / reklam harcama özeti
-            </p>
-            <div className="mt-4 grid gap-3 sm:grid-cols-3">
-              <div className="rounded-lg bg-zinc-50 px-3 py-3">
-                <p className="text-[11px] font-medium uppercase tracking-wide text-zinc-500">
-                  Kampanyalar
-                </p>
-                <p className="mt-1 text-xl font-semibold tabular-nums text-zinc-900">
-                  {formatTry(campaignSpendTotal, currency)}
-                </p>
-                <p className="mt-0.5 text-sm text-zinc-500">
-                  {campaigns.length} kampanya
-                </p>
-              </div>
-              <div className="rounded-lg bg-zinc-50 px-3 py-3">
-                <p className="text-[11px] font-medium uppercase tracking-wide text-zinc-500">
-                  Reklam setleri
-                </p>
-                <p className="mt-1 text-xl font-semibold tabular-nums text-zinc-900">
-                  {formatTry(adsetSpendTotal, currency)}
-                </p>
-                <p className="mt-0.5 text-sm text-zinc-500">
-                  {adsets.length} set
-                </p>
-              </div>
-              <div className="rounded-lg bg-zinc-50 px-3 py-3">
-                <p className="text-[11px] font-medium uppercase tracking-wide text-zinc-500">
-                  Aktif reklamlar
-                </p>
-                <p className="mt-1 text-xl font-semibold tabular-nums text-zinc-900">
-                  {formatTry(adSpendTotal, currency)}
-                </p>
-                <p className="mt-0.5 text-sm text-zinc-500">
-                  {activeAds.length} reklam
-                </p>
-              </div>
-            </div>
           </div>
 
           {hasFunnel ? (
@@ -793,13 +733,13 @@ export default async function MetaPage({
             }
             rows={adsets.map((s) => {
               const form = s.formLeads ?? 0;
-              const msg =
-                (s.messages ?? 0) > 0
-                  ? (s.messages ?? 0)
-                  : form > 0
-                    ? 0
-                    : s.conv;
-              const primary = msg > 0 ? msg : form;
+              const msg = s.messages ?? 0;
+              const leads = metaLeads({
+                messages: msg,
+                formLeads: form,
+                conv: s.conv,
+              });
+              const cpl = costPerLead(s.spend, leads);
               return {
                 key: s.adsetId,
                 cells: ecommerce
@@ -808,7 +748,7 @@ export default async function MetaPage({
                       s.campaignName,
                       formatTry(s.spend, currency),
                       formatNumber(s.clicks),
-                      formatNumber(s.conv, 1),
+                      formatNumber(s.conv, 0),
                     ]
                   : [
                       s.adsetName,
@@ -816,7 +756,7 @@ export default async function MetaPage({
                       formatTry(s.spend, currency),
                       formatLead(msg),
                       formatLead(form),
-                      primary > 0 ? formatTry(s.spend / primary, currency) : "—",
+                      cpl != null ? formatTry(cpl, currency) : "—",
                     ],
               };
             })}

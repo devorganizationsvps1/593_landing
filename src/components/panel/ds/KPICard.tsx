@@ -162,27 +162,39 @@ export function KPICard({
 export function DeltaBadge({
   value,
   invert,
+  neutral,
 }: {
   value: number;
+  /** true → artış kötü (maliyet). */
   invert?: boolean;
+  /** Yönsüz metrik (harcama, gösterim) — her zaman gri. */
+  neutral?: boolean;
 }) {
-  const good = invert ? value < 0 : value > 0;
-  const bad = invert ? value > 0 : value < 0;
   const Icon = value >= 0 ? TrendingUp : TrendingDown;
-  const tone = good
-    ? "bg-panel-ok-bg text-panel-ok"
-    : bad
-      ? "bg-panel-critical-bg text-panel-critical"
-      : "bg-panel-surface-muted text-panel-fg-secondary";
-  const sign = value > 0 ? "+" : "";
+  let tone: string;
+  if (neutral || value === 0) {
+    tone = "bg-panel-neutral-bg text-panel-neutral";
+  } else {
+    const good = invert ? value < 0 : value > 0;
+    const bad = invert ? value > 0 : value < 0;
+    tone = good
+      ? "bg-panel-ok-bg text-panel-ok"
+      : bad
+        ? "bg-panel-critical-bg text-panel-critical"
+        : "bg-panel-neutral-bg text-panel-neutral";
+  }
+  const pct = new Intl.NumberFormat("tr-TR", {
+    style: "percent",
+    maximumFractionDigits: 1,
+    signDisplay: "exceptZero",
+  }).format(value / 100);
 
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${tone}`}
+      className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-semibold tabular-nums ${tone}`}
     >
       <Icon className="size-3" aria-hidden strokeWidth={2.5} />
-      {sign}
-      {value.toFixed(1)}%
+      {pct}
     </span>
   );
 }

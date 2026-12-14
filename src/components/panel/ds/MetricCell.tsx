@@ -29,19 +29,20 @@ export function MetricCell({
   const isUnknown =
     value == null || value === "" || value === "—" || kind === "unknown";
   const invert = deltaInvertFor(goodDirection);
+  const neutral = goodDirection === "neutral";
   const isMultiplier = kind === "multiplier";
 
   return (
     <div className="rounded-panel-md border border-panel-border/80 bg-panel-surface px-3.5 py-3 shadow-panel">
       <div
         className={[
-          "flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.1em]",
+          "flex items-center gap-1 text-xs font-medium",
           isMultiplier ? "text-amber-800" : "text-panel-fg-secondary",
         ].join(" ")}
       >
         <span>{label}</span>
         {isMultiplier ? (
-          <span className="text-[9px] font-bold normal-case">×</span>
+          <span className="text-[9px] font-bold">×</span>
         ) : null}
         <MetricHelpTooltip metricKey={metricKey} label={label} />
       </div>
@@ -60,11 +61,11 @@ export function MetricCell({
       <div className="mt-1 flex flex-wrap items-center gap-1.5">
         {!isUnknown && delta != null ? (
           <>
-            <DeltaBadge value={delta} invert={invert} />
-            <span className="text-[10px] text-panel-fg-muted">önceki</span>
+            <DeltaBadge value={delta} invert={invert} neutral={neutral} />
+            <span className="text-xs text-panel-fg-secondary">önceki</span>
           </>
         ) : hint ? (
-          <p className="text-[10px] leading-4 text-panel-fg-muted">{hint}</p>
+          <p className="text-xs leading-4 text-panel-fg-secondary">{hint}</p>
         ) : null}
       </div>
     </div>

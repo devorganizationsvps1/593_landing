@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { headers } from "next/headers";
 import PeriodFilterBar from "@/components/panel/PeriodFilterBar";
-import { StatusBadge } from "@/components/panel/StatusBadge";
+import { EmptyState } from "@/components/panel/ds/EmptyState";
 import { GscQueryBarChart, GscTrendChart } from "@/components/panel/charts";
 import { KPICard, DataTable } from "@/components/panel/ds";
 import { resolvePanelTenant } from "@/lib/panel/data";
@@ -129,10 +129,29 @@ export default async function SearchConsolePage({
       mode = "live";
     } catch (err) {
       liveError = err instanceof Error ? err.message : String(err);
+      console.error("[gsc]", slug, liveError);
       queryRows = [];
       dailyRows = [];
       mode = "empty";
     }
+  }
+
+  const ready = mode === "live" || mode === "mock";
+  if (!ready) {
+    return (
+      <div className="space-y-5">
+        <header>
+          <h1 className="text-2xl font-semibold tracking-tight text-panel-fg">
+            Google arama
+          </h1>
+          <p className="mt-1 text-sm text-panel-fg-secondary">{range.label}</p>
+        </header>
+        <EmptyState
+          title="Google arama verileri hazırlanıyor"
+          description="Bu bölüm, sitenizin Google arama görünürlüğünü gösterecek. Bağlantı tamamlanınca burada görünecek."
+        />
+      </div>
+    );
   }
 
   const totalClicks = queryRows.reduce((s, r) => s + r.clicks, 0);
@@ -169,95 +188,58 @@ export default async function SearchConsolePage({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold tracking-tight">
-            Search Console
-          </h2>
-          <p className="mt-1 text-sm text-zinc-500">
-            Organik tıklama · gösterim · CTR · ortalama konum · sorgular
-          </p>
-        </div>
-        <StatusBadge
-          status={liveError || !siteUrl ? "unknown" : "ok"}
-          reasons={
-            liveError
-              ? ["Search Console verisi şu an okunamıyor"]
-              : !siteUrl
-                ? ["Search Console site adresi bağlı değil"]
-                : []
-          }
-          label={
-            liveError
-              ? "Kontrol edilemedi"
-              : !siteUrl
-                ? "Site URL eksik"
-                : mode === "mock"
-                  ? "Mock"
-                  : "Canlı"
-          }
-        />
-      </div>
+      <header>
+        <h1 className="text-2xl font-semibold tracking-tight text-panel-fg">
+          Google arama
+        </h1>
+        <p className="mt-1 text-sm text-panel-fg-secondary">
+          {range.label} · Organik tıklama, gösterim ve sorgular
+        </p>
+      </header>
 
       <Suspense fallback={null}>
         <PeriodFilterBar label={range.label} />
       </Suspense>
 
-      {!siteUrl ? (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          TenantMapping.gscSiteUrl eşleştirilmemiş.
-        </div>
-      ) : null}
-
-      {liveError ? (
-        <div className="rounded-lg border border-zinc-200 bg-zinc-100 px-4 py-3 text-sm text-zinc-700">
-          GSC API: {liveError} — sonuç listesi boş bırakıldı (sıfır / mock
-          uydurulmadı).
-        </div>
-      ) : null}
-
-      {!hasData && !liveError && siteUrl && mode !== "mock" ? (
-        <p className="text-sm text-zinc-500">Bu dönem için sorgu yok.</p>
-      ) : null}
-
-      {/* Tier 1 — organik kuzey yıldızı (veri yoksa Kontrol edilemedi) */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <KPICard
-          tier={1}
-          metricKey="gscClicks"
-          kind="count"
-          accent="var(--panel-google-blue)"
-          value={hasData ? formatNumber(periodClicks) : null}
-          hint={
-            hasData ? (
-              <span className="text-[11px] text-panel-fg-secondary">
-                {queryRows.length} sorgu satırı
-              </span>
-            ) : null
-          }
-          goodDirection="up"
+      {!hasData ? (
+        <EmptyState
+          title="Bu dönem için sorgu yok"
+          description="Seçilen tarih aralığında Google arama verisi bulunamadı."
         />
-        <KPICard
-          tier={1}
-          metricKey="gscImpressions"
-          kind="count"
-          accent="var(--panel-google-blue)"
-          value={hasData ? formatNumber(periodImpr) : null}
-          goodDirection="up"
-        />
-        <KPICard
-          tier={1}
-          metricKey="gscCtr"
-          kind="rate"
-          accent="var(--panel-google-blue)"
-          value={hasData ? `${formatNumber(avgCtr * 100, 2)}%` : null}
-          goodDirection="up"
-        />
-      </div>
-
-      {hasData ? (
+      ) : (
         <>
-          {/* Tier 2 — konum */}
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <KPICard
+              tier={1}
+              metricKey="gscClicks"
+              kind="count"
+              accent="var(--panel-google)"
+              value={formatNumber(periodClicks)}
+              hint={
+                <span className="text-xs text-panel-fg-secondary">
+                  {queryRows.length} sorgu satırı
+                </span>
+              }
+              goodDirection="up"
+            />
+            <KPICard
+              tier={1}
+              metricKey="gscImpressions"
+              kind="count"
+              accent="var(--panel-google)"
+              value={formatNumber(periodImpr)}
+              goodDirection="neutral"
+            />
+            <KPICard
+              tier={1}
+              metricKey="gscCtr"
+              kind="rate"
+              accent="var(--panel-google)"
+              value={`${formatNumber(avgCtr * 100, 2)}%`}
+              goodDirection="up"
+            />
+          </div>
+
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <KPICard
               tier={2}
@@ -265,7 +247,7 @@ export default async function SearchConsolePage({
               kind="count"
               value={formatNumber(avgPos, 1)}
               hint={
-                <span className="text-[11px] text-panel-fg-secondary">
+                <span className="text-xs text-panel-fg-secondary">
                   Gösterim ağırlıklı
                 </span>
               }
@@ -274,14 +256,14 @@ export default async function SearchConsolePage({
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
-            <div className="rounded-lg border border-zinc-200 bg-white p-4">
-              <p className="mb-3 text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500">
+            <div className="rounded-panel-lg border border-panel-border bg-panel-surface p-4">
+              <p className="mb-3 text-sm font-semibold text-panel-fg">
                 Günlük tıklama · gösterim
               </p>
               <GscTrendChart data={trendData} />
             </div>
-            <div className="rounded-lg border border-zinc-200 bg-white p-4">
-              <p className="mb-3 text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500">
+            <div className="rounded-panel-lg border border-panel-border bg-panel-surface p-4">
+              <p className="mb-3 text-sm font-semibold text-panel-fg">
                 En çok tıklanan sorgular
               </p>
               <GscQueryBarChart data={topQueries} />
@@ -323,7 +305,7 @@ export default async function SearchConsolePage({
             </DataTable>
           ) : null}
         </>
-      ) : null}
+      )}
     </div>
   );
 }

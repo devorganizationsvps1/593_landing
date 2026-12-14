@@ -10,6 +10,10 @@ import { resolveAdsCustomerId } from "@/lib/panel/google-ads-customer-map";
 import { resolveMetaAccountId } from "@/lib/panel/meta-ad-account-map";
 import type { TenantStatus } from "@/lib/panel/status-reasons";
 import type { MockMetaDailyPoint } from "@/lib/panel/mock-data";
+import { costPerLead, metaLeads } from "@/lib/panel/metrics/lead";
+
+const META_COLOR = "var(--panel-meta)";
+const GOOGLE_COLOR = "var(--panel-google)";
 
 export type ChannelId = "google" | "meta";
 
@@ -192,15 +196,33 @@ function buildChannel(
         : "Web Sitesi Form/İletişim Reklamları"
       : ecommerce
         ? "Google Ads — alışveriş & arama"
-        : "Google Ads — lead & arama";
+        : "Google Ads — arama & dönüşüm";
+
+  const curConv = unknown
+    ? 0
+    : id === "meta" && !ecommerce
+      ? metaLeads({
+          messages: current.messages,
+          formLeads: current.formLeads,
+          conv: current.conv,
+        })
+      : current.conv;
+  const prevConvCount =
+    id === "meta" && !ecommerce
+      ? metaLeads({
+          messages: previous.messages,
+          formLeads: previous.formLeads,
+          conv: previous.conv,
+        })
+      : previous.conv;
+  const cpl = costPerLead(current.spend, curConv);
 
   return {
     id,
-    label: id === "meta" ? "Meta Ads" : "Google Ads",
+    label: id === "meta" ? "Meta reklamları" : "Google reklamları",
     short: id === "meta" ? "Meta" : "Google",
     sectionTitle,
-    // Google mavi · Meta mor — pasta/trend grafiklerinde ayırt edilsin
-    color: id === "meta" ? "#7C3AED" : "#4285F4",
+    color: id === "meta" ? META_COLOR : GOOGLE_COLOR,
     status,
     statusNote: note,
     reasons,
@@ -210,19 +232,23 @@ function buildChannel(
     impr: unknown ? 0 : current.impr,
     reach: unknown ? null : (current.reach ?? null),
     frequency: unknown ? null : (current.frequency ?? null),
-    conv: unknown ? 0 : current.conv,
+    conv: curConv,
     convValue: unknown || !ecommerce ? null : current.convValue,
     ctr: unknown ? 0 : d.ctr,
     cpc: unknown ? 0 : d.cpc,
-    costPerResult: unknown || current.conv <= 0 ? null : d.cpa,
-    costPerResultLabel: ecommerce ? "Satış maliyeti" : "Lead maliyeti",
+    costPerResult: unknown || curConv <= 0 ? null : cpl,
+    costPerResultLabel: ecommerce
+      ? "Satış maliyeti"
+      : id === "google"
+        ? "Dönüşüm maliyeti"
+        : "Lead maliyeti",
     roas: unknown || !ecommerce ? null : d.roas,
     showRoas: ecommerce,
     showRevenue: ecommerce,
     prevSpend: previous.spend,
-    prevConv: previous.conv,
+    prevConv: prevConvCount,
     spendDelta: unknown ? null : deltaPct(current.spend, previous.spend),
-    convDelta: unknown ? null : deltaPct(current.conv, previous.conv),
+    convDelta: unknown ? null : deltaPct(curConv, prevConvCount),
     campaigns: unknown
       ? []
       : campaigns.filter((c) => {
@@ -440,11 +466,11 @@ export function buildPresentation(
       : null;
 
   const mix = [
-    ...(google.status !== "unknown" && gSpend > 0
-      ? [{ name: "Google", value: gSpend, color: "#4285F4" }]
-      : []),
     ...(meta.status !== "unknown" && mSpend > 0
-      ? [{ name: "Meta", value: mSpend, color: "#7C3AED" }]
+      ? [{ name: "Meta", value: mSpend, color: META_COLOR }]
+      : []),
+    ...(google.status !== "unknown" && gSpend > 0
+      ? [{ name: "Google", value: gSpend, color: GOOGLE_COLOR }]
       : []),
   ];
 
@@ -494,7 +520,8 @@ export function buildPresentation(
     totalReach: mUnk ? null : meta.reach,
     prev: {
       spend: (gUnk ? 0 : bundle.previous.account.spend) + (mUnk ? 0 : bundle.metaPrevious.account.spend),
-      conv: (gUnk ? 0 : bundle.previous.account.conv) + (mUnk ? 0 : bundle.metaPrevious.account.conv),
+      conv:
+        (gUnk ? 0 : google.prevConv) + (mUnk ? 0 : meta.prevConv),
       clicks: (gUnk ? 0 : bundle.previous.account.clicks) + (mUnk ? 0 : bundle.metaPrevious.account.clicks),
       impr: (gUnk ? 0 : bundle.previous.account.impr) + (mUnk ? 0 : bundle.metaPrevious.account.impr),
       revenue:
@@ -531,6 +558,6 @@ export const METRIC_HELP = {
 
 /** Kanal marka renkleri — sunum pasta/trend + sayfa grafikleri. */
 export const CHANNEL_BRAND = {
-  google: "#4285F4",
-  meta: "#7C3AED",
+  google: GOOGLE_COLOR,
+  meta: META_COLOR,
 } as const;

@@ -57,7 +57,11 @@ export default async function PanelHomePage({
         <PeriodFilterBar label={range.label} />
       </Suspense>
 
-      <PresentationDashboard model={model} compare={compareOn} />
+      <PresentationDashboard
+        model={model}
+        compare={compareOn}
+        periodEndYmd={range.endDate}
+      />
     </div>
   );
 }

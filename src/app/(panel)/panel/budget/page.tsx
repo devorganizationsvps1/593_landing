@@ -1,7 +1,6 @@
 import { headers } from "next/headers";
 import { Suspense } from "react";
 import PeriodFilterBar from "@/components/panel/PeriodFilterBar";
-import { StatusBadge } from "@/components/panel/StatusBadge";
 import { ChartCard } from "@/components/panel/ds";
 import { StatTile } from "@/components/panel/ds/viz";
 import { SpendTrendChart } from "@/components/panel/charts";
@@ -10,8 +9,6 @@ import { requireBundle } from "@/lib/panel/data";
 import { formatTry } from "@/lib/panel/format";
 import { resolvePanelDateRange } from "@/lib/panel/period";
 import { bucketSeries } from "@/lib/panel/presentation";
-import { loadTenantStatus } from "@/lib/panel/tenant-status";
-
 export default async function BudgetPage({
   searchParams,
 }: {
@@ -25,7 +22,7 @@ export default async function BudgetPage({
     requireBundle(slug, { from: range.startDate, to: range.endDate }),
     loadBrandBudgetPlan(slug, { from: range.startDate, to: range.endDate }),
   ]);
-  const status = await loadTenantStatus(bundle, budgetPlan);
+  void budgetPlan;
   const { tenant, periodSpend, current, metaCurrent } = bundle;
   const googleSpend = current.account.spend;
   const metaSpend = metaCurrent.account.spend;
@@ -33,7 +30,6 @@ export default async function BudgetPage({
   // Harcama varsa göster — Meta/GTM hatası bütçeyi kilitlemez.
   const spent =
     periodSpend > 0 || googleSpend > 0 || metaSpend > 0 ? periodSpend : null;
-  const reasons = status.overall.reasons.map((r) => r.text);
   const gSeries = bucketSeries(bundle.googleDaily ?? [], range.startDate, range.endDate);
   const mSeries = bucketSeries(bundle.metaDaily, range.startDate, range.endDate);
   const daily = gSeries.map((g, i) => ({
@@ -48,15 +44,13 @@ export default async function BudgetPage({
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold tracking-tight">Bütçe</h2>
-          <p className="mt-1 text-sm text-zinc-500">
-            Meta ve Google harcaması
+          <h1 className="text-2xl font-semibold tracking-tight text-panel-fg">
+            Bütçe
+          </h1>
+          <p className="mt-1 text-sm text-panel-fg-secondary">
+            {range.label} · Meta ve Google harcaması
           </p>
         </div>
-        <StatusBadge
-          status={spent === null ? "unknown" : status.overall.status}
-          reasons={reasons}
-        />
       </div>
 
       <Suspense fallback={null}>
@@ -64,9 +58,9 @@ export default async function BudgetPage({
       </Suspense>
 
       {spent === null ? (
-        <div className="rounded-lg border border-zinc-200 bg-zinc-100 px-4 py-3 text-sm text-zinc-700">
-          Harcama verisi alınamadı — durum: <strong>Kontrol edilemedi</strong>{" "}
-          (sıfır yazılmadı).
+        <div className="rounded-lg border border-panel-border bg-panel-surface-muted px-4 py-3 text-sm text-panel-fg-secondary">
+          Harcama verisi henüz hazır değil. Bağlantı tamamlanınca burada
+          görünecek.
         </div>
       ) : null}
 

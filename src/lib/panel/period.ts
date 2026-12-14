@@ -69,6 +69,11 @@ const RELATIVE_MONTHS: Partial<Record<PanelPeriod, number>> = {
   "12": 12,
 };
 
+/** Seçili aralığın son günü İstanbul’da bugün mü (yarım gün grafik). */
+export function rangeEndsToday(endDateYmd: string, todayYmd?: string): boolean {
+  return endDateYmd === (todayYmd ?? istanbulYmd(new Date()));
+}
+
 export function parsePanelPeriod(raw: string | undefined | null): PanelPeriod {
   if (
     raw === "today" ||

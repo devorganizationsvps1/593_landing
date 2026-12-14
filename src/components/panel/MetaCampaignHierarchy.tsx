@@ -3,7 +3,8 @@
 import { useMemo, useState } from "react";
 import CreativeImage from "@/components/panel/CreativeImage";
 import { META_COLOR } from "@/components/panel/ds/chart-theme";
-import { formatNumber, formatTry } from "@/lib/panel/format";
+import { formatLead, formatNumber, formatTry } from "@/lib/panel/format";
+import { costPerLead, metaLeads } from "@/lib/panel/metrics/lead";
 import type {
   MockCampaignMetric,
   MockMetaAdPerformance,
@@ -60,11 +61,11 @@ function outcomeLine(
   messages: number,
   conv: number,
 ): string {
-  if (ecommerce) return `${formatNumber(conv, 1)} satış`;
+  if (ecommerce) return `${formatNumber(conv, 0)} satış`;
   const parts: string[] = [];
-  if (messages > 0) parts.push(`${formatNumber(messages, 1)} mesaj`);
-  if (formLeads > 0) parts.push(`${formatNumber(formLeads, 1)} form`);
-  if (parts.length === 0 && conv > 0) parts.push(`${formatNumber(conv, 1)} mesaj`);
+  if (messages > 0) parts.push(`${formatLead(messages)} mesaj`);
+  if (formLeads > 0) parts.push(`${formatLead(formLeads)} form`);
+  if (parts.length === 0 && conv > 0) parts.push(`${formatLead(conv)} talep`);
   return parts.length > 0 ? parts.join(" · ") : "sonuç yok";
 }
 
@@ -89,8 +90,9 @@ function MetricStrip({
   messages: number;
   currency: string;
 }) {
-  const msg = messages > 0 ? messages : formLeads > 0 ? 0 : conv;
+  const msg = messages;
   const form = formLeads;
+  const leads = metaLeads({ messages: msg, formLeads: form, conv });
   const items: Array<{ label: string; value: string }> = [
     { label: "Harcama", value: formatTry(spend, currency) },
     { label: "Tıklama", value: formatNumber(clicks) },
@@ -99,18 +101,20 @@ function MetricStrip({
     items.push({ label: "Erişim", value: formatNumber(reach) });
   }
   if (ecommerce) {
-    items.push({ label: "Satış", value: formatNumber(conv, 1) });
+    items.push({ label: "Satış", value: formatNumber(conv, 0) });
     items.push({
       label: "Getiri",
       value: spend > 0 && convValue > 0 ? `${formatNumber(convValue / spend, 2)}x` : "—",
     });
   } else {
-    items.push({ label: "Mesaj", value: formatNumber(msg, 1) });
-    items.push({ label: "Form lead", value: formatNumber(form, 1) });
-    const primary = msg > 0 ? msg : form;
-    const cpa = costOf(spend, primary);
+    items.push({ label: "Lead", value: formatLead(leads) });
     items.push({
-      label: msg > 0 ? "Mesaj maliyeti" : form > 0 ? "Form maliyeti" : "Maliyet",
+      label: "Mesaj · form",
+      value: `${formatLead(msg)} · ${formatLead(form)}`,
+    });
+    const cpa = costPerLead(spend, leads);
+    items.push({
+      label: "Lead maliyeti",
       value: cpa != null ? formatTry(cpa, currency) : "—",
     });
   }
@@ -139,12 +143,14 @@ function AdCreativeCard({
   ecommerce: boolean;
   currency: string;
 }) {
-  const msg =
-    ad.messages > 0 ? ad.messages : ad.formLeads > 0 ? 0 : ad.conv;
-  const cpa = costOf(
-    ad.spend,
-    ecommerce ? ad.conv : msg > 0 ? msg : ad.formLeads,
-  );
+  const leads = metaLeads({
+    messages: ad.messages,
+    formLeads: ad.formLeads,
+    conv: ad.conv,
+  });
+  const cpa = ecommerce
+    ? costOf(ad.spend, ad.conv)
+    : costPerLead(ad.spend, leads);
   return (
     <article className="w-[11.5rem] shrink-0 overflow-hidden rounded-xl border border-zinc-200 bg-white sm:w-[13rem]">
       <div className="relative bg-zinc-100">

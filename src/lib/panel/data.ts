@@ -130,10 +130,12 @@ function sumCampaigns(
       convValue: acc.convValue + c.convValue,
       allConv:
         c.allConv != null ? (acc.allConv ?? 0) + c.allConv : acc.allConv,
+      formLeads: (acc.formLeads ?? 0) + (c.formLeads ?? 0),
+      messages: (acc.messages ?? 0) + (c.messages ?? 0),
       reach: hasReach ? (acc.reach ?? 0) + (c.reach ?? 0) : undefined,
       frequency: undefined,
     }),
-    { ...EMPTY_ACCOUNT, campaign: label },
+    { ...EMPTY_ACCOUNT, campaign: label, formLeads: 0, messages: 0 },
   );
 }
 

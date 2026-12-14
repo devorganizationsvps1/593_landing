@@ -4,7 +4,6 @@ import { formatLead, formatNumber, formatTry } from "@/lib/panel/format";
 import { GoogleAdsMark, MetaMark } from "./BrandMarks";
 import { EmptyState } from "./EmptyState";
 import { MetricCell } from "./MetricCell";
-import { StatusBadge } from "./StatusBadge";
 
 /**
  * Meta / Google provider kartı — simetrik metrik seti (lead veya ecom).
@@ -20,12 +19,13 @@ export function ChannelCard({
 }) {
   const unknown = channel.status === "unknown";
   const isMeta = channel.id === "meta";
-  const accent = isMeta ? "var(--panel-meta)" : "var(--panel-google-blue)";
+  const accent = isMeta ? "var(--panel-meta)" : "var(--panel-google)";
   const leadMode = !channel.showRevenue;
+  const googleLeadMode = !isMeta && leadMode;
 
   return (
     <section
-      className="rounded-panel-lg border border-zinc-200 bg-white shadow-panel"
+      className="rounded-panel-lg border border-panel-border bg-panel-surface shadow-panel"
       style={{ borderTopWidth: 3, borderTopColor: accent }}
     >
       <header className="flex flex-wrap items-start gap-3 border-b border-panel-border px-5 py-4 sm:px-6">
@@ -38,10 +38,7 @@ export function ChannelCard({
             )}
           </span>
           <div className="min-w-0">
-            <p
-              className="text-[11px] font-semibold uppercase tracking-[0.14em]"
-              style={{ color: accent }}
-            >
+            <p className="text-xs font-medium" style={{ color: accent }}>
               {channel.label}
             </p>
             <h3 className="mt-0.5 text-base font-semibold tracking-tight text-panel-fg">
@@ -49,7 +46,6 @@ export function ChannelCard({
             </h3>
           </div>
         </div>
-        <StatusBadge status={channel.status} reasons={channel.reasons} />
       </header>
 
       <div className="px-5 py-5 sm:px-6">
@@ -63,9 +59,9 @@ export function ChannelCard({
 
         {unknown ? (
           <EmptyState
-            variant="unknown"
-            title="Kontrol edilemedi"
-            description="Bağlantı veya sync sorunu — rakamlar kasıtlı olarak boş (0 uydurulmadı)."
+            variant="empty"
+            title="Veri hazırlanıyor"
+            description="Bağlantı tamamlanınca bu kanalın rakamları burada görünecek."
           />
         ) : (
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
@@ -75,11 +71,11 @@ export function ChannelCard({
               metricKey="spend"
               value={formatTry(channel.spend, currency)}
               delta={channel.spendDelta}
-              goodDirection="down"
+              goodDirection="neutral"
             />
             <MetricCell
               kind="count"
-              label={leadMode ? "Lead" : "Dönüşüm"}
+              label={googleLeadMode ? "Dönüşüm" : leadMode ? "Lead" : "Dönüşüm"}
               metricKey="conversions"
               value={
                 leadMode
@@ -88,31 +84,50 @@ export function ChannelCard({
               }
               delta={channel.convDelta}
               goodDirection="up"
-            />
-            <MetricCell
-              kind="money"
-              label={channel.costPerResultLabel}
-              metricKey={
-                channel.costPerResultLabel.includes("Lead") ? "cpl" : "cpa"
+              hint={
+                googleLeadMode
+                  ? "Randevu sayfası ziyaretleri ve arama dahil."
+                  : undefined
               }
-              value={
-                channel.costPerResult != null
-                  ? formatTry(channel.costPerResult, currency)
-                  : null
-              }
-              goodDirection="down"
             />
+            {googleLeadMode ? (
+              <div className="rounded-panel-md border border-panel-border/80 bg-panel-surface px-3.5 py-3 shadow-panel">
+                <p className="text-xs font-medium text-panel-fg-secondary">
+                  Birim maliyet
+                </p>
+                <p className="mt-1.5 text-sm leading-5 text-panel-fg-secondary">
+                  Google dönüşümleri Meta lead&apos;leriyle aynı şekilde
+                  sayılmıyor.
+                </p>
+              </div>
+            ) : (
+              <MetricCell
+                kind="money"
+                label={channel.costPerResultLabel}
+                metricKey={
+                  channel.costPerResultLabel.includes("Lead") ? "cpl" : "cpa"
+                }
+                value={
+                  channel.costPerResult != null
+                    ? formatTry(channel.costPerResult, currency)
+                    : null
+                }
+                goodDirection="down"
+              />
+            )}
             <MetricCell
               kind="count"
               label="Tıklama"
               metricKey="clicks"
               value={formatNumber(channel.clicks)}
+              goodDirection="up"
             />
             <MetricCell
               kind="count"
               label="Gösterim"
               metricKey="impressions"
               value={formatNumber(channel.impr)}
+              goodDirection="neutral"
             />
             <MetricCell
               kind="rate"

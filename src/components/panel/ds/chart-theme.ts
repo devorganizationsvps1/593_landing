@@ -4,8 +4,9 @@
  * Metin hiçbir zaman seri renginde yazılmaz; kimliği yanındaki işaret taşır.
  */
 
-export const META_COLOR = "#0866FF";
-export const GOOGLE_COLOR = "#E37400";
+export const META_COLOR = "var(--panel-meta)";
+export const GOOGLE_COLOR = "var(--panel-google)";
+export const GA4_COLOR = "var(--panel-ga4)";
 
 /** Durum renkleri — yalnızca durum için, ikon + etiketle birlikte. */
 export const STATUS_OK = "#15803d";
@@ -54,10 +55,10 @@ export function shortDay(ymd: string): string {
   return `${ymd.slice(8, 10)}.${ymd.slice(5, 7)}`;
 }
 
-/** Önceki döneme göre yüzde değişim; taban 0 ise null. */
+/** Önceki döneme göre yüzde değişim (1 ondalık); taban 0 ise null. */
 export function deltaPct(current: number, previous: number): number | null {
   if (!Number.isFinite(previous) || previous === 0) return null;
-  return Math.round(((current - previous) / previous) * 100);
+  return Math.round(((current - previous) / previous) * 1000) / 10;
 }
 
 /** Sonuç türleri — Meta/Google renklerinden ayrı; CVD doğrulamalı (ΔE 22,9). */

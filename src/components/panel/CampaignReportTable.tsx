@@ -4,6 +4,11 @@ import { useMemo, useState } from "react";
 import { DataTable, type DataTableSortDir } from "@/components/panel/ds";
 import { DeltaCell } from "@/components/panel/ds/DeltaCell";
 import { formatLead, formatNumber, formatTry } from "@/lib/panel/format";
+import {
+  costPerLead,
+  displayCampaignName,
+  metaLeads,
+} from "@/lib/panel/metrics/lead";
 import { derivedMetrics, type MockCampaignMetric } from "@/lib/panel/mock-data";
 import { deltaPct } from "@/components/panel/ds/chart-theme";
 
@@ -41,7 +46,7 @@ function median(nums: number[]): number | null {
   return s.length % 2 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2;
 }
 
-/** Lead markada mesaj / form ayrı tutulur; ikisi de yoksa conv mesaj sayılır. */
+/** Lead markada mesaj + form = talep; ikisi yoksa conv yedek. */
 function leadOutcomes(c: MockCampaignMetric): {
   messages: number;
   form: number;
@@ -50,13 +55,13 @@ function leadOutcomes(c: MockCampaignMetric): {
   const form = c.formLeads ?? 0;
   let messages = c.messages ?? 0;
   if (messages <= 0 && form <= 0 && c.conv > 0) messages = c.conv;
-  const primary = messages > 0 ? messages : form;
+  const primary = metaLeads({ messages, formLeads: form, conv: c.conv });
   return { messages, form, primary };
 }
 
 function warnFlags(
   c: MockCampaignMetric,
-  medCpl: number | null,
+  pageAvgCpl: number | null,
   ecommerce: boolean,
   primary: number,
 ): string[] {
@@ -64,9 +69,11 @@ function warnFlags(
   if (ecommerce && c.spend >= 100 && c.conv <= 0) {
     flags.push("0 satış");
   }
-  if (!ecommerce && primary > 0 && medCpl != null && medCpl > 0) {
-    const cpl = c.spend / primary;
-    if (cpl >= medCpl * 2) flags.push("Yüksek maliyet");
+  if (!ecommerce && primary > 0 && pageAvgCpl != null && pageAvgCpl > 0) {
+    const cpl = costPerLead(c.spend, primary);
+    if (cpl != null && cpl >= pageAvgCpl * 2 && c.spend > 5000) {
+      flags.push("Yüksek maliyet");
+    }
   }
   if (ecommerce && c.spend > 0 && c.convValue / c.spend < 1 && c.conv > 0) {
     flags.push("Düşük getiri");
@@ -93,14 +100,17 @@ export function CampaignReportTable({
     !ecommerce &&
     rows.some((r) => r.formLeads != null || r.messages != null);
 
-  const medCpl = useMemo(() => {
-    const costs = rows
-      .map((r) => {
-        const primary = ecommerce ? r.conv : leadOutcomes(r).primary;
-        return primary > 0 ? r.spend / primary : null;
-      })
-      .filter((n): n is number => n != null);
-    return median(costs);
+  /** Sayfa ortalaması CPL — rozet eşiği (2×). */
+  const pageAvgCpl = useMemo(() => {
+    if (ecommerce) {
+      const costs = rows
+        .map((r) => (r.conv > 0 ? r.spend / r.conv : null))
+        .filter((n): n is number => n != null);
+      return median(costs);
+    }
+    const spend = rows.reduce((s, r) => s + r.spend, 0);
+    const leads = rows.reduce((s, r) => s + leadOutcomes(r).primary, 0);
+    return costPerLead(spend, leads);
   }, [rows, ecommerce]);
 
   const sorted = useMemo(() => {
@@ -232,13 +242,16 @@ export function CampaignReportTable({
         const pd = p ? derivedMetrics(p) : null;
         const outcomes = leadOutcomes(c);
         const prevOutcomes = p ? leadOutcomes(p) : null;
-        const flags = warnFlags(c, medCpl, ecommerce, outcomes.primary);
+        const flags = warnFlags(c, pageAvgCpl, ecommerce, outcomes.primary);
         const primary = ecommerce ? c.conv : outcomes.primary;
         const prevPrimary = p
           ? ecommerce
             ? p.conv
             : prevOutcomes!.primary
           : 0;
+        const cpl = costPerLead(c.spend, primary);
+        const prevCpl =
+          p && prevPrimary > 0 ? costPerLead(p.spend, prevPrimary) : null;
         return (
           <tr
             key={c.campaignId ?? c.campaign}
@@ -246,11 +259,11 @@ export function CampaignReportTable({
           >
             <td className="font-medium text-panel-fg">
               <span className="inline-flex flex-wrap items-center gap-1.5">
-                {c.campaign}
+                <span title={c.campaign}>{displayCampaignName(c.campaign)}</span>
                 {flags.map((f) => (
                   <span
                     key={f}
-                    className="inline-flex rounded-md border border-amber-300 bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-900"
+                    className="inline-flex rounded-md border border-amber-300 bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900"
                   >
                     {f}
                   </span>
@@ -301,14 +314,10 @@ export function CampaignReportTable({
                 </td>
                 <td className="num">
                   <DeltaCell
-                    value={
-                      primary > 0
-                        ? formatTry(c.spend / primary, currency)
-                        : "—"
-                    }
+                    value={cpl != null ? formatTry(cpl, currency) : "—"}
                     delta={
-                      pd && primary > 0 && prevPrimary > 0
-                        ? deltaPct(c.spend / primary, p!.spend / prevPrimary)
+                      cpl != null && prevCpl != null
+                        ? deltaPct(cpl, prevCpl)
                         : null
                     }
                     invert
@@ -320,9 +329,11 @@ export function CampaignReportTable({
                 <td className="num">
                   <DeltaCell
                     value={
-                      ecommerce ? formatNumber(c.conv, 0) : formatLead(c.conv)
+                      ecommerce
+                        ? formatNumber(c.conv, 0)
+                        : formatLead(primary)
                     }
-                    delta={p ? deltaPct(c.conv, p.conv) : null}
+                    delta={p ? deltaPct(primary, prevPrimary) : null}
                   />
                 </td>
                 <td className="num">
@@ -339,12 +350,10 @@ export function CampaignReportTable({
                     />
                   ) : (
                     <DeltaCell
-                      value={
-                        c.conv > 0 ? formatTry(cd.cpa, currency) : "—"
-                      }
+                      value={cpl != null ? formatTry(cpl, currency) : "—"}
                       delta={
-                        pd && c.conv > 0 && p!.conv > 0
-                          ? deltaPct(cd.cpa, pd.cpa)
+                        cpl != null && prevCpl != null
+                          ? deltaPct(cpl, prevCpl)
                           : null
                       }
                       invert
