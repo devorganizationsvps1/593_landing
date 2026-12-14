@@ -140,7 +140,13 @@ export default async function GooglePage({
   const cur = current.account;
   const prev = previous.account;
   const currency = model.currency;
-  const unknown = ch.status === "unknown";
+  const hasGoogleData =
+    current.campaigns.length > 0 ||
+    cur.spend > 0 ||
+    cur.impr > 0 ||
+    cur.clicks > 0 ||
+    (bundle.googleDaily?.length ?? 0) > 0;
+  const unknown = ch.status === "unknown" && !hasGoogleData;
   const d = derivedMetrics(cur);
   const dPrev = derivedMetrics(prev);
 

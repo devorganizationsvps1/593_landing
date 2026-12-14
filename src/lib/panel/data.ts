@@ -664,11 +664,14 @@ async function bundleFromDb(
   );
 
   // Metrik varsa göster — map/DB eksikliği veya yan kanal hatası veriyi gizlemez.
+  // Reklam/set insights da dönem verisi sayılır (yalnızca kampanya satırı boş olsa bile).
   const adsUnknown =
     tenant.googleAdsMetrics.length === 0 &&
     (adsJob?.status === "error" || adsJob?.status !== "success");
   const metaUnknown =
     tenant.metaInsights.length === 0 &&
+    tenant.metaAdInsights.length === 0 &&
+    tenant.metaAdsetInsights.length === 0 &&
     (metaJob?.status === "error" || metaJob?.status !== "success");
   const health = healthFromJobs(
     withoutDisabledJobs(tenant.syncJobs, tenant.disabledIntegrations),

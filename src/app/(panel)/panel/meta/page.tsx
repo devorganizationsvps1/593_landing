@@ -213,7 +213,16 @@ export default async function MetaPage({
   const cur = metaCurrent.account;
   const prev = metaPrevious.account;
   const currency = model.currency;
-  const unknown = ch.status === "unknown";
+  // Sync hatası olsa bile DB’de dönem metrikleri varsa ekranı aç.
+  const hasMetaData =
+    metaCurrent.campaigns.length > 0 ||
+    cur.spend > 0 ||
+    cur.impr > 0 ||
+    cur.clicks > 0 ||
+    (bundle.metaDaily?.some((d) => d.spend > 0 || (d.impr ?? 0) > 0) ??
+      false) ||
+    (bundle.metaAds?.some((a) => a.spend > 0 || a.impr > 0) ?? false);
+  const unknown = ch.status === "unknown" && !hasMetaData;
   const d = derivedMetrics(cur);
   const dPrev = derivedMetrics(prev);
 

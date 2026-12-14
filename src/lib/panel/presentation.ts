@@ -5,6 +5,7 @@ import type {
   MockTenantBundle,
 } from "@/lib/panel/mock-data";
 import { derivedMetrics, deltaPct } from "@/lib/panel/mock-data";
+import { channelHasMetrics } from "@/lib/panel/channel-metrics";
 import { resolveAdsCustomerId } from "@/lib/panel/google-ads-customer-map";
 import { resolveMetaAccountId } from "@/lib/panel/meta-ad-account-map";
 import type { TenantStatus } from "@/lib/panel/status-reasons";
@@ -94,15 +95,24 @@ function channelStatus(
   bundle: MockTenantBundle,
   provider: "google" | "meta",
 ): { status: HealthStatus; note?: string } {
+  const label = provider === "meta" ? "Meta" : "Google";
+  const hasData = channelHasMetrics(bundle, provider);
   const job = bundle.syncJobs.find((j) =>
     provider === "meta"
       ? j.provider === "meta" && j.service === "insights"
       : j.provider === "google" && j.service === "ads",
   );
   if (job?.status === "error") {
+    // DB’de dönem verisi varsa ekranı gizleme — uyarı ile göster.
+    if (hasData) {
+      return {
+        status: "warn",
+        note: `${label} son güncelleme başarısız; mevcut veriler gösteriliyor.`,
+      };
+    }
     return {
       status: "unknown",
-      note: `${provider === "meta" ? "Meta" : "Google"} sync hatası — sıfır yazılmadı.`,
+      note: `${label} sync hatası — sıfır yazılmadı.`,
     };
   }
   if (
@@ -113,6 +123,7 @@ function channelStatus(
       mapping: bundle.tenant.mapping,
     })
   ) {
+    if (hasData) return { status: "warn", note: "Google Ads ID eksik; kayıtlı veriler gösteriliyor." };
     return {
       status: "unknown",
       note: "Google Ads customer ID map’te yok.",
@@ -126,17 +137,13 @@ function channelStatus(
       metaAccountId: bundle.tenant.metaAccountId,
     })
   ) {
+    if (hasData) return { status: "warn", note: "Meta hesap ID eksik; kayıtlı veriler gösteriliyor." };
     return {
       status: "unknown",
       note: "Meta hesap ID map’te yok.",
     };
   }
-  if (
-    job?.status !== "success" &&
-    (provider === "meta"
-      ? bundle.metaCurrent.campaigns.length === 0
-      : bundle.current.campaigns.length === 0)
-  ) {
+  if (job?.status !== "success" && !hasData) {
     return {
       status: "unknown",
       note: "Henüz başarılı sync yok — kontrol edilemedi.",
@@ -160,16 +167,22 @@ function buildChannel(
   const type = bundle.tenant.type;
   const d = derivedMetrics(current);
   const base = channelStatus(bundle, id);
-  // Sebepli durum (ödeme, harcama durdu, CPL…) veri okunamıyorsa "unknown" kalır.
+  const hasData = channelHasMetrics(bundle, id);
+  // Sebepli durum (ödeme, harcama durdu, CPL…) — veri varken unknown’a düşürme.
   const cs = tenantStatus?.[id];
-  const status: HealthStatus =
+  let status: HealthStatus =
     base.status === "unknown" ? "unknown" : (cs?.status ?? base.status);
+  if (status === "unknown" && hasData) {
+    status = base.status === "warn" || base.status === "critical" ? base.status : "warn";
+  }
   const note = base.note;
   const reasons = [
-    ...(cs?.reasons.map((r) => r.text) ?? []),
+    ...(cs?.reasons
+      .filter((r) => !(hasData && r.tone === "unknown"))
+      .map((r) => r.text) ?? []),
     ...(base.note && !cs?.reasons.length ? [base.note] : []),
   ];
-  const unknown = status === "unknown";
+  const unknown = status === "unknown" && !hasData;
   const ecommerce = type === "ecommerce";
 
   const sectionTitle =

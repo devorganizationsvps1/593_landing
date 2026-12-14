@@ -15,6 +15,9 @@ import {
   computeBudgetPacing,
   type BudgetPaceStatus,
 } from "@/lib/panel/budget-pacing";
+import { channelHasMetrics } from "@/lib/panel/channel-metrics";
+import { resolveAdsCustomerId } from "@/lib/panel/google-ads-customer-map";
+import { resolveMetaAccountId } from "@/lib/panel/meta-ad-account-map";
 import { classifySyncError } from "@/lib/panel/sync-error-class";
 import { formatTry } from "@/lib/panel/format";
 
@@ -119,14 +122,29 @@ function channelStatus(
   );
   const mapped =
     provider === "google"
-      ? Boolean(bundle.tenant.mapping?.adsCustomerId)
-      : Boolean(bundle.tenant.metaAccountId);
+      ? Boolean(
+          resolveAdsCustomerId({
+            slug: bundle.tenant.slug,
+            name: bundle.tenant.name,
+            mapping: bundle.tenant.mapping,
+          }),
+        )
+      : Boolean(
+          resolveMetaAccountId({
+            slug: bundle.tenant.slug,
+            name: bundle.tenant.name,
+            metaAccountId: bundle.tenant.metaAccountId,
+          }),
+        );
+  const hasData = channelHasMetrics(bundle, provider);
   if (job?.status === "error") {
     const cls = classifySyncError(job.error);
     reasons.push({
-      tone: "unknown",
-      text:
-        cls === "token"
+      // Dönem verisi varsa ekranı kilitleme — uyarı yeterli.
+      tone: hasData ? "warn" : "unknown",
+      text: hasData
+        ? `${label} son güncelleme başarısız; mevcut veriler gösteriliyor`
+        : cls === "token"
           ? `${label} bağlantısı yenilenmeli — erişim süresi doldu`
           : cls === "permission"
             ? `${label} hesabına erişim yok`
@@ -146,8 +164,10 @@ function channelStatus(
     });
   } else if (!mapped) {
     reasons.push({
-      tone: "unknown",
-      text: `${label} hesabı bağlı değil`,
+      tone: hasData ? "warn" : "unknown",
+      text: hasData
+        ? `${label} hesap ID eksik; kayıtlı veriler gösteriliyor`
+        : `${label} hesabı bağlı değil`,
       fix: `Ayarlar’dan ${label} hesap ID’sini girin; bu marka ${label} kullanmıyorsa entegrasyonu kapatın.`,
     });
   }
