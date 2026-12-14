@@ -10,6 +10,18 @@ export type PanelNavLink = {
   permission?: Permission;
 };
 
+export type PanelNavGroup = {
+  id: string;
+  label: string;
+  children: PanelNavLink[];
+};
+
+export type PanelNavItem = PanelNavLink | PanelNavGroup;
+
+export function isPanelNavGroup(item: PanelNavItem): item is PanelNavGroup {
+  return "children" in item && Array.isArray((item as PanelNavGroup).children);
+}
+
 export const TENANT_NAV_LINKS: PanelNavLink[] = [
   { href: "/", label: "Genel bakış" },
   { href: "/meta", label: "Meta reklamları", integration: "meta" },
@@ -20,12 +32,18 @@ export const TENANT_NAV_LINKS: PanelNavLink[] = [
   { href: "/search-console", label: "Google arama", integration: "gsc" },
 ];
 
-export const STAFF_NAV_LINKS: PanelNavLink[] = [
+export const STAFF_NAV_LINKS: PanelNavItem[] = [
   { href: "/brands", label: "Markalar" },
   { href: "/board", label: "Durum" },
   { href: "/kampanyalar", label: "Kampanyalar" },
-  { href: "/kontrol", label: "Meta kontrol" },
-  { href: "/google-kontrol", label: "Google kontrol" },
+  {
+    id: "reklam-kontrolleri",
+    label: "Reklam Kontrolleri",
+    children: [
+      { href: "/kontrol", label: "Meta kontrol" },
+      { href: "/google-kontrol", label: "Google kontrol" },
+    ],
+  },
   // Meta yayın ve sahipsiz kreatif şimdilik kapalı (/meta-yayin, /meta-sahipsiz menüde yok).
   // "Google analiz" Google kontrol ile birleşti (/google-analiz oraya yönlenir).
   { href: "/toplantilar", label: "Toplantılar" },
@@ -38,17 +56,56 @@ export const STAFF_NAV_LINKS: PanelNavLink[] = [
   { href: "/bildirimler", label: "Bildirimler" },
   { href: "/audit", label: "İşlem kaydı" },
   { href: "/oneriler", label: "Öneriler" },
-  { href: "/yedekler", label: "Yedekler" },
-  { href: "/sunucular", label: "Sunucu Yönetimi", permission: "servers.manage" },
+  {
+    id: "web-site-yonetimi",
+    label: "Web site yönetimi",
+    children: [
+      { href: "/yedekler", label: "Yedekler" },
+      { href: "/sunucular", label: "Sunucu Yönetimi", permission: "servers.manage" },
+    ],
+  },
   { href: "/settings", label: "Ayarlar" },
   { href: "/vardiya", label: "Shift" },
 ];
 
+function stripLinkMeta({ href, label }: PanelNavLink): PanelNavLink {
+  return { href, label };
+}
+
 /** Role göre staff menüsü — yetki isteyen bağlantılar yetkisiz rolde hiç çıkmaz. */
-export function staffNavLinks(role: string | null | undefined): PanelNavLink[] {
-  return STAFF_NAV_LINKS.filter((l) => !l.permission || can(role, l.permission)).map(
-    ({ href, label }) => ({ href, label }),
-  );
+export function staffNavLinks(role: string | null | undefined): PanelNavItem[] {
+  const out: PanelNavItem[] = [];
+  for (const item of STAFF_NAV_LINKS) {
+    if (isPanelNavGroup(item)) {
+      const children = item.children
+        .filter((l) => !l.permission || can(role, l.permission))
+        .map(stripLinkMeta);
+      if (children.length === 0) continue;
+      out.push({ id: item.id, label: item.label, children });
+      continue;
+    }
+    if (item.permission && !can(role, item.permission)) continue;
+    out.push(stripLinkMeta(item));
+  }
+  return out;
+}
+
+/** Leaf bağlantılara göre grupları da filtreler; boş grup düşer. */
+export function filterStaffNav(
+  items: PanelNavItem[],
+  pred: (link: PanelNavLink) => boolean,
+): PanelNavItem[] {
+  const out: PanelNavItem[] = [];
+  for (const item of items) {
+    if (isPanelNavGroup(item)) {
+      const children = item.children.filter(pred);
+      if (children.length === 0) continue;
+      out.push({ ...item, children });
+      continue;
+    }
+    if (pred(item)) out.push(item);
+  }
+  return out;
 }
 
 const TENANT_CALENDAR_LINK: PanelNavLink = { href: "/takvim", label: "Paylaşım takvimi" };

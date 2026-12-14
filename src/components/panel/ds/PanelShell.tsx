@@ -10,12 +10,15 @@ import {
   type ReactNode,
 } from "react";
 import {
+  Archive,
   Bell,
   Building2,
   CalendarCheck,
   CalendarDays,
+  ChevronDown,
   ClipboardList,
   Gauge,
+  Globe,
   History,
   LayoutDashboard,
   LineChart,
@@ -27,6 +30,7 @@ import {
   NotebookPen,
   Receipt,
   Settings,
+  SlidersHorizontal,
   Users,
   X,
   Server,
@@ -35,8 +39,11 @@ import {
 import { signOut } from "next-auth/react";
 import { BrandNavIcon, isBrandNavHref } from "./BrandMarks";
 import {
+  isPanelNavGroup,
   staffPageTitle,
   tenantPageTitle,
+  type PanelNavGroup,
+  type PanelNavItem,
   type PanelNavLink,
 } from "./nav-config";
 import { PeriodNavIndicator } from "../period-nav/PeriodNavUi";
@@ -77,16 +84,26 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   "/settings": Settings,
   "/oneriler": Lightbulb,
   "/notlar": NotebookPen,
+  "/yedekler": Archive,
   "/sunucular": Server,
+};
+
+const GROUP_ICONS: Record<string, LucideIcon> = {
+  "reklam-kontrolleri": SlidersHorizontal,
+  "web-site-yonetimi": Globe,
 };
 
 function iconFor(href: string): LucideIcon {
   return NAV_ICONS[href] ?? LayoutDashboard;
 }
 
+function groupIcon(id: string): LucideIcon {
+  return GROUP_ICONS[id] ?? LayoutDashboard;
+}
+
 type ShellProps = {
   variant: "staff" | "tenant";
-  nav: PanelNavLink[];
+  nav: PanelNavItem[];
   brandName?: string;
   brandTypeLabel?: string;
   userEmail: string;
@@ -253,7 +270,7 @@ function SidebarChrome({
   userRoleLabel,
 }: {
   variant: "staff" | "tenant";
-  nav: PanelNavLink[];
+  nav: PanelNavItem[];
   brandName?: string;
   brandTypeLabel?: string;
   userEmail: string;
@@ -303,7 +320,17 @@ function SidebarChrome({
   );
 }
 
-function SidebarNav({ items }: { items: PanelNavLink[] }) {
+function pathActive(pathname: string, href: string): boolean {
+  if (href === "/") return pathname === "/" || pathname === "/panel";
+  return (
+    pathname === href ||
+    pathname === `/panel${href}` ||
+    pathname.startsWith(`${href}/`) ||
+    pathname.startsWith(`/panel${href}/`)
+  );
+}
+
+function SidebarNav({ items }: { items: PanelNavItem[] }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
@@ -319,54 +346,129 @@ function SidebarNav({ items }: { items: PanelNavLink[] }) {
 
   return (
     <ul className="space-y-1">
-      {items.map((item) => {
-        const active =
-          item.href === "/"
-            ? pathname === "/" || pathname === "/panel"
-            : pathname === item.href ||
-              pathname === `/panel${item.href}` ||
-              pathname.startsWith(`${item.href}/`);
-
-        const keepPeriod =
-          item.href === "/" ||
-          item.href === "/meta" ||
-          item.href === "/google" ||
-          item.href === "/ga4" ||
-          item.href === "/budget";
-
-        const href = keepPeriod ? `${item.href}${periodQs}` : item.href;
-        const brand = isBrandNavHref(item.href);
-        const Icon = iconFor(item.href);
-
-        return (
-          <li key={item.href}>
-            <Link
-              href={href}
-              className={[
-                "relative flex items-center gap-3 rounded-panel-md px-3 py-2.5 text-sm font-medium transition",
-                active
-                  ? "bg-panel-accent-soft text-panel-accent before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-panel-accent"
-                  : "text-panel-fg-secondary hover:bg-panel-surface-muted hover:text-panel-fg",
-              ].join(" ")}
-              aria-current={active ? "page" : undefined}
-            >
-              {brand ? (
-                <BrandNavIcon
-                  href={item.href}
-                  className="size-[18px] shrink-0"
-                />
-              ) : (
-                <Icon
-                  className="size-4 shrink-0"
-                  aria-hidden
-                  strokeWidth={active ? 2.25 : 1.75}
-                />
-              )}
-              {item.label}
-            </Link>
-          </li>
-        );
-      })}
+      {items.map((item) =>
+        isPanelNavGroup(item) ? (
+          <SidebarNavGroup key={item.id} group={item} pathname={pathname} />
+        ) : (
+          <SidebarNavLink
+            key={item.href}
+            item={item}
+            pathname={pathname}
+            periodQs={periodQs}
+          />
+        ),
+      )}
     </ul>
+  );
+}
+
+function SidebarNavLink({
+  item,
+  pathname,
+  periodQs,
+  nested = false,
+}: {
+  item: PanelNavLink;
+  pathname: string;
+  periodQs: string;
+  nested?: boolean;
+}) {
+  const active = pathActive(pathname, item.href);
+  const keepPeriod =
+    item.href === "/" ||
+    item.href === "/meta" ||
+    item.href === "/google" ||
+    item.href === "/ga4" ||
+    item.href === "/budget";
+  const href = keepPeriod ? `${item.href}${periodQs}` : item.href;
+  const brand = isBrandNavHref(item.href);
+  const Icon = iconFor(item.href);
+
+  return (
+    <li>
+      <Link
+        href={href}
+        className={[
+          "relative flex items-center gap-3 rounded-panel-md text-sm font-medium transition",
+          nested ? "px-3 py-2" : "px-3 py-2.5",
+          active
+            ? "bg-panel-accent-soft text-panel-accent before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-panel-accent"
+            : "text-panel-fg-secondary hover:bg-panel-surface-muted hover:text-panel-fg",
+        ].join(" ")}
+        aria-current={active ? "page" : undefined}
+      >
+        {brand ? (
+          <BrandNavIcon href={item.href} className="size-[18px] shrink-0" />
+        ) : (
+          <Icon
+            className="size-4 shrink-0"
+            aria-hidden
+            strokeWidth={active ? 2.25 : 1.75}
+          />
+        )}
+        {item.label}
+      </Link>
+    </li>
+  );
+}
+
+function SidebarNavGroup({
+  group,
+  pathname,
+}: {
+  group: PanelNavGroup;
+  pathname: string;
+}) {
+  const childActive = group.children.some((c) => pathActive(pathname, c.href));
+  const [open, setOpen] = useState(childActive);
+  const panelId = useId();
+  const Icon = groupIcon(group.id);
+
+  useEffect(() => {
+    if (childActive) setOpen(true);
+  }, [childActive]);
+
+  return (
+    <li>
+      <button
+        type="button"
+        className={[
+          "relative flex w-full items-center gap-3 rounded-panel-md px-3 py-2.5 text-left text-sm font-medium transition",
+          childActive
+            ? "text-panel-accent"
+            : "text-panel-fg-secondary hover:bg-panel-surface-muted hover:text-panel-fg",
+        ].join(" ")}
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <Icon
+          className="size-4 shrink-0"
+          aria-hidden
+          strokeWidth={childActive ? 2.25 : 1.75}
+        />
+        <span className="min-w-0 flex-1 truncate">{group.label}</span>
+        <ChevronDown
+          className={[
+            "size-3.5 shrink-0 text-panel-fg-muted transition-transform",
+            open ? "rotate-0" : "-rotate-90",
+          ].join(" ")}
+          aria-hidden
+        />
+      </button>
+      {open ? (
+        <ul id={panelId} className="mt-0.5 space-y-0.5 border-l border-panel-border ml-4 pl-1">
+          {group.children.map((child) => (
+            <SidebarNavLink
+              key={child.href}
+              item={child}
+              pathname={pathname}
+              periodQs=""
+              nested
+            />
+          ))}
+        </ul>
+      ) : null}
+    </li>
   );
 }

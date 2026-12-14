@@ -31,6 +31,9 @@ export { default as PanelShell } from "./PanelShell";
 export {
   STAFF_NAV_LINKS,
   TENANT_NAV_LINKS,
+  isPanelNavGroup,
+  type PanelNavGroup,
+  type PanelNavItem,
   type PanelNavLink,
 } from "./nav-config";
 export {

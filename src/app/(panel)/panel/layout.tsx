@@ -7,6 +7,7 @@ import AuthSessionProvider from "@/components/panel/AuthSessionProvider";
 import SignOutButton from "@/components/panel/SignOutButton";
 import PanelShell from "@/components/panel/ds/PanelShell";
 import {
+  filterStaffNav,
   staffNavLinks,
   tenantNavLinks,
 } from "@/components/panel/ds/nav-config";
@@ -141,8 +142,10 @@ export default async function PanelLayout({
             variant="staff"
             nav={
               viewOnly
-                ? staffNavLinks(null).filter((l) => VIEW_ONLY_PATHS.includes(l.href))
-                : staffNavLinks(session.user.role).filter((l) => {
+                ? filterStaffNav(staffNavLinks(null), (l) =>
+                    VIEW_ONLY_PATHS.includes(l.href),
+                  )
+                : filterStaffNav(staffNavLinks(session.user.role), (l) => {
                     if (l.href === "/performans") return adsPublish;
                     return true;
                   })
