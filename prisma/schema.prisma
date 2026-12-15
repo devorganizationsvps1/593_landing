@@ -1745,6 +1745,7 @@ model ServerEvent {
   id         String    @id @default(cuid())
   serverKey  String
   /// server_down | disk_high | site_down | ssl_expiring | deploy_failed | cleanup | renewal
+  /// | hosting_due | mail_container | mail_queue | mail_port | mail_blacklist
   kind       String
   /// Olayın konusu (domain, deployment id…); sunucu geneli için "".
   subject    String    @default("")

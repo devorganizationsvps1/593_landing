@@ -8,6 +8,7 @@
 import WebSocket from "ws";
 import { rootDomain } from "@/lib/panel/host";
 import { dokployInstances, dokployMock, localServerOverride, serverKey, type DokployInstance } from "./config";
+import { mailcowServers } from "./mailcow";
 import { mockCall } from "./mock";
 import type {
   DeployInfo,
@@ -164,6 +165,7 @@ async function instanceInventory(
   const webObj = obj(web);
   const servers: ServerInfo[] = [
     {
+      kind: "dokploy",
       key: serverKey(inst.id, null),
       instanceId: inst.id,
       serverId: null,
@@ -178,6 +180,7 @@ async function instanceInventory(
     ...arr(rawServers)
       .filter((s) => str(s.serverId) && (str(s.serverType) ?? "deploy") === "deploy")
       .map((s) => ({
+        kind: "dokploy" as const,
         key: serverKey(inst.id, str(s.serverId)),
         instanceId: inst.id,
         serverId: str(s.serverId),
@@ -276,6 +279,7 @@ async function fetchInventory(): Promise<Inventory> {
         data.errors[inst.id] = err instanceof Error ? err.message : String(err);
         // Erişilemese de sekmesi görünsün.
         data.servers.push({
+          kind: "dokploy",
           key: serverKey(inst.id, null),
           instanceId: inst.id,
           serverId: null,
@@ -290,6 +294,8 @@ async function fetchInventory(): Promise<Inventory> {
       }
     }),
   );
+  // Posta sunucuları Dokploy'a sorulmaz; ölçümleri Mailcow API'sinden gelir.
+  data.servers.push(...mailcowServers());
   data.servers.sort((a, b) => a.key.localeCompare(b.key));
   g.__593Inventory = { at: Date.now(), data };
   return data;

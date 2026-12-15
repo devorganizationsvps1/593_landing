@@ -10,21 +10,26 @@ import {
   CHECK_RETENTION_DAYS,
   DISK_CRITICAL_PCT,
   DISK_WARN_PCT,
+  MAIL_QUEUE_CRITICAL,
+  MAIL_QUEUE_WARN,
   SAMPLE_RETENTION_DAYS,
   SSL_WARN_DAYS,
 } from "./config";
 import { dokployCall, fetchServerMetrics, instanceOf, loadInventory, localServerKey } from "./dokploy";
 import { hostingKey, hostingPeriod } from "./hosting";
 import { localMetrics } from "./local-metrics";
-import { CLEANUP_ACTIONS, type CleanupAction, type MetricSnapshot, type ServerInfo } from "./types";
+import { fetchMailcow } from "./mailcow";
+import { CLEANUP_ACTIONS, type CleanupAction, type MailStatus, type MetricSnapshot, type ServerInfo } from "./types";
 
 export type LiveSample = {
   at: string;
-  /** agent = Dokploy metrik ajanı, dokploy = Dokploy'un yerleşik izlemesi, local = panelin kendi makinesi, null = kaynak yok */
-  source: "agent" | "dokploy" | "local" | null;
+  /** agent = Dokploy metrik ajanı, dokploy = Dokploy'un yerleşik izlemesi, local = panelin kendi makinesi, mailcow = Mailcow API, null = kaynak yok */
+  source: "agent" | "dokploy" | "local" | "mailcow" | null;
   up: boolean;
   metric: MetricSnapshot | null;
   error: string | null;
+  /** Yalnızca posta sunucusu. */
+  mail?: MailStatus | null;
 };
 
 const g = globalThis as typeof globalThis & {
@@ -39,6 +44,17 @@ export function lastLiveSample(key: string): LiveSample | null {
 
 export async function sampleServer(server: ServerInfo): Promise<LiveSample> {
   const at = new Date().toISOString();
+  if (server.kind === "mailcow") {
+    let result: LiveSample;
+    try {
+      const { metric, mail } = await fetchMailcow(server);
+      result = { at, source: "mailcow", up: true, metric, error: null, mail };
+    } catch (err) {
+      result = { at, source: "mailcow", up: false, metric: null, error: err instanceof Error ? err.message : String(err), mail: null };
+    }
+    live.set(server.key, result);
+    return result;
+  }
   const isLocal = (await localServerKey(await loadInventory())) === server.key;
   let result: LiveSample;
   try {
@@ -140,8 +156,69 @@ export function nextRenewal(renewalDay: number, from = new Date()): Date {
   return thisMonth >= today ? thisMonth : at(today.getUTCFullYear(), today.getUTCMonth() + 1);
 }
 
+/** Posta sunucusuna özgü uyarılar: container, kuyruk, port, kara liste. */
+async function collectMail(server: ServerInfo, mail: MailStatus, prev: MailStatus | null) {
+  const core = /^(postfix|dovecot|mysql|redis|nginx|rspamd|unbound|php-fpm|sogo)$/;
+  await syncConditions(
+    server,
+    "mail_container",
+    mail.containers
+      .filter((c) => ["exited", "dead", "restarting", "paused"].includes(c.state))
+      .map((c) => ({
+        subject: c.name,
+        severity: core.test(c.name) ? ("critical" as const) : ("warn" as const),
+        title: `Posta servisi çalışmıyor: ${c.name}`,
+        detail: `Container durumu: ${c.state}`,
+      })),
+  );
+  if (mail.queue) {
+    const q = mail.queue;
+    await syncConditions(
+      server,
+      "mail_queue",
+      q.total >= MAIL_QUEUE_WARN
+        ? [
+            {
+              subject: "",
+              severity: q.total >= MAIL_QUEUE_CRITICAL ? "critical" : "warn",
+              title: `Posta kuyruğunda ${q.total} ileti bekliyor`,
+              detail: `${q.deferred} ileti ertelenmiş${q.oldestSec != null ? `, en eskisi ${Math.round(q.oldestSec / 3600)} saattir kuyrukta` : ""}. Gönderim sorunu ya da ele geçirilmiş bir hesap olabilir.`,
+            },
+          ]
+        : [],
+    );
+  }
+  // Tek seferlik bağlantı takılması uyarı üretmesin: art arda iki başarısız kontrol.
+  await syncConditions(
+    server,
+    "mail_port",
+    mail.ports
+      .filter((p) => !p.ok && prev?.ports.some((x) => x.port === p.port && !x.ok))
+      .map((p) => ({
+        subject: String(p.port),
+        severity: "critical" as const,
+        title: `Posta portu yanıt vermiyor: ${p.port} (${p.label})`,
+        detail: p.error ?? undefined,
+      })),
+  );
+  await syncConditions(
+    server,
+    "mail_blacklist",
+    mail.blacklists
+      .filter((b) => b.listed === true)
+      .map((b) => ({
+        subject: b.zone,
+        severity: "critical" as const,
+        title: `Posta sunucusu kara listede: ${b.zone}`,
+        detail: `${mail.ip ?? "Sunucu IP'si"} bu listede; giden postalar reddedilebilir veya spam'e düşebilir.`,
+      })),
+  );
+}
+
 async function collectServer(server: ServerInfo, inv: Awaited<ReturnType<typeof loadInventory>>) {
+  const prevMail = lastLiveSample(server.key)?.mail ?? null;
   const sample = await sampleServer(server);
+  if (sample.mail) await collectMail(server, sample.mail, prevMail);
   const m = sample.metric;
 
   if (sample.source) {
@@ -184,7 +261,10 @@ async function collectServer(server: ServerInfo, inv: Awaited<ReturnType<typeof 
                 subject: "",
                 severity: m.diskPct >= DISK_CRITICAL_PCT ? "critical" : "warn",
                 title: `Disk %${pct} dolu`,
-                detail: `Disk doluluk %${pct}. Sunucu yönetimi sayfasından Docker temizliği yapılabilir.`,
+                detail:
+                  server.kind === "mailcow"
+                    ? `Posta diski (/var/vmail) %${pct} dolu. Dolarsa yeni posta kabul edilmez.`
+                    : `Disk doluluk %${pct}. Sunucu yönetimi sayfasından Docker temizliği yapılabilir.`,
               },
             ]
           : [],
@@ -214,6 +294,8 @@ async function collectServer(server: ServerInfo, inv: Awaited<ReturnType<typeof 
 
   // Site + SSL kontrolleri.
   const domains = services.flatMap(({ service }) => service.domains);
+  // Posta sunucusu: Mailcow arayüzü (aynı sertifika SMTP/IMAP'te de kullanılır).
+  if (server.kind === "mailcow") domains.push({ host: new URL(server.dokployUrl).hostname, https: true, path: "/" });
   const results = await Promise.all(domains.map((d) => checkSite(d)));
   const down: Condition[] = [];
   const ssl: Condition[] = [];

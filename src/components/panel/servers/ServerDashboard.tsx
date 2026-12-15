@@ -13,6 +13,7 @@ import type { HostingRow } from "@/lib/servers/hosting";
 import type { SeriesPoint, ServerMeta, ServerPageData, SiteStatus } from "@/lib/servers/queries";
 import { CLEANUP_ACTIONS, RANGES, type CleanupAction, type ProjectInfo, type RangeKey, type ServiceInfo } from "@/lib/servers/types";
 import HostingTracker from "./HostingTracker";
+import MailPanel from "./MailPanel";
 import { ServerCharts, Spark } from "./ServerCharts";
 import {
   BTN,
@@ -453,11 +454,14 @@ function DockerDiskLoader({ serverKey, version }: { serverKey: string; version: 
 
 const VIEWS = [
   { key: "projeler", label: "Projeler" },
+  { key: "posta", label: "Posta" },
   { key: "grafikler", label: "Grafikler" },
   { key: "temizlik", label: "Docker temizliği" },
   { key: "olaylar", label: "Olaylar" },
 ] as const;
 type ViewKey = (typeof VIEWS)[number]["key"];
+/** Posta sunucusunda Dokploy projesi ve Docker temizliği yoktur. */
+const MAIL_VIEWS: ViewKey[] = ["posta", "grafikler", "olaylar"];
 
 const EVENT_TONE: Record<string, Tone> = { info: "unknown", warn: "warn", critical: "critical" };
 const HEALTH_LABEL: Record<Tone, string> = { ok: "Sağlıklı", warn: "Uyarı var", critical: "Sorun var", unknown: "Ölçüm yok" };
@@ -496,7 +500,10 @@ export default function ServerDashboard({ data, hosting }: { data: ServerPageDat
   }
 
   const sel = data.selected;
-  const view: ViewKey = VIEWS.some((v) => v.key === viewParam) ? (viewParam as ViewKey) : "projeler";
+  const isMail = sel?.server.kind === "mailcow";
+  const views = VIEWS.filter((v) => (isMail ? MAIL_VIEWS.includes(v.key) : v.key !== "posta"));
+  const defaultView: ViewKey = isMail ? "posta" : "projeler";
+  const view: ViewKey = views.some((v) => v.key === viewParam) ? (viewParam as ViewKey) : defaultView;
   const project = sel?.projects.find((p) => p.id === projectId) ?? null;
   const colors = colorMap(sel?.projects ?? []);
   /** Sayfa içi bağlantı: verilmeyen parametreler mevcut değerini korur. */
@@ -505,7 +512,7 @@ export default function ServerDashboard({ data, hosting }: { data: ServerPageDat
     const range = o.range ?? sel?.range ?? "24h";
     const v = o.v ?? view;
     if (range !== "24h") q.set("range", range);
-    if (v !== "projeler") q.set("v", v);
+    if (v !== defaultView) q.set("v", v);
     if (o.p) q.set("p", o.p);
     return `/sunucular?${q}`;
   };
@@ -644,12 +651,13 @@ export default function ServerDashboard({ data, hosting }: { data: ServerPageDat
               </div>
               <p className="mt-1 text-[13px] tabular-nums text-panel-fg-secondary">
                 {[
-                  sel.server.ip,
+                  sel.server.ip ?? sel.mail?.ip,
                   m?.os,
                   m?.cpuCores ? `${m.cpuCores} çekirdek` : null,
                   m?.memTotalGb ? `${m.memTotalGb.toFixed(0)} GB RAM` : null,
                   m?.diskTotalGb ? `${m.diskTotalGb.toFixed(0)} GB disk` : null,
                   sel.server.dokployVersion ? `Dokploy ${sel.server.dokployVersion}` : null,
+                  isMail ? `Mailcow${sel.mail?.version ? ` ${sel.mail.version}` : ""}` : null,
                 ]
                   .filter(Boolean)
                   .join(", ") || "Sunucu bilgisi alınamadı"}
@@ -664,7 +672,7 @@ export default function ServerDashboard({ data, hosting }: { data: ServerPageDat
                 Bilgileri düzenle
               </button>
               <a href={sel.server.dokployUrl} target="_blank" rel="noreferrer" className={BTN}>
-                Dokploy&apos;u aç
+                {isMail ? "Mailcow'u aç" : "Dokploy'u aç"}
                 <ExternalLink className="size-3.5" aria-hidden />
               </a>
             </div>
@@ -710,7 +718,7 @@ export default function ServerDashboard({ data, hosting }: { data: ServerPageDat
                 data={sel.series}
                 dataKey="disk"
                 color="#0F766E"
-                label="Disk"
+                label={isMail ? "Posta diski" : "Disk"}
                 value={m?.diskPct}
                 tone={loadTone(m?.diskPct, DISK_WARN_PCT, DISK_CRITICAL_PCT)}
                 sub={
@@ -753,7 +761,7 @@ export default function ServerDashboard({ data, hosting }: { data: ServerPageDat
 
           {/* Bölüm sekmeleri */}
           <nav className="flex gap-1 overflow-x-auto border-t border-panel-border px-3" aria-label="Bölümler">
-            {VIEWS.map((v) => {
+            {views.map((v) => {
               const active = v.key === view;
               const count = v.key === "projeler" ? sel.projects.length : v.key === "olaylar" ? openEvents : 0;
               return (
@@ -799,6 +807,8 @@ export default function ServerDashboard({ data, hosting }: { data: ServerPageDat
               </div>
             )
           ) : null}
+
+          {view === "posta" ? <MailPanel mail={sel.mail} /> : null}
 
           {view === "grafikler" ? (
             <div className="border-t border-panel-border">
@@ -869,7 +879,11 @@ export default function ServerDashboard({ data, hosting }: { data: ServerPageDat
           {view === "olaylar" ? (
             sel.events.length === 0 ? (
               <p className="border-t border-panel-border px-5 py-8 text-[13px] text-panel-fg-secondary">
-                Henüz kayıtlı olay yok. Kesinti, disk, SSL, deploy ve hosting uyarıları burada listelenir ve adminlere WhatsApp ile gider.
+                Henüz kayıtlı olay yok.{" "}
+                {isMail
+                  ? "Kesinti, disk, SSL, posta kuyruğu, port ve kara liste uyarıları"
+                  : "Kesinti, disk, SSL, deploy ve hosting uyarıları"}{" "}
+                burada listelenir ve adminlere WhatsApp ile gider.
               </p>
             ) : (
               <table className="w-full border-t border-panel-border text-[13px]">

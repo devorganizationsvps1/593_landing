@@ -1,10 +1,10 @@
 /** /sunucular sayfasının verisi — envanter + DB geçmişi + canlı ölçüm. */
 import { prisma } from "@/lib/db";
-import { dokployInstances, dokployMock } from "./config";
+import { dokployMock, monitoringConfigured } from "./config";
 import { loadInventory, localServerKey } from "./dokploy";
 import { projectLogos } from "./logos";
 import { lastLiveSample, nextRenewal, sampleServer, type LiveSample } from "./monitor";
-import { RANGES, type ProjectInfo, type RangeKey, type ServerInfo } from "./types";
+import { RANGES, type MailStatus, type ProjectInfo, type RangeKey, type ServerInfo } from "./types";
 
 export { RANGES, type RangeKey };
 
@@ -67,6 +67,8 @@ export type ServerPageData = {
     server: Omit<ServerInfo, "metrics"> & { monitoring: boolean; isLocal: boolean };
     instanceError: string | null;
     live: LiveSample | null;
+    /** Posta sunucusunun durumu; Dokploy sunucularında ya da henüz ölçülmediyse null. */
+    mail: MailStatus | null;
     meta: ServerMeta;
     range: RangeKey;
     series: SeriesPoint[];
@@ -112,7 +114,7 @@ export async function loadServerPage(opts: {
   /** Yalnızca üst sekmeler (hosting sayfası için). */
   tabsOnly?: boolean;
 }): Promise<ServerPageData> {
-  const configured = dokployInstances().length > 0;
+  const configured = monitoringConfigured();
   if (!configured) return { configured, mock: false, tabs: [], selected: null };
 
   const inv = await loadInventory();
@@ -152,8 +154,11 @@ export async function loadServerPage(opts: {
 
   // Canlı ölçüm sayfayı bekletmez: bellekteki son ölçüm (zamanlayıcı 5 dk'da
   // bir yeniler) kullanılır; eskiyse arka planda tazelenir.
-  const cached = lastLiveSample(server.key);
-  if (!instanceError && (!cached || Date.now() - new Date(cached.at).getTime() > 90_000)) {
+  let cached = lastLiveSample(server.key);
+  if (server.kind === "mailcow" && !cached) {
+    // Posta durumu DB'de tutulmaz; süreç yeni başladıysa ilk ölçüm beklenir.
+    cached = await sampleServer(server).catch(() => null);
+  } else if (!instanceError && (!cached || Date.now() - new Date(cached.at).getTime() > 90_000)) {
     void sampleServer(server).catch(() => undefined);
   }
   const [rows, weekRows, metaRow, events, checks] = await Promise.all([
@@ -264,6 +269,7 @@ export async function loadServerPage(opts: {
       server: { ...pub, monitoring: Boolean(metrics), isLocal: (await localServerKey(inv)) === server.key },
       instanceError,
       live: liveSample,
+      mail: liveSample?.mail ?? null,
       meta: {
         purchasedAt: metaRow?.purchasedAt?.toISOString().slice(0, 10) ?? null,
         provider: metaRow?.provider ?? null,

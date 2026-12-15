@@ -1,4 +1,4 @@
-import { dokployInstances } from "./config";
+import { monitoringConfigured } from "./config";
 import { collectAll } from "./monitor";
 
 const INTERVAL_MS = 5 * 60_000;
@@ -9,7 +9,7 @@ export function startServerMonitorScheduler() {
   if (g.__593ServerMonitor) return;
   g.__593ServerMonitor = true;
   const tick = () => {
-    if (dokployInstances().length === 0) return;
+    if (!monitoringConfigured()) return;
     collectAll().catch((err) => console.error("[server-monitor]", err));
   };
   setTimeout(tick, 20_000);

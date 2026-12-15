@@ -46,6 +46,8 @@ export type ProjectInfo = {
 };
 
 export type ServerInfo = {
+  /** dokploy = Dokploy kurulumu / uzak sunucusu, mailcow = posta sunucusu (Dokploy yok). */
+  kind: "dokploy" | "mailcow";
   key: string;
   instanceId: string;
   /** null = Dokploy'un kurulu olduğu makine. */
@@ -54,6 +56,7 @@ export type ServerInfo = {
   ip: string | null;
   /** Dokploy'a eklenme tarihi (host için bilinmez). */
   addedAt: string | null;
+  /** Yönetim panelinin adresi (Mailcow sunucusunda Mailcow arayüzü). */
   dokployUrl: string;
   dokployVersion: string | null;
   /** Dokploy'un günlük otomatik Docker temizliği. */
@@ -85,6 +88,27 @@ export type MetricSnapshot = {
   arch: string | null;
   cpuModel: string | null;
   cpuCores: number | null;
+};
+
+/** Mailcow posta sunucusunun anlık durumu (DB'ye yazılmaz, bellekte tutulur). */
+export type MailStatus = {
+  version: string | null;
+  ip: string | null;
+  /** Mailcow container'ları ("-mailcow" eki atılmış ad). state: running | exited | restarting… */
+  containers: Array<{ name: string; state: string; startedAt: string | null }>;
+  /** Posta kuyruğu; okunamadıysa null. */
+  queue: { total: number; deferred: number; oldestSec: number | null } | null;
+  /** Posta kutularının durduğu bölüm (/var/vmail). */
+  vmail: { usedGb: number | null; totalGb: number; pct: number | null } | null;
+  mailboxes: number | null;
+  /** Posta alan adları; okunamadıysa null. */
+  domains: Array<{ name: string; active: boolean; mailboxes: number; aliases: number; usedGb: number }> | null;
+  /** Kotasının büyük kısmı dolmuş kutular (en dolu 20). */
+  fullMailboxes: Array<{ user: string; pct: number; usedGb: number; quotaGb: number }>;
+  /** Panelden posta portlarına TCP bağlantısı. */
+  ports: Array<{ port: number; label: string; ok: boolean; error: string | null }>;
+  /** listed: null = kara liste sorguyu yanıtlamadı. */
+  blacklists: Array<{ zone: string; listed: boolean | null }>;
 };
 
 export const CLEANUP_ACTIONS = {
