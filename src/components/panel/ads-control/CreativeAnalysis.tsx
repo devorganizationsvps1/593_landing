@@ -153,6 +153,37 @@ function CreativeCard({
           </p>
         ) : null}
 
+        {row.topAudience ? (
+          <div className="rounded-md border border-zinc-200 bg-zinc-50/90 px-2 py-1.5">
+            <p className="text-[9px] font-semibold uppercase tracking-wide text-zinc-500">
+              Kitle
+            </p>
+            {(() => {
+              const segs = row.topAudience.segments;
+              const line = (
+                items: Array<{ label: string; share: number }>,
+              ) =>
+                items
+                  .map((s) => `${s.label} %${formatNumber(s.share, 0)}`)
+                  .join(" · ");
+              const bits: string[] = [];
+              if (segs.age.length) bits.push(`Yaş ${line(segs.age)}`);
+              if (segs.gender.length) bits.push(line(segs.gender));
+              if (segs.placement.length)
+                bits.push(line(segs.placement.slice(0, 2)));
+              if (segs.device.length) bits.push(line(segs.device.slice(0, 2)));
+              return (
+                <p
+                  className="mt-0.5 line-clamp-3 text-[10px] leading-snug text-zinc-700"
+                  title={bits.join(" · ") || row.topAudience.summary}
+                >
+                  {bits.length > 0 ? bits.join(" · ") : row.topAudience.summary}
+                </p>
+              );
+            })()}
+          </div>
+        ) : null}
+
         {/* Kazanan hafıza dilinde birincil KPI */}
         <p className="text-[11px] tabular-nums text-zinc-700">
           {winner ? (

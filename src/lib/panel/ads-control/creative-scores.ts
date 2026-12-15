@@ -10,6 +10,7 @@ import {
   type Totals,
 } from "@/lib/panel/ads-control/core";
 import type { AdDestination } from "@/lib/panel/ads-control/core";
+import type { ControlTopAudience } from "@/lib/panel/ads-control/load";
 
 export const CREATIVE_SCORE_MIN_IMPR = 1000;
 export const CREATIVE_SCORE_MIN_SPEND = 250;
@@ -38,6 +39,8 @@ export type CreativeMetricRow = {
   totals: Totals;
   thumbnailUrl?: string | null;
   parent?: string;
+  /** Set kırılımı — kreatif kartında kitle özeti. */
+  topAudience?: ControlTopAudience | null;
 };
 
 function toneOf(score: number | null): ScoreTone {

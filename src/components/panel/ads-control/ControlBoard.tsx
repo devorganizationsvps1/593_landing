@@ -36,39 +36,26 @@ import {
   type CampaignDecision,
 } from "@/lib/panel/ads-control/rules";
 import type {
-  AdsetBreakdownKind,
-  BreakdownKind,
-  ControlAdsetBreakdown,
-  ControlBreakdownRow,
   ControlDay,
   ControlGoalSummary,
   ControlRow,
   ControlSnapshot,
+  ControlTopAudience,
   DayTotals,
 } from "@/lib/panel/ads-control/load";
 import { formatYmdTr } from "@/lib/date/tr";
-import { ShareCompareChart, type SharePoint } from "@/components/panel/ads-control/ControlCharts";
 import {
   Card,
   dash,
   Delta,
   Findings,
-  FindingsRow,
   Funnel,
   GOAL_COLOR,
-  GoalTag,
-  NEUTRAL,
   pct,
   Pills,
   RankedBars,
   SegmentedBar,
-  SERIES_A,
-  SERIES_B,
-  ShareMeter,
   Tabs,
-  Td,
-  Th,
-  ThinSegments,
   unitMoney,
 } from "@/components/panel/ads-control/ControlParts";
 import {
@@ -100,17 +87,6 @@ const DECISION_CLASS: Record<CampaignDecision, string> = {
   close: "bg-red-600 text-white ring-red-700",
   wait: "bg-zinc-500 text-white ring-zinc-600",
 };
-
-const BREAKDOWN_TITLE: Record<BreakdownKind, string> = {
-  age: "Yaş",
-  gender: "Cinsiyet",
-  region: "Bölge (ilk 20)",
-  hour: "Saat (hesap saat dilimi)",
-  placement: "Yerleşim",
-  device: "Cihaz",
-};
-const ADSET_KINDS: AdsetBreakdownKind[] = ["age", "gender", "placement", "device"];
-const GENDER_COLOR: Record<string, string> = { female: SERIES_A, male: SERIES_B };
 
 type GoalFilter = "all" | AdGoal;
 type Row = ControlRow & {
@@ -371,6 +347,43 @@ function MetricCell({
   );
 }
 
+/** Reklam kartı içi kitle — set kırılımından yaş/cinsiyet/yerleşim/cihaz. */
+function AudienceInline({ audience }: { audience: ControlTopAudience }) {
+  const segs = audience.segments;
+  const rows: Array<{ label: string; text: string }> = [];
+  const line = (items: Array<{ label: string; share: number }>) =>
+    items
+      .map((s) => `${s.label} %${formatNumber(s.share, 0)}`)
+      .join(" · ");
+  if (segs.age.length) rows.push({ label: "Yaş", text: line(segs.age) });
+  if (segs.gender.length)
+    rows.push({ label: "Cinsiyet", text: line(segs.gender) });
+  if (segs.placement.length)
+    rows.push({ label: "Yerleşim", text: line(segs.placement) });
+  if (segs.device.length)
+    rows.push({ label: "Cihaz", text: line(segs.device) });
+
+  return (
+    <div className="mt-2 rounded-lg border border-zinc-200 bg-zinc-50/90 px-2.5 py-2">
+      <p className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
+        Kitle
+      </p>
+      {rows.length > 0 ? (
+        <ul className="mt-1.5 space-y-1">
+          {rows.map((r) => (
+            <li key={r.label} className="text-xs leading-snug text-zinc-700">
+              <span className="font-medium text-zinc-500">{r.label}: </span>
+              {r.text}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-1 text-xs text-zinc-600">{audience.summary}</p>
+      )}
+    </div>
+  );
+}
+
 /** Set / reklam / kampanya listesi — karar rozeti, önce→sonra, teşhis satırları. */
 function EntityList({
   rows,
@@ -518,7 +531,9 @@ function EntityList({
               <p className="mt-1.5 text-sm leading-snug text-zinc-600">
                 {structureText(r)}
               </p>
-              {r.topAudience ? (
+              {level === "ad" && r.topAudience ? (
+                <AudienceInline audience={r.topAudience} />
+              ) : r.topAudience ? (
                 <p className="mt-1 text-sm text-zinc-500">
                   Kitle: {r.topAudience.summary}
                 </p>
@@ -669,215 +684,6 @@ function primaryKpi(goal: AdGoal, kind: TenantKind, cur: string, bench: ControlG
   return { title: "CPM", pick: (m: Metrics) => m.cpm, ref: bench.metrics.cpm, format: money, better: "Düşük daha iyi." };
 }
 
-/** Bir kırılımda "sonuç" (hedefin ürettiği şey) ve adı. */
-function resultOf(goal: AdGoal | undefined, rows: ControlBreakdownRow[]) {
-  const sum = (f: (t: Totals) => number) => rows.reduce((s, r) => s + f(r.totals), 0);
-  if (goal === "traffic" && sum((t) => t.lpv) > 0)
-    return { name: "Web ziyaret", cost: "Web ziyaret mal.", get: (t: Totals) => t.lpv };
-  if ((goal === "traffic" || goal === "profile") && sum((t) => t.linkClicks) > 0)
-    return {
-      name: goal === "profile" ? "IG ziyareti" : "Bağl. tıklama",
-      cost: goal === "profile" ? "IG ziyaret mal." : "Web ziyaret mal.",
-      get: (t: Totals) => t.linkClicks,
-    };
-  if (goal === "other" || sum((t) => t.conversions) <= 0)
-    return { name: "Tıklama", cost: "CPC", get: (t: Totals) => t.clicks };
-  return { name: "Dönüşüm", cost: "CPA", get: (t: Totals) => t.conversions };
-}
-
-function BreakdownCard({
-  kindKey,
-  rows,
-  goal,
-  kind,
-  currency,
-  note,
-}: {
-  kindKey: BreakdownKind;
-  rows: ControlBreakdownRow[];
-  /** Reklam seti seçiliyse setin hedefi; hesap genelinde tanımsız. */
-  goal?: AdGoal;
-  kind: TenantKind;
-  currency: string;
-  note?: string;
-}) {
-  const title = BREAKDOWN_TITLE[kindKey];
-  if (rows.length === 0) {
-    return (
-      <Card title={title} note={note}>
-        <p className="text-sm text-zinc-400">
-          Bu dönem için veri yok. Kırılım bir sonraki Meta veri çekiminde dolar.
-        </p>
-      </Card>
-    );
-  }
-  const res = resultOf(goal, rows);
-  const totalRes = rows.reduce((s, r) => s + res.get(r.totals), 0);
-  const showRoas = res.name === "Dönüşüm" && kind === "ecommerce";
-  const data: SharePoint[] = rows.map((r) => ({
-    label: r.label,
-    a: r.spendShare,
-    b: totalRes > 0 ? (res.get(r.totals) / totalRes) * 100 : null,
-  }));
-  return (
-    <Card
-      title={title}
-      note={note ?? `Mavi harcamanın, turuncu ${res.name.toLocaleLowerCase("tr")} sayısının segmentlere dağılımı. Turuncu mavinin altındaysa o segment pahalıdır.`}
-      flush
-    >
-      <div className="px-5 pt-4">
-        <ShareCompareChart data={data} aLabel="Harcama payı" bLabel={totalRes > 0 ? `${res.name} payı` : null} />
-      </div>
-      <div className="mt-3 overflow-x-auto border-t border-zinc-100">
-        <table className="w-full text-sm">
-          <thead className="border-b border-zinc-100">
-            <tr>
-              <Th>Durum</Th>
-              <Th>{title.split(" ")[0]}</Th>
-              <Th right>Harcama</Th>
-              <Th right>CTR</Th>
-              <Th right>{res.name}</Th>
-              <Th right>{showRoas ? "ROAS" : res.cost}</Th>
-            </tr>
-          </thead>
-          {rows.map((r) => {
-            const n = res.get(r.totals);
-            return (
-              <tbody key={r.key} className="border-t border-zinc-100">
-                <tr>
-                  <Td><Badge a={r.assessment} /></Td>
-                  <Td>{r.label}</Td>
-                  <Td right>
-                    {formatTry(r.totals.spend, currency)}
-                    <ShareMeter share={r.spendShare} color={SERIES_A} />
-                  </Td>
-                  <Td right>{pct(r.metrics.ctrEff)}</Td>
-                  <Td right>{res.name === "Dönüşüm" ? formatConv(n) : formatNumber(n)}</Td>
-                  <Td right>
-                    {showRoas
-                      ? dash(r.metrics.roas, (v) => `${formatNumber(v, 2)}x`)
-                      : n > 0
-                        ? unitMoney(r.totals.spend / n, currency)
-                        : "–"}
-                  </Td>
-                </tr>
-                <FindingsRow colSpan={6} items={r.findings} />
-              </tbody>
-            );
-          })}
-        </table>
-      </div>
-    </Card>
-  );
-}
-
-/** Reklam seti × yaş: her setin harcamasının yaşlara dağılımı (tek renk, koyu = fazla). */
-function AgeMatrix({
-  sets,
-  onPick,
-}: {
-  sets: ControlAdsetBreakdown[];
-  onPick: (adsetId: string) => void;
-}) {
-  const ages = [...new Set(sets.flatMap((s) => s.breakdowns.age.map((r) => r.key)))].sort((a, b) =>
-    a.localeCompare(b, "en", { numeric: true }),
-  );
-  const labelOf = new Map(sets.flatMap((s) => s.breakdowns.age.map((r) => [r.key, r.label] as const)));
-  if (ages.length === 0) return <p className="text-sm text-zinc-400">Yaş kırılımı verisi yok.</p>;
-  const max = Math.max(...sets.flatMap((s) => s.breakdowns.age.map((r) => r.spendShare)), 1);
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-xs">
-        <thead>
-          <tr>
-            <Th>Reklam seti</Th>
-            {ages.map((a) => (
-              <Th key={a} right>{labelOf.get(a) ?? a}</Th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {sets.map((s) => {
-            const by = new Map(s.breakdowns.age.map((r) => [r.key, r.spendShare]));
-            return (
-              <tr key={s.adsetId}>
-                <td className="max-w-[220px] px-3 py-1">
-                  <button type="button" onClick={() => onPick(s.adsetId)} className="block max-w-full truncate text-left font-medium text-zinc-800 underline-offset-2 hover:underline" title={`${s.name} — ayrıntı için seç`}>
-                    {s.name}
-                  </button>
-                </td>
-                {ages.map((a) => {
-                  const v = by.get(a) ?? 0;
-                  const alpha = v > 0 ? 0.08 + 0.82 * (v / max) : 0;
-                  return (
-                    <td key={a} className="p-0.5 text-right">
-                      <span
-                        title={`${s.name} · ${labelOf.get(a) ?? a}: harcamanın %${formatNumber(v, 1)}'i`}
-                        className="block rounded px-2 py-1 tabular-nums"
-                        style={{ background: `rgba(8,102,255,${alpha})`, color: alpha > 0.5 ? "#ffffff" : "#27272a" }}
-                      >
-                        {v > 0 ? `%${formatNumber(v, 0)}` : "–"}
-                      </span>
-                    </td>
-                  );
-                })}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-/** Reklam seti × cinsiyet: her set için ince parçalı çubuk + paylar. */
-function GenderList({
-  sets,
-  onPick,
-}: {
-  sets: ControlAdsetBreakdown[];
-  onPick: (adsetId: string) => void;
-}) {
-  const any = sets.some((s) => s.breakdowns.gender.length > 0);
-  if (!any) return <p className="text-sm text-zinc-400">Cinsiyet kırılımı verisi yok.</p>;
-  return (
-    <div>
-      <ul className="mb-3 flex flex-wrap gap-4 text-[11px] text-zinc-600">
-        <li className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-sm" style={{ background: SERIES_A }} />Kadın</li>
-        <li className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-sm" style={{ background: SERIES_B }} />Erkek</li>
-        <li className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-sm" style={{ background: NEUTRAL }} />Bilinmiyor</li>
-      </ul>
-      <ul className="space-y-2.5">
-        {sets.map((s) => {
-          const rows = [...s.breakdowns.gender].sort((a, b) => a.key.localeCompare(b.key));
-          return (
-            <li key={s.adsetId} className="grid grid-cols-[minmax(0,13rem)_1fr_auto] items-center gap-3 text-xs">
-              <button type="button" onClick={() => onPick(s.adsetId)} className="truncate text-left font-medium text-zinc-800 underline-offset-2 hover:underline" title={`${s.name} — ayrıntı için seç`}>
-                {s.name}
-              </button>
-              <ThinSegments
-                ariaLabel={`${s.name} cinsiyet dağılımı`}
-                segments={rows.map((r) => ({ key: r.key, label: r.label, share: r.spendShare, color: GENDER_COLOR[r.key] ?? NEUTRAL }))}
-              />
-              <span className="min-w-[9.5rem] text-right tabular-nums text-zinc-600">
-                {rows.length ? rows.map((r) => `${r.label} %${formatNumber(r.spendShare, 0)}`).join(" · ") : "–"}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  );
-}
-
-const TABS = [
-  { id: "campaigns", label: "Kampanyalar" },
-  { id: "adsets", label: "Setler" },
-  { id: "creatives", label: "Reklamlar" },
-  { id: "breakdowns", label: "Kitle" },
-] as const;
-type TabId = (typeof TABS)[number]["id"];
-
 /** Günlük seriyi (bu dönem + hizalı önceki dönem) grafik noktalarına çevirir. */
 function series(
   daily: ControlDay[],
@@ -911,10 +717,8 @@ export default function ControlBoard({
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
-  const [tab, setTab] = useState<TabId>("campaigns");
   const [panelTab, setPanelTab] = useState<"creatives" | "hierarchy">("creatives");
   const [goalFilter, setGoalFilter] = useState<GoalFilter>("all");
-  const [adsetPick, setAdsetPick] = useState<string>("");
   const { brand, summary } = snapshot;
 
   function pickBrand(slug: string) {
@@ -1105,39 +909,8 @@ export default function ControlBoard({
       });
     });
 
-  const pickedSet = snapshot.adsetBreakdowns.find((s) => s.adsetId === adsetPick) ?? null;
-  const matrixSets = snapshot.adsetBreakdowns.slice(0, 12);
   const compareNote = comparePeriodNote(snapshot.startDate, snapshot.endDate);
   const spendTotal = snapshot.goals.reduce((s, g) => s + g.cur.spend, 0);
-
-  const warnCount = (level: "campaign" | "adset" | "ad") => {
-    const rows =
-      level === "campaign"
-        ? snapshot.campaigns
-        : level === "adset"
-          ? snapshot.adsets
-          : snapshot.ads;
-    return rows
-      .filter((r) => activeFilter === "all" || r.goal === activeFilter)
-      .reduce(
-        (n, r) =>
-          n +
-          r.findings.filter(
-            (f) => f.severity === "critical" || f.severity === "warning",
-          ).length,
-        0,
-      );
-  };
-  const tabsWithCounts = TABS.map((t) => {
-    if (t.id === "breakdowns") return t;
-    const n = warnCount(
-      t.id === "campaigns" ? "campaign" : t.id === "adsets" ? "adset" : "ad",
-    );
-    return {
-      ...t,
-      label: n > 0 ? `${t.label} · ${n}` : t.label,
-    };
-  });
 
   const syncCaption = brand.lastSyncedAt
     ? `Son güncelleme: ${new Date(brand.lastSyncedAt).toLocaleString("tr-TR", {
@@ -1337,10 +1110,9 @@ export default function ControlBoard({
                     onWarnClick={() => {
                       setGoalFilter(g.goal);
                       setPanelTab("hierarchy");
-                      setTab("campaigns");
                       requestAnimationFrame(() => {
                         document
-                          .getElementById("control-hierarchy")
+                          .getElementById("control-ads-detail")
                           ?.scrollIntoView({ behavior: "smooth" });
                       });
                     }}
@@ -1372,6 +1144,7 @@ export default function ControlBoard({
                 totals: a.totals,
                 thumbnailUrl: a.thumbnailUrl,
                 parent: a.parent,
+                topAudience: a.topAudience,
               }))}
               kind={kind}
               currency={cur}
@@ -1401,91 +1174,15 @@ export default function ControlBoard({
             currency={cur}
           />
 
-          {/* Detay sekmeleri */}
-          <div className="space-y-4">
-            <Tabs tabs={tabsWithCounts} active={tab} onChange={setTab} />
-
-            {tab === "campaigns" && (
-              <div className="space-y-4">{levelSections(snapshot.campaigns, "campaign")}</div>
-            )}
-            {tab === "adsets" && (
-              <div className="space-y-4">{levelSections(snapshot.adsets, "adset")}</div>
-            )}
-            {tab === "creatives" && (
-              <div className="space-y-4">{levelSections(snapshot.ads, "ad")}</div>
-            )}
-            {tab === "breakdowns" && (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center gap-3">
-                  <label className="text-xs font-medium text-zinc-700" htmlFor="adset-filter">
-                    Reklam seti
-                  </label>
-                  <select
-                    id="adset-filter"
-                    value={pickedSet?.adsetId ?? ""}
-                    onChange={(e) => setAdsetPick(e.target.value)}
-                    className="max-w-full rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm sm:max-w-md"
-                  >
-                    <option value="">Tüm hesap</option>
-                    {snapshot.adsetBreakdowns.map((s) => (
-                      <option key={s.adsetId} value={s.adsetId}>
-                        {s.name} — {label(s.goal)} · {formatTry(s.spend, cur)}
-                      </option>
-                    ))}
-                  </select>
-                  {pickedSet ? (
-                    <GoalTag goal={pickedSet.goal} label={`${label(pickedSet.goal)} · ${DESTINATION_LABEL[pickedSet.destination]}`} />
-                  ) : null}
-                </div>
-
-                {snapshot.adsetBreakdowns.length === 0 ? (
-                  <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                    Set kırılımı henüz yok. &quot;Veriyi çek&quot; ile gelir.
-                  </p>
-                ) : null}
-
-                {pickedSet ? (
-                  <div className="grid gap-4 xl:grid-cols-2">
-                    {ADSET_KINDS.map((k) => (
-                      <BreakdownCard
-                        key={k}
-                        kindKey={k}
-                        rows={pickedSet.breakdowns[k]}
-                        goal={pickedSet.goal}
-                        kind={kind}
-                        currency={cur}
-                      />
-                    ))}
-                  </div>
-                ) : (
-                  <>
-                    {matrixSets.length > 0 ? (
-                      <div className="grid gap-4 xl:grid-cols-2">
-                        <Card title="Yaş dağılımı (setler)" note="Satıra tıklayınca set detayı açılır." flush>
-                          <div className="px-2 py-3">
-                            <AgeMatrix sets={matrixSets} onPick={setAdsetPick} />
-                          </div>
-                        </Card>
-                        <Card title="Cinsiyet dağılımı (setler)" note="Satıra tıklayınca set detayı açılır.">
-                          <GenderList sets={matrixSets} onPick={setAdsetPick} />
-                        </Card>
-                      </div>
-                    ) : null}
-                    <div className="grid gap-4 xl:grid-cols-2">
-                      {(Object.keys(BREAKDOWN_TITLE) as BreakdownKind[]).map((k) => (
-                        <BreakdownCard
-                          key={k}
-                          kindKey={k}
-                          rows={snapshot.breakdowns[k]}
-                          kind={kind}
-                          currency={cur}
-                        />
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
+          {/* Detay: yalnız reklamlar — kitle her kartın içinde */}
+          <div id="control-ads-detail" className="space-y-4 scroll-mt-24">
+            <div>
+              <h3 className="text-sm font-semibold text-zinc-900">Reklamlar</h3>
+              <p className="mt-0.5 text-[11px] text-zinc-500">
+                Kitle (yaş · cinsiyet · yerleşim · cihaz) her reklam kartında
+              </p>
+            </div>
+            {levelSections(snapshot.ads, "ad")}
           </div>
           </>
           )}

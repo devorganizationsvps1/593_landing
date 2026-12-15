@@ -63,6 +63,13 @@ export type ControlTopAudience = {
   age: string | null;
   gender: string | null;
   placement: string | null;
+  /** Kart içi kitle — harcama payı ile üst segmentler. */
+  segments: {
+    age: Array<{ label: string; share: number }>;
+    gender: Array<{ label: string; share: number }>;
+    placement: Array<{ label: string; share: number }>;
+    device: Array<{ label: string; share: number }>;
+  };
 };
 
 export type ControlRow = {
@@ -1146,18 +1153,58 @@ export async function loadControlSnapshot(opts: {
     kinds.set(kindKey, m);
     perAdset.set(r.adsetId, kinds);
   }
+  const topSegments = (
+    kindKey: AdsetBreakdownKind,
+    m: Map<string, Totals>,
+    limit = 4,
+  ): Array<{ label: string; share: number }> => {
+    const total = [...m.values()].reduce((s, t) => s + t.spend, 0);
+    if (total <= 0) return [];
+    return [...m.entries()]
+      .map(([key, t]) => ({
+        label: labelFor(kindKey, key),
+        share: (t.spend / total) * 100,
+        spend: t.spend,
+      }))
+      .sort((a, b) => b.spend - a.spend)
+      .slice(0, limit)
+      .map(({ label, share }) => ({ label, share }));
+  };
+
   const audienceOf = (adsetId: string): ControlTopAudience | null => {
     const kinds = perAdset.get(adsetId);
     if (!kinds) return null;
-    const ageHit = topKeyBySpend(kinds.get("age") ?? new Map());
-    const genderHit = topKeyBySpend(kinds.get("gender") ?? new Map());
-    const placeHit = topKeyBySpend(kinds.get("placement") ?? new Map());
+    const ageMap = kinds.get("age") ?? new Map();
+    const genderMap = kinds.get("gender") ?? new Map();
+    const placeMap = kinds.get("placement") ?? new Map();
+    const deviceMap = kinds.get("device") ?? new Map();
+    const ageHit = topKeyBySpend(ageMap);
+    const genderHit = topKeyBySpend(genderMap);
+    const placeHit = topKeyBySpend(placeMap);
     const age = ageHit ? labelFor("age", ageHit.key) : null;
     const gender = genderHit ? labelFor("gender", genderHit.key) : null;
     const placement = placeHit ? labelFor("placement", placeHit.key) : null;
+    const segments = {
+      age: topSegments("age", ageMap),
+      gender: topSegments("gender", genderMap),
+      placement: topSegments("placement", placeMap),
+      device: topSegments("device", deviceMap),
+    };
     const parts = [age, gender, placement].filter(Boolean) as string[];
-    if (parts.length === 0) return null;
-    return { summary: parts.join(" · "), age, gender, placement };
+    const hasSeg =
+      segments.age.length +
+        segments.gender.length +
+        segments.placement.length +
+        segments.device.length >
+      0;
+    if (parts.length === 0 && !hasSeg) return null;
+    return {
+      summary: parts.join(" · ") || "Set kitlesi",
+      age,
+      gender,
+      placement,
+      segments,
+    };
   };
 
   const adsetBreakdowns: ControlAdsetBreakdown[] = adsets
