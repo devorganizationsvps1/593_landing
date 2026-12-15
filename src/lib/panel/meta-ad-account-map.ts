@@ -15,6 +15,7 @@ export const META_AD_ACCOUNT_BY_SLUG: Record<string, string> = {
   "armonia": "act_297746326552066",
   "bahex": "act_1249571952455471",
   "endospine": "act_1531490041307558", // Endoskopik Bel Ameliyato
+  // Aktif bireysel hesap (276871377). İsimli kopya act_671669315040403 kullanılmaz.
   "ercan-yalcin": "act_276871377",
   "mareen": "act_2321566658363452",
   "mokan": "act_2178439542611486",
@@ -25,6 +26,15 @@ export const META_AD_ACCOUNT_BY_SLUG: Record<string, string> = {
   "suare": "act_4252118865101784",
   "tevalli": "act_1167188141041316",
   "zeynep-ozel": "act_276161233026397",
+};
+
+/**
+ * Bilinen yanlış/kopya act_ → doğru hesap.
+ * DB’de kopya kayıtlı olsa bile resolve + sync heal buraya döner.
+ */
+export const META_AD_ACCOUNT_REMAP: Record<string, string> = {
+  // Op.Dr.Ercan Yalçın: "op dr ercan yalçın" isimli boş kopya → üstteki aktif hesap
+  act_671669315040403: "act_276871377",
 };
 
 /** Optional Meta account name → act_ when slug differs from BM name. */
@@ -46,6 +56,7 @@ export const META_AD_ACCOUNT_BY_NAME: Record<string, string> = {
   "mareen ads": "act_2321566658363452",
   "mokan travel": "act_2178439542611486",
   "276871377": "act_276871377",
+  // İsimli kopya hesabın adı da kanonik act_’ye gider (6716… değil).
   "op dr ercan yalc n": "act_276871377",
   "orvina hair makeup": "act_1635446947318192",
   "ramtech bilgisayar": "act_1231587451239600",
@@ -108,6 +119,16 @@ export function slugFromMetaAccountId(
   return null;
 }
 
+/** Yanlış kopya act_ ise kanonik hesaba çevir. */
+export function remapMetaAccountId(
+  raw: string | null | undefined,
+): string | null {
+  const id = normalizeMetaAccountId(raw);
+  if (!id) return null;
+  const next = META_AD_ACCOUNT_REMAP[id];
+  return next ? normalizeMetaAccountId(next) : id;
+}
+
 export function resolveMetaAccountId(tenant: {
   slug: string;
   name: string;
@@ -115,7 +136,25 @@ export function resolveMetaAccountId(tenant: {
 }): string | null {
   const fromDb = tenant.metaAccountId?.trim();
   if (fromDb && !isPlaceholderMetaAccountId(fromDb)) {
-    return normalizeMetaAccountId(fromDb);
+    return remapMetaAccountId(fromDb);
   }
-  return metaAccountIdFromCodeMap(tenant);
+  return remapMetaAccountId(metaAccountIdFromCodeMap(tenant));
+}
+
+/** DB’deki act_ remap/placeholder yüzünden map’ten düzeltilmeli mi? */
+export function shouldHealMetaAccountId(tenant: {
+  slug: string;
+  name: string;
+  metaAccountId?: string | null;
+}): string | null {
+  const canonical = resolveMetaAccountId(tenant);
+  if (!canonical) return null;
+  const dbNorm = normalizeMetaAccountId(tenant.metaAccountId);
+  if (!dbNorm || isPlaceholderMetaAccountId(tenant.metaAccountId)) {
+    return canonical;
+  }
+  if (dbNorm !== canonical && META_AD_ACCOUNT_REMAP[dbNorm] === canonical) {
+    return canonical;
+  }
+  return null;
 }

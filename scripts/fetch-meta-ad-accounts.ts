@@ -9,6 +9,11 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { GOOGLE_ADS_CUSTOMER_BY_SLUG } from "../src/lib/panel/google-ads-customer-map";
+import {
+  META_AD_ACCOUNT_BY_SLUG,
+  META_AD_ACCOUNT_REMAP,
+  normalizeMetaAccountId,
+} from "../src/lib/panel/meta-ad-account-map";
 
 type MetaAdAccount = {
   id: string;
@@ -162,10 +167,25 @@ async function main() {
   const byName: Record<string, string> = {};
   const usedActs = new Set<string>();
 
+  const blockedActs = new Set(
+    Object.keys(META_AD_ACCOUNT_REMAP).map(
+      (id) => normalizeMetaAccountId(id) ?? id,
+    ),
+  );
+
   for (const slug of panelSlugs) {
+    // Elle sabitlenen slug map’i koru (isim eşleşmesi kopya hesaba kaymasın).
+    const pinned = normalizeMetaAccountId(META_AD_ACCOUNT_BY_SLUG[slug]);
+    if (pinned) {
+      bySlug[slug] = pinned;
+      usedActs.add(pinned);
+      console.log(`\nmap  ${slug} ← ${pinned} (pinli slug map)`);
+      continue;
+    }
+
     let best: { id: string; name: string; score: number } | null = null;
     for (const a of accounts) {
-      if (usedActs.has(a.id)) continue;
+      if (usedActs.has(a.id) || blockedActs.has(a.id)) continue;
       const score = matchScore(a.name, slug);
       if (score < 40) continue;
       if (!best || score > best.score) {
@@ -186,10 +206,26 @@ async function main() {
   if (unmatched.length) {
     console.log("\n--- Eşleşmeyen Meta hesapları ---");
     for (const a of unmatched) {
-      console.log(`  ${a.id}  ${a.name}`);
+      const remapped = META_AD_ACCOUNT_REMAP[a.id];
+      console.log(
+        remapped
+          ? `  ${a.id}  ${a.name}  → remap ${remapped}`
+          : `  ${a.id}  ${a.name}`,
+      );
+      // Kopya/yanlış act_ isim eşlemesine yazılmaz.
+      if (blockedActs.has(a.id)) continue;
       byName[norm(a.name)] = a.id;
     }
   }
+
+  // Pinli slug’ların isim anahtarları kanonik act_’ye bağlansın.
+  for (const [slug, raw] of Object.entries(META_AD_ACCOUNT_BY_SLUG)) {
+    const id = normalizeMetaAccountId(raw);
+    if (!id) continue;
+    byName[norm(slug.replace(/-/g, " "))] = id;
+  }
+  byName[norm("op dr ercan yalc n")] = "act_276871377";
+  byName[norm("276871377")] = "act_276871377";
 
   const write = process.argv.includes("--write");
   if (!write) {

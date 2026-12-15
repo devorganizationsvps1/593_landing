@@ -50,13 +50,12 @@ import {
 } from "@/lib/panel/meta-creative-period";
 import { resolveAdsCustomerId, adsCustomerIdFromCodeMap } from "@/lib/panel/google-ads-customer-map";
 import {
-  metaAccountIdFromCodeMap,
   resolveMetaAccountId,
+  shouldHealMetaAccountId,
 } from "@/lib/panel/meta-ad-account-map";
 import {
   isPlaceholderAdsCustomerId,
   isPlaceholderMerchantId,
-  isPlaceholderMetaAccountId,
 } from "@/lib/panel/mapping-placeholders";
 import { resolveGa4PropertyId } from "@/lib/panel/ga4-property-map";
 import { resolveGtmApiRef } from "@/lib/panel/gtm-container-map";
@@ -297,19 +296,19 @@ export async function runAgencySync(opts?: {
     }
 
     let metaAccountId = resolveMetaAccountId(tenant);
-    const mapMetaId = metaAccountIdFromCodeMap(tenant);
-    // Heal placeholder Meta act_ from code map (DB Settings wins when real).
-    if (mapMetaId && isPlaceholderMetaAccountId(tenant.metaAccountId)) {
+    // Placeholder veya bilinen yanlış/kopya act_ → kanonik map (ör. Ercan 6716… → 276871377).
+    const healMetaId = shouldHealMetaAccountId(tenant);
+    if (healMetaId) {
       const clash = await prisma.tenant.findFirst({
-        where: { metaAccountId: mapMetaId, NOT: { id: tenant.id } },
+        where: { metaAccountId: healMetaId, NOT: { id: tenant.id } },
       });
       if (!clash) {
         await prisma.tenant.update({
           where: { id: tenant.id },
-          data: { metaAccountId: mapMetaId },
+          data: { metaAccountId: healMetaId },
         });
-        tenant.metaAccountId = mapMetaId;
-        metaAccountId = mapMetaId;
+        tenant.metaAccountId = healMetaId;
+        metaAccountId = healMetaId;
       }
     }
 

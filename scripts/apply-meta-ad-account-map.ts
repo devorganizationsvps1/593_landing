@@ -7,6 +7,8 @@ import { PrismaClient } from "@prisma/client";
 import {
   metaAccountIdFromCodeMap,
   normalizeMetaAccountId,
+  remapMetaAccountId,
+  shouldHealMetaAccountId,
 } from "../src/lib/panel/meta-ad-account-map";
 import { isPlaceholderMetaAccountId } from "../src/lib/panel/mapping-placeholders";
 
@@ -18,7 +20,9 @@ async function main() {
   let skipped = 0;
 
   for (const t of tenants) {
-    const metaAccountId = metaAccountIdFromCodeMap(t);
+    const metaAccountId =
+      shouldHealMetaAccountId(t) ??
+      remapMetaAccountId(metaAccountIdFromCodeMap(t));
     if (!metaAccountId) {
       console.log(`skip  ${t.slug} (${t.name}) — map'te yok`);
       skipped++;
