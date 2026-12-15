@@ -19,6 +19,17 @@ export type DeployInfo = {
 
 export type DomainInfo = { host: string; https: boolean; path: string };
 
+/**
+ * Projeyi temsil eden alan adı: Dokploy'un ürettiği geçici adresler
+ * (traefik.me, sslip.io) yerine varsa gerçek alan adı, kökte yayınlanan önce.
+ */
+export function primaryHost(services: Array<{ domains: DomainInfo[] }>): string | null {
+  const all = services.flatMap((s) => s.domains);
+  const real = all.filter((d) => !/\.(traefik\.me|sslip\.io|nip\.io)$/.test(d.host));
+  const pool = real.length ? real : all;
+  return (pool.find((d) => d.path === "/") ?? pool[0])?.host ?? null;
+}
+
 export type ServiceInfo = {
   id: string;
   kind: ServiceKind;

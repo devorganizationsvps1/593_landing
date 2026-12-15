@@ -8,7 +8,7 @@ import { prisma } from "@/lib/db";
 import { serverKey } from "./config";
 import { loadInventory } from "./dokploy";
 import { projectLogos } from "./logos";
-import type { ProjectInfo } from "./types";
+import { primaryHost, type ProjectInfo } from "./types";
 
 export type HostingRow = {
   key: string;
@@ -95,7 +95,7 @@ export async function loadHosting(): Promise<HostingRow[]> {
     rows.push({
       key: a.key,
       name: p.name,
-      domain: p.services.flatMap((s) => s.domains)[0]?.host ?? null,
+      domain: primaryHost(p.services),
       logo: logos.get(p.id) ?? null,
       serverKey: srvKey,
       serverName: inv.servers.find((s) => s.key === srvKey)?.name ?? "",

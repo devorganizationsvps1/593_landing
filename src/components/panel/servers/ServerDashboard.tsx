@@ -11,7 +11,7 @@ import { useEffect, useState, useTransition } from "react";
 import { DISK_CRITICAL_PCT, DISK_WARN_PCT } from "@/lib/servers/config";
 import type { HostingRow } from "@/lib/servers/hosting";
 import type { SeriesPoint, ServerMeta, ServerPageData, SiteStatus } from "@/lib/servers/queries";
-import { CLEANUP_ACTIONS, RANGES, type CleanupAction, type ProjectInfo, type RangeKey, type ServiceInfo } from "@/lib/servers/types";
+import { CLEANUP_ACTIONS, RANGES, primaryHost, type CleanupAction, type ProjectInfo, type RangeKey, type ServiceInfo } from "@/lib/servers/types";
 import HostingTracker from "./HostingTracker";
 import MailPanel from "./MailPanel";
 import { ServerCharts, Spark } from "./ServerCharts";
@@ -178,7 +178,7 @@ function ProjectCell({
   color: string;
 }) {
   const health = projectHealth(project, sites);
-  const host = project.services.flatMap((s) => s.domains)[0]?.host;
+  const host = primaryHost(project.services);
   const site = host ? sites[host] : undefined;
   return (
     <SoftLink
@@ -233,7 +233,7 @@ function ProjectDetail({
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <Logo
             src={project.logo}
-            host={project.services.flatMap((s) => s.domains)[0]?.host}
+            host={primaryHost(project.services)}
             name={project.name}
             color={color}
             size={48}

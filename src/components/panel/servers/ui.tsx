@@ -148,7 +148,8 @@ export function SoftLink({ href, children, ...rest }: React.AnchorHTMLAttributes
 
 /**
  * Marka logosu: paneldeki logo → sitenin kendi favicon'u → renkli baş harf.
- * Yüklenemeyen kaynak sıradakine düşer.
+ * Favicon sunucuda çözülür (sayfadaki `<link rel="icon">` okunur); yüklenemeyen
+ * kaynak sıradakine düşer.
  */
 export function Logo({
   src,
@@ -163,7 +164,9 @@ export function Logo({
   color: string;
   size?: number;
 }) {
-  const sources = [src, host ? `https://${host}/favicon.ico` : null].filter((v): v is string => Boolean(v));
+  const sources = [src, host ? `/api/panel/servers/favicon?host=${encodeURIComponent(host)}` : null].filter(
+    (v): v is string => Boolean(v),
+  );
   const [failed, setFailed] = useState(0);
   const current = sources[failed];
   return (
@@ -173,7 +176,7 @@ export function Logo({
       style={{ width: size, height: size }}
     >
       {current ? (
-        // eslint-disable-next-line @next/next/no-img-element -- dış favicon; next/image alan adı listesi gerektirir
+        // eslint-disable-next-line @next/next/no-img-element -- favicon uç noktası; next/image'a gerek yok
         <img
           key={current}
           src={current}
