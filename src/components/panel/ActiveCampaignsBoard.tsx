@@ -108,7 +108,8 @@ function CreativeSlider({ creatives }: { creatives: ActiveCreative[] }) {
   function scrollBy(dir: -1 | 1) {
     const el = scroller.current;
     if (!el) return;
-    el.scrollBy({ left: dir * Math.min(el.clientWidth * 0.8, 420), behavior: "smooth" });
+    // ~2 büyük kreatif kartı kaydır
+    el.scrollBy({ left: dir * Math.min(el.clientWidth * 0.85, 560), behavior: "smooth" });
   }
 
   if (creatives.length === 0) {
@@ -121,29 +122,29 @@ function CreativeSlider({ creatives }: { creatives: ActiveCreative[] }) {
 
   return (
     <div className="relative">
-      {creatives.length > 3 ? (
+      {creatives.length > 2 ? (
         <>
           <button
             type="button"
             aria-label="Önceki kreatifler"
             onClick={() => scrollBy(-1)}
-            className="absolute left-1 top-1/2 z-10 flex size-8 -translate-y-1/2 items-center justify-center rounded-full border border-panel-border bg-panel-surface/95 text-panel-fg shadow-panel hover:bg-panel-surface-muted"
+            className="absolute left-0 top-[42%] z-10 flex size-9 -translate-y-1/2 items-center justify-center rounded-full border border-panel-border bg-panel-surface/95 text-panel-fg shadow-panel hover:bg-panel-surface-muted sm:left-1 sm:size-10"
           >
-            <ChevronLeft className="size-4" aria-hidden />
+            <ChevronLeft className="size-5" aria-hidden />
           </button>
           <button
             type="button"
             aria-label="Sonraki kreatifler"
             onClick={() => scrollBy(1)}
-            className="absolute right-1 top-1/2 z-10 flex size-8 -translate-y-1/2 items-center justify-center rounded-full border border-panel-border bg-panel-surface/95 text-panel-fg shadow-panel hover:bg-panel-surface-muted"
+            className="absolute right-0 top-[42%] z-10 flex size-9 -translate-y-1/2 items-center justify-center rounded-full border border-panel-border bg-panel-surface/95 text-panel-fg shadow-panel hover:bg-panel-surface-muted sm:right-1 sm:size-10"
           >
-            <ChevronRight className="size-4" aria-hidden />
+            <ChevronRight className="size-5" aria-hidden />
           </button>
         </>
       ) : null}
       <div
         ref={scroller}
-        className="flex gap-3 overflow-x-auto scroll-smooth px-1 py-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="flex gap-4 overflow-x-auto scroll-smooth px-1 py-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:gap-5"
       >
         {creatives.map((cr) => {
           const title =
@@ -153,7 +154,7 @@ function CreativeSlider({ creatives }: { creatives: ActiveCreative[] }) {
           return (
             <article
               key={cr.adId}
-              className="w-[7.5rem] shrink-0 overflow-hidden rounded-panel-md border border-panel-border bg-panel-surface sm:w-36"
+              className="w-[12.5rem] shrink-0 overflow-hidden rounded-panel-md border border-panel-border bg-panel-surface sm:w-[15.5rem] lg:w-[17rem]"
               title={cr.adName}
             >
               <CreativeImage
@@ -162,7 +163,7 @@ function CreativeSlider({ creatives }: { creatives: ActiveCreative[] }) {
                 href={cr.permalinkUrl}
                 title={cr.adName}
               />
-              <p className="truncate px-2 py-1.5 text-[11px] font-medium text-panel-fg">
+              <p className="line-clamp-2 px-3 py-2.5 text-xs font-medium leading-snug text-panel-fg sm:text-sm">
                 {title}
               </p>
             </article>
