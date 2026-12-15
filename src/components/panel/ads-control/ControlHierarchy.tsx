@@ -14,6 +14,30 @@ import { outcomeLabel } from "@/lib/panel/ads-control/outcome-label";
 import { formatNumber, formatTry } from "@/lib/panel/format";
 import { DECISION_LABEL } from "@/lib/panel/ads-control/rules";
 
+/** Meta effective_status → kısa TR etiket; ACTIVE/boş → null. */
+function deliveryBadge(
+  status: string | undefined,
+): { label: string; warn?: boolean } | null {
+  if (!status || status === "ACTIVE") return null;
+  switch (status) {
+    case "PAUSED":
+      return { label: "Kapalı" };
+    case "CAMPAIGN_PAUSED":
+      return { label: "Kampanya kapalı" };
+    case "ADSET_PAUSED":
+      return { label: "Set kapalı" };
+    case "DISAPPROVED":
+      return { label: "Reddedildi", warn: true };
+    case "PENDING_REVIEW":
+    case "IN_PROCESS":
+      return { label: "İncelemede", warn: true };
+    case "WITH_ISSUES":
+      return { label: "Sorunlu", warn: true };
+    default:
+      return { label: "Kapalı" };
+  }
+}
+
 function MetricStrip({
   row,
   kind,
@@ -61,8 +85,14 @@ function AdCard({
 }) {
   const t = ad.totals;
   const out = outcomeLabel(kind, ad.destination, t);
+  const off = deliveryBadge(ad.effectiveStatus);
   return (
-    <article className="w-[11.5rem] shrink-0 overflow-hidden rounded-xl border border-zinc-200 bg-white sm:w-[13rem]">
+    <article
+      className={[
+        "w-[11.5rem] shrink-0 overflow-hidden rounded-xl border bg-white sm:w-[13rem]",
+        off ? "border-zinc-300 opacity-80" : "border-zinc-200",
+      ].join(" ")}
+    >
       <div className="relative aspect-[4/5] bg-zinc-100">
         {ad.thumbnailUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -70,16 +100,30 @@ function AdCard({
             src={ad.thumbnailUrl}
             alt=""
             loading="lazy"
-            className="h-full w-full object-cover"
+            className={[
+              "h-full w-full object-cover",
+              off ? "grayscale" : "",
+            ].join(" ")}
           />
         ) : (
           <div className="flex h-full items-center justify-center text-xs text-zinc-400">
             Kreatif
           </div>
         )}
-        <span className="absolute left-2 top-2 rounded-md bg-emerald-600 px-1.5 py-0.5 text-[10px] font-medium text-white">
-          {DESTINATION_LABEL[ad.destination]}
-        </span>
+        {off ? (
+          <span
+            className={[
+              "absolute left-2 top-2 rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-white",
+              off.warn ? "bg-amber-600" : "bg-zinc-800",
+            ].join(" ")}
+          >
+            {off.label}
+          </span>
+        ) : (
+          <span className="absolute left-2 top-2 rounded-md bg-emerald-600 px-1.5 py-0.5 text-[10px] font-medium text-white">
+            {DESTINATION_LABEL[ad.destination]}
+          </span>
+        )}
       </div>
       <div className="space-y-1 p-2.5">
         <p
@@ -88,6 +132,11 @@ function AdCard({
         >
           {ad.name}
         </p>
+        {off ? (
+          <p className="text-[10px] font-medium text-zinc-500">
+            {DESTINATION_LABEL[ad.destination]} · yayında değil
+          </p>
+        ) : null}
         <p className="text-[11px] text-zinc-500">
           {out.resultLabel}: {out.resultValue} · {out.yieldValue}
         </p>
@@ -220,10 +269,14 @@ export function ControlHierarchy({
         const isOpen = open.has(c.id);
         const adCount = c.adsets.reduce((s, a) => s + a.ads.length, 0);
         const out = outcomeLabel(kind, c.destination, c.totals);
+        const campOff = deliveryBadge(c.effectiveStatus);
         return (
           <section
             key={c.id}
-            className="overflow-hidden rounded-2xl border border-zinc-200 bg-white"
+            className={[
+              "overflow-hidden rounded-2xl border bg-white",
+              campOff ? "border-zinc-300" : "border-zinc-200",
+            ].join(" ")}
           >
             <button
               type="button"
@@ -238,6 +291,16 @@ export function ControlHierarchy({
                   <span className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
                     Kampanya
                   </span>
+                  {campOff ? (
+                    <span
+                      className={[
+                        "rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-white",
+                        campOff.warn ? "bg-amber-600" : "bg-zinc-800",
+                      ].join(" ")}
+                    >
+                      {campOff.label}
+                    </span>
+                  ) : null}
                   {c.decision ? (
                     <span className="rounded-md bg-zinc-800 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                       {DECISION_LABEL[c.decision]}
@@ -269,16 +332,41 @@ export function ControlHierarchy({
                     <div className="flex gap-3 overflow-x-auto pb-1">
                       {c.adsets.map((s) => {
                         const sOut = outcomeLabel(kind, s.destination, s.totals);
+                        const setOff = deliveryBadge(s.effectiveStatus);
                         return (
                           <div
                             key={s.id}
-                            className="w-[min(100%,22rem)] shrink-0 rounded-xl border border-zinc-200 bg-zinc-50/50 sm:w-[min(100%,28rem)] lg:w-[32rem]"
+                            className={[
+                              "w-[min(100%,22rem)] shrink-0 rounded-xl border sm:w-[min(100%,28rem)] lg:w-[32rem]",
+                              setOff
+                                ? "border-zinc-400 border-dashed bg-zinc-100/80"
+                                : "border-zinc-200 bg-zinc-50/50",
+                            ].join(" ")}
                           >
-                            <div className="space-y-1.5 border-b border-zinc-200 px-2.5 py-2">
+                            <div
+                              className={[
+                                "space-y-1.5 border-b px-2.5 py-2",
+                                setOff ? "border-zinc-300" : "border-zinc-200",
+                              ].join(" ")}
+                            >
                               <div>
-                                <p className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
-                                  Reklam seti
-                                </p>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <p className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
+                                    Reklam seti
+                                  </p>
+                                  {setOff ? (
+                                    <span
+                                      className={[
+                                        "rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-white",
+                                        setOff.warn
+                                          ? "bg-amber-600"
+                                          : "bg-zinc-800",
+                                      ].join(" ")}
+                                    >
+                                      {setOff.label}
+                                    </span>
+                                  ) : null}
+                                </div>
                                 <p className="mt-0.5 text-sm font-semibold text-zinc-900">
                                   {s.name}
                                 </p>
@@ -287,6 +375,12 @@ export function ControlHierarchy({
                                   {sOut.resultLabel} {sOut.resultValue} ·{" "}
                                   {formatTry(s.totals.spend, currency)}
                                 </p>
+                                {setOff && s.ads.length > 0 ? (
+                                  <p className="mt-1 text-[11px] font-medium text-zinc-700">
+                                    Set kapalı — {s.ads.length} reklam listede
+                                    (dönem harcaması; yayında değil)
+                                  </p>
+                                ) : null}
                               </div>
                               <MetricStrip
                                 row={s}
@@ -302,7 +396,9 @@ export function ControlHierarchy({
                               ) : (
                                 <>
                                   <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
-                                    Bu setteki reklamlar
+                                    {setOff
+                                      ? "Bu setteki reklamlar (kapalı)"
+                                      : "Bu setteki reklamlar"}
                                   </p>
                                   <div className="flex gap-2.5 overflow-x-auto pb-1">
                                     {s.ads.map((ad) => (

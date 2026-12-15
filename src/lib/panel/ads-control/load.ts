@@ -73,6 +73,11 @@ export type ControlRow = {
   campaignId?: string;
   /** Reklam seti kimliği (reklam hiyerarşisi). */
   adsetId?: string;
+  /**
+   * Meta effective_status (ACTIVE / PAUSED / CAMPAIGN_PAUSED …).
+   * Boş = henüz senkronlanmadı.
+   */
+  effectiveStatus: string;
   /** Analiz hedefi — KPI'lar ve kıyas grubu buna göre seçilir. */
   goal: AdGoal;
   /** Reklamın götürdüğü yer (web sitesi / profil / mesaj …). */
@@ -530,8 +535,18 @@ export async function loadControlSnapshot(opts: {
   const adsetIds = [
     ...new Set([...adsetRows, ...adRows].map((r) => r.adsetId).filter(Boolean)),
   ];
+  const campaignIds = [
+    ...new Set(
+      [
+        ...adRows.map((r) => r.campaignId),
+        ...adsetRows.map((r) => r.campaignId),
+        ...objectiveByCampaign.keys(),
+      ].filter(Boolean),
+    ),
+  ];
   // META_AD_QUERY: ALL — duraklatılmış reklamlar da analizde görünür (görsel ve yönlendirme için).
-  const [adMeta, adsetMeta, adPeriods, adsetPeriods] = await Promise.all([
+  const [adMeta, adsetMeta, campaignMeta, adPeriods, adsetPeriods] =
+    await Promise.all([
     prisma.metaAd.findMany({
       where: { tenantId: tenant.id, adId: { in: adIds } },
       select: {
@@ -540,6 +555,8 @@ export async function loadControlSnapshot(opts: {
         imageUrl: true,
         adsetId: true,
         linkUrl: true,
+        status: true,
+        effectiveStatus: true,
         updatedTime: true,
         syncedAt: true,
         objectType: true,
@@ -554,12 +571,24 @@ export async function loadControlSnapshot(opts: {
         adsetId: true,
         optimizationGoal: true,
         destinationType: true,
+        status: true,
+        effectiveStatus: true,
         updatedTime: true,
         syncedAt: true,
         dailyBudgetMinor: true,
         lifetimeBudgetMinor: true,
       },
     }),
+    campaignIds.length
+      ? prisma.metaCampaign.findMany({
+          where: { tenantId: tenant.id, campaignId: { in: campaignIds } },
+          select: {
+            campaignId: true,
+            status: true,
+            effectiveStatus: true,
+          },
+        })
+      : Promise.resolve([]),
     adIds.length
       ? prisma.metaAdCreativePeriod.findMany({
           where: { tenantId: tenant.id, adId: { in: adIds } },
@@ -594,6 +623,14 @@ export async function loadControlSnapshot(opts: {
   ]);
   const metaById = new Map(adMeta.map((a) => [a.adId, a]));
   const adsetMetaById = new Map(adsetMeta.map((a) => [a.adsetId, a]));
+  const campaignMetaById = new Map(campaignMeta.map((c) => [c.campaignId, c]));
+
+  function resolveEffectiveStatus(
+    effectiveStatus?: string | null,
+    status?: string | null,
+  ): string {
+    return (effectiveStatus || status || "").trim();
+  }
 
   /** En son anlamlı dönem (önceki dönem varsa = gerçek değişiklik). */
   const latestAdChange = new Map<string, PeriodSnap>();
@@ -919,12 +956,22 @@ export async function loadControlSnapshot(opts: {
           : null,
       };
     }
+    const statusMeta =
+      level === "ad"
+        ? metaById.get(g.id)
+        : level === "adset"
+          ? adsetMetaById.get(g.id)
+          : campaignMetaById.get(g.id);
     return {
       id: g.id,
       name: g.name,
       parent: g.parent,
       campaignId: g.campaignId,
       adsetId: g.adsetId,
+      effectiveStatus: resolveEffectiveStatus(
+        statusMeta?.effectiveStatus,
+        statusMeta && "status" in statusMeta ? statusMeta.status : null,
+      ),
       goal,
       destination,
       format,
