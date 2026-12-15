@@ -16,7 +16,7 @@ import {
   SSL_WARN_DAYS,
 } from "./config";
 import { dokployCall, fetchServerMetrics, instanceOf, loadInventory, localServerKey } from "./dokploy";
-import { hostingKey, hostingPeriod } from "./hosting";
+import { hostingKey, hostingPeriod, projectServerKey } from "./hosting";
 import { localMetrics } from "./local-metrics";
 import { fetchMailcow } from "./mailcow";
 import { CLEANUP_ACTIONS, type CleanupAction, type MailStatus, type MetricSnapshot, type ServerInfo } from "./types";
@@ -328,7 +328,7 @@ async function collectServer(server: ServerInfo, inv: Awaited<ReturnType<typeof 
   // Hosting dönemi: 7 gün kala ve dolunca (ödeme alınana kadar açık kalır).
   const hostingKeys = new Map(
     inv.projects
-      .filter((p) => p.services[0]?.serverKey === server.key)
+      .filter((p) => projectServerKey(p) === server.key)
       .map((p) => [hostingKey(server.instanceId, p.id), p.name] as const),
   );
   const accounts = await prisma.hostingAccount.findMany({

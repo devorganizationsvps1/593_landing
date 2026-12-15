@@ -5,15 +5,17 @@
  * böylece süresi dolan firma ödeme alınana kadar "doldu" olarak kalır.
  */
 import { prisma } from "@/lib/db";
+import { serverKey } from "./config";
 import { loadInventory } from "./dokploy";
 import { projectLogos } from "./logos";
-import type { Inventory, ProjectInfo } from "./types";
+import type { ProjectInfo } from "./types";
 
 export type HostingRow = {
   key: string;
   name: string;
   domain: string | null;
   logo: string | null;
+  serverKey: string;
   serverName: string;
   /** Projenin Dokploy'da açıldığı gün. */
   openedAt: string | null;
@@ -49,9 +51,8 @@ function nextAnniversary(opened: Date, today: Date): Date {
 
 export const hostingKey = (instanceId: string, projectId: string) => `${instanceId}:${projectId}`;
 
-function projectInstance(inv: Inventory, p: ProjectInfo): string | null {
-  return p.services[0]?.serverKey.split(":")[0] ?? inv.servers[0]?.instanceId ?? null;
-}
+/** Projenin sunucusu: ilk servisinin sunucusu; servisi yoksa kurulumun kendi makinesi. */
+export const projectServerKey = (p: ProjectInfo) => p.services[0]?.serverKey ?? serverKey(p.instanceId, null);
 
 export function hostingPeriod(paidUntil: Date, now = new Date()) {
   const today = utcDay(now);
@@ -65,9 +66,7 @@ export function hostingPeriod(paidUntil: Date, now = new Date()) {
 export async function loadHosting(): Promise<HostingRow[]> {
   const inv = await loadInventory();
   const today = utcDay(new Date());
-  const projects = inv.projects
-    .map((p) => ({ p, inst: projectInstance(inv, p) }))
-    .filter((x): x is { p: ProjectInfo; inst: string } => x.inst != null);
+  const projects = inv.projects.map((p) => ({ p, inst: p.instanceId }));
   const keys = projects.map(({ p, inst }) => hostingKey(inst, p.id));
   const existing = new Map(
     (await prisma.hostingAccount.findMany({ where: { key: { in: keys } } })).map((a) => [a.key, a]),
@@ -92,13 +91,14 @@ export async function loadHosting(): Promise<HostingRow[]> {
     const a = existing.get(hostingKey(inst, p.id));
     if (!a) continue;
     const period = hostingPeriod(a.paidUntil);
-    const serverKey = p.services[0]?.serverKey;
+    const srvKey = projectServerKey(p);
     rows.push({
       key: a.key,
       name: p.name,
       domain: p.services.flatMap((s) => s.domains)[0]?.host ?? null,
       logo: logos.get(p.id) ?? null,
-      serverName: inv.servers.find((s) => s.key === serverKey)?.name ?? "",
+      serverKey: srvKey,
+      serverName: inv.servers.find((s) => s.key === srvKey)?.name ?? "",
       openedAt: p.createdAt,
       periodStart: period.start.toISOString().slice(0, 10),
       periodEnd: period.end.toISOString().slice(0, 10),

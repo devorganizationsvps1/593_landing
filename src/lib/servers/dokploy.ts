@@ -199,6 +199,7 @@ async function instanceInventory(
   const projects: ProjectInfo[] = arr(rawProjects).map((p) => {
     const project: ProjectInfo = {
       id: str(p.projectId) ?? "",
+      instanceId: inst.id,
       name: str(p.name) ?? "Proje",
       description: str(p.description),
       createdAt: iso(p.createdAt),

@@ -43,6 +43,9 @@ export type ServerEventRow = {
 export type ServerTab = {
   key: string;
   name: string;
+  kind: ServerInfo["kind"];
+  /** Kuruluma ulaşılamadıysa hata mesajı. */
+  error: string | null;
   /** ok | warn | critical | unknown */
   health: "ok" | "warn" | "critical" | "unknown";
   diskPct: number | null;
@@ -142,7 +145,7 @@ export async function loadServerPage(opts: {
         : l
           ? "ok"
           : "unknown";
-    return { key: s.key, name: s.name, health, diskPct: l?.diskPct ?? null, openEvents: ev.length };
+    return { key: s.key, name: s.name, kind: s.kind, error: inv.errors[s.instanceId] ?? null, health, diskPct: l?.diskPct ?? null, openEvents: ev.length };
   });
 
   const server = inv.servers.find((s) => s.key === opts.key) ?? inv.servers[0];

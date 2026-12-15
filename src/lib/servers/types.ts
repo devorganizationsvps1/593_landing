@@ -37,6 +37,8 @@ export type ServiceInfo = {
 
 export type ProjectInfo = {
   id: string;
+  /** Projenin okunduğu Dokploy kurulumu (servisi olmayan projede de bilinir). */
+  instanceId: string;
   name: string;
   description: string | null;
   createdAt: string | null;

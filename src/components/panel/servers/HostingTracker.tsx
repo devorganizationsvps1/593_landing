@@ -134,16 +134,30 @@ function EditForm({ row, onDone }: { row: HostingRow; onDone: (saved: boolean) =
   );
 }
 
-export default function HostingTracker({ rows }: { rows: HostingRow[] }) {
+export default function HostingTracker({
+  rows: allRows,
+  servers,
+}: {
+  rows: HostingRow[];
+  /** Hosting barındıran (Dokploy) sunucular — projesi olmasa da listelenir. */
+  servers: Array<{ key: string; name: string; error: string | null }>;
+}) {
   const router = useRouter();
   const [, startTransition] = useTransition();
   const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showHidden, setShowHidden] = useState(false);
+  const [serverFilter, setServerFilter] = useState<string | null>(null);
+  const rows = serverFilter ? allRows.filter((r) => r.serverKey === serverFilter) : allRows;
+  const failed = servers.filter((s) => s.error);
+  const chip = (active: boolean) =>
+    `flex items-center gap-2 rounded-full border px-3 py-1.5 text-[13px] font-semibold transition-colors ${
+      active ? "border-[#e91825] bg-[#e91825] text-white" : "border-panel-border-strong text-panel-fg hover:border-panel-fg"
+    }`;
   const refresh = () => startTransition(() => router.refresh());
 
-  const colors = colorMap(rows.map((r) => ({ id: r.key, createdAt: r.openedAt })));
+  const colors = colorMap(allRows.map((r) => ({ id: r.key, createdAt: r.openedAt })));
   const tracked = rows.filter((r) => !r.hidden);
   const hidden = rows.filter((r) => r.hidden);
   const due = tracked.filter((r) => r.daysLeft <= 0);
@@ -187,6 +201,32 @@ export default function HostingTracker({ rows }: { rows: HostingRow[] }) {
         </p>
       </header>
 
+      {servers.length > 1 ? (
+        <div className="flex flex-wrap gap-2 border-t border-panel-border px-5 py-3" role="group" aria-label="Sunucu">
+          <button type="button" onClick={() => setServerFilter(null)} aria-pressed={serverFilter === null} className={chip(serverFilter === null)}>
+            Tüm sunucular
+            <span className="tabular-nums opacity-80">{allRows.filter((r) => showHidden || !r.hidden).length}</span>
+          </button>
+          {servers.map((s) => {
+            const active = serverFilter === s.key;
+            return (
+              <button key={s.key} type="button" onClick={() => setServerFilter(active ? null : s.key)} aria-pressed={active} className={chip(active)}>
+                {s.name}
+                <span className="tabular-nums opacity-80">
+                  {s.error ? "erişilemedi" : allRows.filter((r) => r.serverKey === s.key && (showHidden || !r.hidden)).length}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {failed.map((s) => (
+        <p key={s.key} role="alert" className="border-t border-panel-border bg-panel-critical-bg px-5 py-2 text-[13px] text-panel-critical">
+          {s.name} projeleri okunamadı: {s.error}
+        </p>
+      ))}
+
       {error ? (
         <p role="alert" className="border-t border-panel-border bg-panel-critical-bg px-5 py-2 text-[13px] text-panel-critical">
           {error}
@@ -195,7 +235,9 @@ export default function HostingTracker({ rows }: { rows: HostingRow[] }) {
 
       {visible.length === 0 ? (
         <p className="border-t border-panel-border px-5 py-8 text-[13px] text-panel-fg-secondary">
-          Dokploy&apos;da proje bulunamadı. Proje eklendiğinde burada kendiliğinden görünür.
+          {serverFilter
+            ? "Bu sunucuda takip edilen proje yok. Proje eklendiğinde burada kendiliğinden görünür."
+            : "Dokploy'da proje bulunamadı. Proje eklendiğinde burada kendiliğinden görünür."}
         </p>
       ) : (
         <ul>
@@ -208,7 +250,7 @@ export default function HostingTracker({ rows }: { rows: HostingRow[] }) {
                     <Logo src={r.logo} host={r.domain} name={r.name} color={colors.get(r.key) ?? "#0866FF"} size={40} />
                     <div className="min-w-0">
                       <h3 className="truncate text-[15px] font-semibold text-panel-fg">{r.name}</h3>
-                      <p className="truncate text-[13px] text-panel-fg-secondary">{r.domain ?? r.serverName}</p>
+                      <p className="truncate text-[13px] text-panel-fg-secondary">{[r.domain, r.serverName].filter(Boolean).join(" · ")}</p>
                     </div>
                   </div>
 

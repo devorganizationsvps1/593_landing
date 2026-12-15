@@ -629,7 +629,7 @@ export default function ServerDashboard({ data, hosting }: { data: ServerPageDat
       ) : null}
 
       {hosting ? (
-        <HostingTracker rows={hosting} />
+        <HostingTracker rows={hosting} servers={data.tabs.filter((t) => t.kind === "dokploy")} />
       ) : !sel ? (
         <p className={`${FRAME} px-5 py-6 text-[13px] text-panel-fg-secondary`}>Dokploy&apos;dan sunucu bilgisi alınamadı.</p>
       ) : project ? (
