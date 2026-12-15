@@ -55,7 +55,7 @@ import type {
 
 const TZ = "Europe/Istanbul";
 
-type Tab = "upcoming" | "published" | "failed" | "draft" | "accounts";
+type Tab = "upcoming" | "overdue" | "published" | "failed" | "draft" | "accounts";
 
 /** Sekmeye özel zaman filtresi. */
 type When = "" | "late" | "today" | "week" | "7d";
@@ -64,10 +64,11 @@ type Approval = "" | "awaiting" | "ready" | "manual";
 
 const WHEN_OPTIONS: Partial<Record<Tab, { value: When; label: string }[]>> = {
   upcoming: [
-    { value: "late", label: "Gecikmiş" },
+    { value: "late", label: "Saati geçmiş" },
     { value: "today", label: "Bugün" },
     { value: "week", label: "Bu hafta (7 gün)" },
   ],
+  overdue: [{ value: "7d", label: "Son 7 gün" }],
   published: [
     { value: "today", label: "Bugün" },
     { value: "7d", label: "Son 7 gün" },
@@ -164,12 +165,18 @@ type PostGroup = {
   targets: TargetRow[];
 };
 
+/** Günü geçmiş, hâlâ paylaşılmamış hedef — "Yaklaşan"da değil "Geciken"de görünür. */
+function isOverdue(t: TargetRow, today: string): boolean {
+  return t.status === "pending" && !t.draftAt && dayKey(t.scheduledAt) < today;
+}
+
 /** Taslaktaki içerik paylaşılmış hedefleri dışında yalnızca "Taslak"ta görünür. */
-function inTab(t: TargetRow, tab: Tab): boolean {
+function inTab(t: TargetRow, tab: Tab, today: string): boolean {
   if (tab === "published") return t.status === "published";
   if (tab === "draft") return Boolean(t.draftAt) && t.status !== "published";
   if (t.draftAt) return false;
-  if (tab === "upcoming") return t.status === "pending" || t.status === "publishing";
+  if (tab === "overdue") return isOverdue(t, today);
+  if (tab === "upcoming") return (t.status === "pending" || t.status === "publishing") && !isOverdue(t, today);
   if (tab === "failed") return t.status === "failed";
   return false;
 }
@@ -294,15 +301,16 @@ export default function SocialPublishingDashboard({
   );
 
   const tabCounts = useMemo(() => {
-    const c = { upcoming: 0, published: 0, failed: 0, draft: 0 };
+    const c = { upcoming: 0, overdue: 0, published: 0, failed: 0, draft: 0 };
     for (const t of baseRows) {
       if (t.status === "published") c.published++;
       else if (t.draftAt) c.draft++;
       else if (t.status === "failed") c.failed++;
+      else if (isOverdue(t, today)) c.overdue++;
       else c.upcoming++;
     }
     return c;
-  }, [baseRows]);
+  }, [baseRows, today]);
 
   const groups = useMemo(() => {
     if (tab === "accounts") return [];
@@ -319,12 +327,12 @@ export default function SocialPublishingDashboard({
       return true;
     };
     const matchApproval = (t: TargetRow) => {
-      if (!approval || tab !== "upcoming") return true;
+      if (!approval || (tab !== "upcoming" && tab !== "overdue")) return true;
       if (approval === "manual") return !t.autoPublish;
       if (approval === "awaiting") return t.autoPublish && !t.approved;
       return t.autoPublish && t.approved;
     };
-    const rows = baseRows.filter((t) => inTab(t, tab) && matchWhen(t) && matchApproval(t));
+    const rows = baseRows.filter((t) => inTab(t, tab, today) && matchWhen(t) && matchApproval(t));
     return groupByPost(rows, tab);
   }, [baseRows, tab, when, approval, today, now]);
 
@@ -371,7 +379,9 @@ export default function SocialPublishingDashboard({
     [matrix],
   );
 
-  const listFiltersActive = Boolean(platform || format || when || (tab === "upcoming" && approval));
+  const listFiltersActive = Boolean(
+    platform || format || when || ((tab === "upcoming" || tab === "overdue") && approval),
+  );
   const hasActiveFilters = Boolean(q || tenantId) || (tab === "accounts" ? Boolean(missing) : listFiltersActive);
 
   function clearFilters() {
@@ -515,6 +525,9 @@ export default function SocialPublishingDashboard({
 
   const tabs: { key: Tab; label: string; count: number; alert?: boolean }[] = [
     { key: "upcoming", label: "Yaklaşan", count: tabCounts.upcoming },
+    ...(tabCounts.overdue > 0 || tab === "overdue"
+      ? [{ key: "overdue" as const, label: "Geciken", count: tabCounts.overdue }]
+      : []),
     { key: "published", label: "Paylaşılan", count: tabCounts.published },
     { key: "failed", label: "Hatalı", count: tabCounts.failed, alert: tabCounts.failed > 0 },
     { key: "draft", label: "Taslak", count: tabCounts.draft },
@@ -768,7 +781,7 @@ export default function SocialPublishingDashboard({
                   placeholder={tab === "published" ? "Zaman: Son 30 gün" : undefined}
                 />
               ) : null}
-              {tab === "upcoming" ? (
+              {tab === "upcoming" || tab === "overdue" ? (
                 <FilterListbox
                   label="Durum"
                   value={approval}
@@ -943,6 +956,7 @@ function PostRow({
   /** Yayınlanmamış plan silinebilir / taslağa alınabilir (paylaşılırken değil). */
   const planned = g.targets.some((t) => t.status === "pending" || t.status === "failed");
   const inFlight = g.targets.some((t) => t.status === "publishing");
+  const queue = tab === "upcoming" || tab === "overdue";
   const late = tab === "upcoming" && g.at < now && g.targets.some((t) => t.status === "pending");
   const unapproved =
     tab === "draft" ? [] : g.targets.filter((t) => t.status === "pending" && t.lastError === UNAPPROVED_NOTE);
@@ -1019,7 +1033,7 @@ function PostRow({
           {g.targets.map((t) => (
             <TargetChip key={t.id} target={t} />
           ))}
-          {tab === "upcoming" && g.autoPublish && !g.approved ? (
+          {queue && g.autoPublish && !g.approved ? (
             <span
               className="inline-flex h-6 items-center gap-1 rounded-full bg-sky-50 px-2 text-[11px] font-medium text-sky-800"
               title="Otomatik paylaşım için içeriğin durumu takvimde “Onaylandı” olmalı."
@@ -1028,7 +1042,7 @@ function PostRow({
               Onay bekliyor
             </span>
           ) : null}
-          {tab === "upcoming" && !g.autoPublish ? (
+          {queue && !g.autoPublish ? (
             <span
               className="inline-flex h-6 items-center gap-1 rounded-full bg-zinc-100 px-2 text-[11px] font-medium text-zinc-600"
               title="İçerikte “Zamanı gelince otomatik paylaş” kapalı — yalnızca elle paylaşılır."
@@ -1240,6 +1254,8 @@ function EmptyList({ tab, filtered, onClear }: { tab: Tab; filtered: boolean; on
       ? "Sırada paylaşım yok. “Yeni paylaşım” ile planlayın ya da takvimdeki içerikleri bağlayın."
       : tab === "published"
         ? "Son 30 günde paylaşım yok."
+        : tab === "overdue"
+          ? "Günü geçmiş, paylaşılmamış içerik yok."
         : tab === "draft"
           ? "Taslakta paylaşım yok. Bir paylaşımı bekletmek için kartındaki “Taslağa al”ı kullanın."
           : "Hatalı paylaşım yok.";
