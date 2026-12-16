@@ -347,39 +347,46 @@ function MetricCell({
   );
 }
 
+function audienceShareLine(
+  items: Array<{ label: string; share: number }>,
+  n = 3,
+): string {
+  return items
+    .filter((s) => s.share >= 0.5)
+    .slice(0, n)
+    .map((s) => `${s.label} %${formatNumber(s.share, 0)}`)
+    .join(" · ");
+}
+
 /** Reklam kartı içi kitle — set kırılımından yaş/cinsiyet/yerleşim/cihaz. */
 function AudienceInline({ audience }: { audience: ControlTopAudience }) {
   const segs = audience.segments;
   const rows: Array<{ label: string; text: string }> = [];
-  const line = (items: Array<{ label: string; share: number }>) =>
-    items
-      .map((s) => `${s.label} %${formatNumber(s.share, 0)}`)
-      .join(" · ");
-  if (segs.age.length) rows.push({ label: "Yaş", text: line(segs.age) });
-  if (segs.gender.length)
-    rows.push({ label: "Cinsiyet", text: line(segs.gender) });
-  if (segs.placement.length)
-    rows.push({ label: "Yerleşim", text: line(segs.placement) });
-  if (segs.device.length)
-    rows.push({ label: "Cihaz", text: line(segs.device) });
+  const age = audienceShareLine(segs.age);
+  const gender = audienceShareLine(segs.gender);
+  const placement = audienceShareLine(segs.placement, 2);
+  const device = audienceShareLine(segs.device, 2);
+  if (age) rows.push({ label: "Yaş", text: age });
+  if (gender) rows.push({ label: "Cinsiyet", text: gender });
+  if (placement) rows.push({ label: "Yerleşim", text: placement });
+  if (device) rows.push({ label: "Cihaz", text: device });
+  if (rows.length === 0 && audience.summary) {
+    rows.push({ label: "Kitle", text: audience.summary });
+  }
 
   return (
-    <div className="mt-2 rounded-lg border border-zinc-200 bg-zinc-50/90 px-2.5 py-2">
-      <p className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
-        Kitle
-      </p>
-      {rows.length > 0 ? (
-        <ul className="mt-1.5 space-y-1">
-          {rows.map((r) => (
-            <li key={r.label} className="text-xs leading-snug text-zinc-700">
-              <span className="font-medium text-zinc-500">{r.label}: </span>
-              {r.text}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="mt-1 text-xs text-zinc-600">{audience.summary}</p>
-      )}
+    <div className="mt-2 space-y-1.5 border-t border-zinc-100 pt-2">
+      {rows.map((r) => (
+        <div
+          key={r.label}
+          className="flex items-start justify-between gap-2 text-[11px]"
+        >
+          <span className="shrink-0 text-zinc-500">{r.label}</span>
+          <span className="max-w-[72%] rounded bg-zinc-50 px-1.5 py-0.5 text-right tabular-nums leading-snug text-zinc-800 ring-1 ring-zinc-100">
+            {r.text}
+          </span>
+        </div>
+      ))}
     </div>
   );
 }

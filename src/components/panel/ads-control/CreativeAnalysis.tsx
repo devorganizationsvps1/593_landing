@@ -78,13 +78,39 @@ function ScoreBar({
 
 function MetricLine({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-center justify-between gap-2 text-[11px]">
-      <span className="text-zinc-500">{label}</span>
-      <span className="rounded bg-zinc-50 px-1.5 py-0.5 tabular-nums text-zinc-800 ring-1 ring-zinc-100">
+    <div className="flex items-start justify-between gap-2 text-[11px]">
+      <span className="shrink-0 text-zinc-500">{label}</span>
+      <span className="max-w-[72%] rounded bg-zinc-50 px-1.5 py-0.5 text-right tabular-nums leading-snug text-zinc-800 ring-1 ring-zinc-100">
         {value}
       </span>
     </div>
   );
+}
+
+function audienceMetricRows(
+  audience: NonNullable<CreativeMetricRow["topAudience"]>,
+): Array<{ label: string; value: string }> {
+  const segs = audience.segments;
+  const shareLine = (
+    items: Array<{ label: string; share: number }>,
+    n = 3,
+  ) =>
+    items
+      .filter((s) => s.share >= 0.5)
+      .slice(0, n)
+      .map((s) => `${s.label} %${formatNumber(s.share, 0)}`)
+      .join(" · ");
+  const rows: Array<{ label: string; value: string }> = [];
+  const age = shareLine(segs.age);
+  const gender = shareLine(segs.gender);
+  const placement = shareLine(segs.placement, 2);
+  const device = shareLine(segs.device, 2);
+  if (age) rows.push({ label: "Yaş", value: age });
+  if (gender) rows.push({ label: "Cinsiyet", value: gender });
+  if (placement) rows.push({ label: "Yerleşim", value: placement });
+  if (device) rows.push({ label: "Cihaz", value: device });
+  if (rows.length === 0) rows.push({ label: "Kitle", value: audience.summary });
+  return rows;
 }
 
 function CreativeCard({
@@ -153,37 +179,6 @@ function CreativeCard({
           </p>
         ) : null}
 
-        {row.topAudience ? (
-          <div className="rounded-md border border-zinc-200 bg-zinc-50/90 px-2 py-1.5">
-            <p className="text-[9px] font-semibold uppercase tracking-wide text-zinc-500">
-              Kitle
-            </p>
-            {(() => {
-              const segs = row.topAudience.segments;
-              const line = (
-                items: Array<{ label: string; share: number }>,
-              ) =>
-                items
-                  .map((s) => `${s.label} %${formatNumber(s.share, 0)}`)
-                  .join(" · ");
-              const bits: string[] = [];
-              if (segs.age.length) bits.push(`Yaş ${line(segs.age)}`);
-              if (segs.gender.length) bits.push(line(segs.gender));
-              if (segs.placement.length)
-                bits.push(line(segs.placement.slice(0, 2)));
-              if (segs.device.length) bits.push(line(segs.device.slice(0, 2)));
-              return (
-                <p
-                  className="mt-0.5 line-clamp-3 text-[10px] leading-snug text-zinc-700"
-                  title={bits.join(" · ") || row.topAudience.summary}
-                >
-                  {bits.length > 0 ? bits.join(" · ") : row.topAudience.summary}
-                </p>
-              );
-            })()}
-          </div>
-        ) : null}
-
         {/* Kazanan hafıza dilinde birincil KPI */}
         <p className="text-[11px] tabular-nums text-zinc-700">
           {winner ? (
@@ -225,6 +220,14 @@ function CreativeCard({
             value={`${out.resultValue} · ${out.yieldValue}`}
           />
         </div>
+
+        {row.topAudience ? (
+          <div className="space-y-1.5 border-t border-zinc-100 pt-2">
+            {audienceMetricRows(row.topAudience).map((r) => (
+              <MetricLine key={r.label} label={r.label} value={r.value} />
+            ))}
+          </div>
+        ) : null}
 
         <div className="space-y-1.5 border-t border-zinc-100 pt-2">
           {showVideoScores ? (
