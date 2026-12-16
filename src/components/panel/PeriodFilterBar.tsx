@@ -23,9 +23,12 @@ const PRESETS = PANEL_PERIOD_PRESETS;
 export default function PeriodFilterBar({
   label,
   showCompare = true,
+  defaultCompare = false,
 }: {
   label?: string;
   showCompare?: boolean;
+  /** true ise parametre yokken karşılaştırma açıktır; kapatmak compare=0 yazar. */
+  defaultCompare?: boolean;
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -34,7 +37,9 @@ export default function PeriodFilterBar({
   const active = parsePanelPeriod(searchParams.get("period"));
   const start = searchParams.get("start") ?? "";
   const end = searchParams.get("end") ?? "";
-  const compareOn = searchParams.get("compare") === "1";
+  const compareOn = defaultCompare
+    ? searchParams.get("compare") !== "0"
+    : searchParams.get("compare") === "1";
   const [customOpen, setCustomOpen] = useState(active === "custom");
   const selectId = useId();
 
@@ -61,7 +66,10 @@ export default function PeriodFilterBar({
 
   function setCompare(on: boolean) {
     const next = new URLSearchParams(searchParams.toString());
-    if (on) next.set("compare", "1");
+    if (defaultCompare) {
+      if (on) next.delete("compare");
+      else next.set("compare", "0");
+    } else if (on) next.set("compare", "1");
     else next.delete("compare");
     const qs = next.toString();
     navigate(qs ? `${pathname}?${qs}` : pathname || "/", {

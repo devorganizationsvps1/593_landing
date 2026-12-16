@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ChannelView } from "@/lib/panel/presentation";
-import { formatLead, formatNumber, formatTry } from "@/lib/panel/format";
+import { formatLead, formatNumber, formatRate, formatTry } from "@/lib/panel/format";
 import { GoogleAdsMark, MetaMark } from "./BrandMarks";
 import { EmptyState } from "./EmptyState";
 import { MetricCell } from "./MetricCell";
@@ -12,10 +12,13 @@ export function ChannelCard({
   channel,
   currency,
   href,
+  compare = true,
 }: {
   channel: ChannelView;
   currency: string;
   href?: string;
+  /** false → değişim yüzdesi gizlenir */
+  compare?: boolean;
 }) {
   const unknown = channel.status === "unknown";
   const isMeta = channel.id === "meta";
@@ -70,34 +73,35 @@ export function ChannelCard({
               label="Harcama"
               metricKey="spend"
               value={formatTry(channel.spend, currency)}
-              delta={channel.spendDelta}
+              delta={compare ? channel.spendDelta : null}
               goodDirection="neutral"
             />
             <MetricCell
               kind="count"
-              label={googleLeadMode ? "Dönüşüm" : leadMode ? "Lead" : "Dönüşüm"}
+              label={
+                googleLeadMode ? "Nitelikli dönüşüm" : leadMode ? "Lead" : "Dönüşüm"
+              }
               metricKey="conversions"
               value={
                 leadMode
                   ? formatLead(channel.conv)
                   : formatNumber(channel.conv, 0)
               }
-              delta={channel.convDelta}
+              delta={compare ? channel.convDelta : null}
               goodDirection="up"
               hint={
                 googleLeadMode
-                  ? "Randevu sayfası ziyaretleri ve arama dahil."
+                  ? "Telefon, form ve arama. Sayfa ziyareti hariç."
                   : undefined
               }
             />
-            {googleLeadMode ? (
+            {googleLeadMode && channel.costPerResult == null ? (
               <div className="rounded-panel-md border border-panel-border/80 bg-panel-surface px-3.5 py-3 shadow-panel">
                 <p className="text-xs font-medium text-panel-fg-secondary">
-                  Birim maliyet
+                  Nitelikli dönüşüm maliyeti
                 </p>
                 <p className="mt-1.5 text-sm leading-5 text-panel-fg-secondary">
-                  Google dönüşümleri Meta lead&apos;leriyle aynı şekilde
-                  sayılmıyor.
+                  Bu dönemde nitelikli dönüşüm yok.
                 </p>
               </div>
             ) : (
@@ -133,7 +137,7 @@ export function ChannelCard({
               kind="rate"
               label="Tıklama oranı"
               metricKey="ctr"
-              value={`${formatNumber(channel.ctr, 2)}%`}
+              value={formatRate(channel.ctr)}
               goodDirection="up"
             />
             {channel.showRevenue && channel.convValue != null ? (

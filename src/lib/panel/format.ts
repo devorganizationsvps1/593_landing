@@ -35,6 +35,12 @@ export function formatPct(value: number, digits = 1): string {
   return `${sign}${formatNumber(value, digits)}%`;
 }
 
+/** Oran: işaret önde, işaretsiz. CTR %1,90. */
+export function formatRate(value: number, digits = 2): string {
+  if (!Number.isFinite(value)) return "—";
+  return `%${formatNumber(value, digits)}`;
+}
+
 export function formatDateTime(iso: string | null): string {
   if (!iso) return "—";
   return new Intl.DateTimeFormat("tr-TR", {

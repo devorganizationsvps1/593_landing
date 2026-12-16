@@ -34,7 +34,7 @@ function deliveryBadge(
     case "WITH_ISSUES":
       return { label: "Sorunlu", warn: true };
     default:
-      return { label: "Kapalı" };
+      return null;
   }
 }
 

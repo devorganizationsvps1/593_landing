@@ -53,8 +53,13 @@ function compare(
   }));
 }
 
-function pctDelta(cur: number, prev: MockGa4Overview | null | undefined, key: keyof MockGa4Overview) {
-  if (!prev) return null;
+function pctDelta(
+  cur: number,
+  prev: MockGa4Overview | null | undefined,
+  key: keyof MockGa4Overview,
+  compareOn: boolean,
+) {
+  if (!compareOn || !prev) return null;
   const p = prev[key];
   return typeof p === "number" ? deltaPct(cur, p) : null;
 }
@@ -62,11 +67,17 @@ function pctDelta(cur: number, prev: MockGa4Overview | null | undefined, key: ke
 export default async function Ga4Page({
   searchParams,
 }: {
-  searchParams: Promise<{ period?: string; start?: string; end?: string }>;
+  searchParams: Promise<{
+    period?: string;
+    start?: string;
+    end?: string;
+    compare?: string;
+  }>;
 }) {
   const h = await headers();
   const slug = h.get("x-tenant-slug")!;
   const sp = await searchParams;
+  const compareOn = sp.compare === "1";
   const range = await resolvePanelDateRange(sp);
   const bundle = await requireBundle(slug, {
     from: range.startDate,
@@ -189,9 +200,9 @@ export default async function Ga4Page({
             <div className="lg:col-span-3">
               <CompareTrendChart
                 title="Web trafik kullanıcı trendi"
-                data={compare(daily, prevDaily, "users")}
+                data={compare(daily, compareOn ? prevDaily : [], "users")}
                 total={ga4.totalUsers}
-                delta={pctDelta(ga4.totalUsers, prev, "totalUsers")}
+                delta={pctDelta(ga4.totalUsers, prev, "totalUsers", compareOn)}
                 lastIsPartial={partialToday}
                 variant="light"
               />
@@ -203,7 +214,7 @@ export default async function Ga4Page({
                 centerLabel="Oturum"
                 centerTotal={ga4.sessions}
                 variant="light"
-                delta={pctDelta(ga4.sessions, prev, "sessions")}
+                delta={pctDelta(ga4.sessions, prev, "sessions", compareOn)}
               />
             </div>
           </div>
@@ -213,13 +224,13 @@ export default async function Ga4Page({
               size="lg"
               label="Kullanıcı"
               value={formatNumber(ga4.totalUsers)}
-              delta={pctDelta(ga4.totalUsers, prev, "totalUsers")}
+              delta={pctDelta(ga4.totalUsers, prev, "totalUsers", compareOn)}
             />
             <StatTile
               size="lg"
               label="Oturum"
               value={formatNumber(ga4.sessions)}
-              delta={pctDelta(ga4.sessions, prev, "sessions")}
+              delta={pctDelta(ga4.sessions, prev, "sessions", compareOn)}
             />
             <StatTile
               size="lg"
@@ -229,18 +240,21 @@ export default async function Ga4Page({
                 ga4.averageSessionDuration,
                 prev,
                 "averageSessionDuration",
+                compareOn,
               )}
             />
           </div>
           <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-panel-md border border-panel-border bg-panel-border sm:grid-cols-3">
             {(
               [
-                ["Dönüşüm oranı", `${formatNumber(convRate, 2)}%`],
-                ["Çıkma oranı", `${formatNumber(bounce, 1)}%`],
+                ...(hasKeyEvents
+                  ? [["Dönüşüm oranı", `${formatNumber(convRate, 2)}%`] as const]
+                  : []),
+                ["Çıkma oranı", `${formatNumber(bounce, 1)}%`] as const,
                 [
                   "Sayfa / oturum",
                   formatNumber(ga4.screenPageViewsPerSession, 1),
-                ],
+                ] as const,
               ] as const
             ).map(([k, v]) => (
               <div key={k} className="bg-panel-surface px-4 py-3">
@@ -257,7 +271,7 @@ export default async function Ga4Page({
                 label="Satın alma geliri"
                 value={formatTry(ga4.purchaseRevenue, tenant.currency)}
                 delta={
-                  prev?.purchaseRevenue != null
+                  compareOn && prev?.purchaseRevenue != null
                     ? deltaPct(ga4.purchaseRevenue, prev.purchaseRevenue)
                     : null
                 }
@@ -267,7 +281,7 @@ export default async function Ga4Page({
                   label="Sipariş sayısı"
                   value={formatNumber(ga4.transactions)}
                   delta={
-                    prev?.transactions != null
+                    compareOn && prev?.transactions != null
                       ? deltaPct(ga4.transactions, prev.transactions)
                       : null
                   }

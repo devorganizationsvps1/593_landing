@@ -84,6 +84,13 @@ export function adsCustomerIdFromCodeMap(tenant: {
   return null;
 }
 
+/** 10 haneli Google Ads müşteri kimliği → XXX-XXX-XXXX. */
+export function formatAdsCustomerId(id: string): string {
+  const digits = id.replace(/\D/g, "");
+  if (digits.length !== 10) return id;
+  return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
+}
+
 export function resolveAdsCustomerId(tenant: {
   slug: string;
   name: string;

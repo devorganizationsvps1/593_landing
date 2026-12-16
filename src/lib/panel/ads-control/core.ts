@@ -466,6 +466,37 @@ export function emptyTotals(): Totals {
   };
 }
 
+const TOTAL_KEYS = [
+  "spend",
+  "impressions",
+  "reach",
+  "clicks",
+  "conversions",
+  "convValue",
+  "videoPlay",
+  "thruplay",
+  "engagement",
+  "linkClicks",
+  "lpv",
+  "addToCart",
+  "checkout",
+  "purchases",
+  "formLeads",
+  "messagingStarts",
+] as const satisfies readonly (keyof Totals)[];
+
+/** İki toplamı yerinde birleştirir (kampanya = setlerin toplamı). */
+export function addTotals(dst: Totals, src: Totals): void {
+  for (const key of TOTAL_KEYS) dst[key] += src[key];
+}
+
+/** Birden fazla satırın toplamı. */
+export function sumTotals(rows: readonly Totals[]): Totals {
+  const t = emptyTotals();
+  for (const row of rows) addTotals(t, row);
+  return t;
+}
+
 /**
  * Yapıya göre “dönüşüm” sayacı: mesaj → konuşma, form → lead, site → sync KPI.
  * Lead tenant sync’i formu saymaz; form setlerinde actions’tan formLeads kullanılır.

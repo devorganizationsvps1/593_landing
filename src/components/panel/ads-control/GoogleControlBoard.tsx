@@ -44,6 +44,7 @@ import {
 import { CreativeAnalysis } from "@/components/panel/ads-control/CreativeAnalysis";
 import { GoogleControlHierarchy } from "@/components/panel/ads-control/GoogleControlHierarchy";
 import { goalLabel, type AdGoal, type TenantKind } from "@/lib/panel/ads-control/core";
+import { formatAdsCustomerId } from "@/lib/panel/google-ads-customer-map";
 import { googleTotalsAsCreative } from "@/lib/panel/ads-control/creative-scores";
 import {
   G_DECISION_LABEL,
@@ -407,8 +408,8 @@ function Overview({
   return (
     <div className="space-y-4">
       <p className="text-xs text-zinc-500">
-        Dönem {overview.startDate} → {overview.endDate} (dönüşüm gecikmesi için sınırlama yapılmaz) ·{" "}
-        {overview.conversionColumn}.
+        Dönem {overview.startDate} → {overview.endDate} · marka analiziyle aynı aralık ·{" "}
+        {overview.conversionColumn}. Lead hesapta üst sayı nitelikli dönüşümdür; sayfa ziyareti ayrıca yazılır.
       </p>
       {[...byCurrency.entries()].map(([currency, list]) => {
         const spenders = list.filter((b) => b.cost > 0).sort((a, b) => b.cost - a.cost);
@@ -418,10 +419,10 @@ function Overview({
           <Card
             key={currency}
             title={`Markalara göre maliyet · ${currency}`}
-            note={`${spenders.length} marka harcadı · toplam ${formatTry(total, currency)} · ${formatConv(conv)} dönüşüm`}
+            note={`${spenders.length} marka harcadı · toplam ${formatTry(total, currency)} · ${formatConv(conv)} nitelikli`}
           >
             <RankedBars
-              items={spenders.slice(0, 15).map((b) => ({ key: b.id, label: b.name, value: b.cost, sub: `· ${formatConv(b.conversions)} dönüşüm` }))}
+              items={spenders.slice(0, 15).map((b) => ({ key: b.id, label: b.name, value: b.cost, sub: `· ${formatConv(b.conversions)} nitelikli${b.pageVisits > 0 ? ` · ${formatConv(b.pageVisits)} sayfa ziyareti` : ""}` }))}
               format={(n) => formatTry(n, currency)}
               color={SERIES_B}
               emptyText="Bu dönemde harcama yok."
@@ -436,15 +437,25 @@ function Overview({
             <span>
               <span className="text-sm font-semibold">{brand.name}</span>
               <span className="ml-2 text-[11px] text-zinc-500">
-                Hesap {brand.adsCustomerId ?? "eşleşmedi"} · {brand.timezone} · {brand.currency} · {brand.conversionColumn}
+                Hesap {brand.adsCustomerId ? formatAdsCustomerId(brand.adsCustomerId) : "eşleşmedi"}
+                {brand.sharedWith.length > 0 ? ` · aynı hesap: ${brand.sharedWith.join(", ")}` : ""}
+                {" · "}
+                {brand.timezone} · {brand.currency} · {brand.conversionColumn}
               </span>
             </span>
             <span className="text-xs text-zinc-600">
-              {formatTry(brand.cost, brand.currency)} · {formatConv(brand.conversions)} dönüşüm ·{" "}
+              {formatTry(brand.cost, brand.currency)} · {formatConv(brand.conversions)} nitelikli
+              {brand.pageVisits > 0 ? ` · ${formatConv(brand.pageVisits)} sayfa ziyareti hariç` : ""}
+              {" · "}
               <span className="font-medium underline underline-offset-2">{brand.campaigns.length} kampanyayı göster</span>
             </span>
           </summary>
           <div className="border-t border-zinc-100">
+            {brand.pageVisits > 0 ? (
+              <p className="px-5 pt-3 text-[11px] text-amber-800">
+                Üst sayı nitelikli dönüşüm. Kampanya satırı kayıtlı toplamdır; {formatConv(brand.pageVisits)} sayfa ziyareti satırlara dağılmış olabilir.
+              </p>
+            ) : null}
             {brand.campaigns.length === 0 ? (
               <p className="px-5 py-4 text-sm text-zinc-400">Bu dönemde kampanya harcaması yok.</p>
             ) : (
@@ -675,8 +686,10 @@ function BrandView({
     <>
       <p className="text-xs text-zinc-500">
         {snapshot.startDate} → {snapshot.endDate} · {compareNote}
+        {brand.customerId ? ` · hesap ${formatAdsCustomerId(brand.customerId)}` : " · hesap eşleşmedi"}
+        {brand.sharedWith.length > 0 ? ` · aynı hesap: ${brand.sharedWith.join(", ")}` : ""}
         {brand.targetCpa != null ? ` · hedef ${EBM_LABEL} ${formatTry(brand.targetCpa, cur)}` : ""}
-        {snapshot.endClamped ? ` · son ${snapshot.lagDays}g gecikme payı` : ""}
+        {snapshot.endClamped ? ` · son ${snapshot.lagDays} günün dönüşümü gecikmeli yazılabilir` : ""}
         {snapshot.daysOfData < 14 ? " · kısa dönem" : ""}
         {` · veri ${snapshot.coverage.campaigns} kampanya · ${snapshot.coverage.adGroups} grup · ${snapshot.coverage.keywords} kelime · ${snapshot.coverage.terms} terim · ${snapshot.coverage.ads} reklam`}
       </p>
@@ -691,6 +704,32 @@ function BrandView({
           {snapshot.liveNotes.slice(0, 2).join(" · ")}
           {snapshot.liveNotes.length > 2 ? "…" : ""}
         </p>
+      ) : null}
+
+      {snapshot.conversionQuality && snapshot.conversionQuality.actions.length > 0 ? (
+        <Card
+          title="Dönüşüm işlemleri"
+          note={
+            snapshot.conversionQuality.pageVisits > 0
+              ? `${formatConv(snapshot.conversionQuality.pageVisits)} sayfa ziyareti nitelikli dönüşümden çıkarıldı`
+              : "Sayfa ziyareti yok"
+          }
+        >
+          <ul className="space-y-1 text-sm">
+            {snapshot.conversionQuality.actions.slice(0, 8).map((action) => (
+              <li key={action.name} className="flex items-baseline justify-between gap-3">
+                <span className={action.pageVisit ? "text-amber-800" : "text-zinc-800"}>
+                  {action.name}
+                  {action.pageVisit ? " · sayfa ziyareti" : ""}
+                </span>
+                <span className="tabular-nums text-zinc-600">{formatConv(action.count)}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-[11px] text-zinc-500">
+            Nitelikli {formatConv(snapshot.conversionQuality.qualified)}. Kampanya satırı kayıtlı toplamı gösterir; işlem kırılımı hesap düzeyindedir.
+          </p>
+        </Card>
       ) : null}
 
       {snapshot.goals.length === 0 ? (

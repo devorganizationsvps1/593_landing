@@ -243,7 +243,32 @@ export async function rememberMetaWinners(
 ): Promise<WinnerItem[]> {
   const incoming = pickMetaCreativeWinners(ads, kind, currency);
   const prev = await readStore(tenantSlug, "meta");
-  const items = mergeWinners(prev.items, incoming);
+  const tenant = await prisma.tenant.findUnique({
+    where: { slug: tenantSlug },
+    select: { id: true },
+  });
+  let kept = prev.items;
+  if (tenant) {
+    const ids = [
+      ...new Set(
+        prev.items.filter((i) => i.kind === "meta_creative").map((i) => i.id),
+      ),
+    ];
+    if (ids.length > 0) {
+      const known = new Set(
+        (
+          await prisma.metaAd.findMany({
+            where: { tenantId: tenant.id, adId: { in: ids } },
+            select: { adId: true },
+          })
+        ).map((a) => a.adId),
+      );
+      kept = prev.items.filter(
+        (i) => i.kind !== "meta_creative" || known.has(i.id),
+      );
+    }
+  }
+  const items = mergeWinners(kept, incoming);
   const store = { items, updatedAt: new Date().toISOString() };
   await writeStore(tenantSlug, "meta", store);
   return items;

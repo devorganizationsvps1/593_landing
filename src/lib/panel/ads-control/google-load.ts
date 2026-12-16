@@ -10,7 +10,9 @@ import {
   fetchAdsSearchTerms,
 } from "@/lib/integrations/google/ads";
 import { isIntegrationDisabled } from "@/lib/panel/integrations";
+import { isGooglePageVisit } from "@/lib/panel/classify-conversion";
 import { resolveAdsCustomerId } from "@/lib/panel/google-ads-customer-map";
+import { resolveGoogleLeadDemand } from "@/lib/panel/metrics/lead";
 import { AD_GOALS, previousRange, type AdGoal, type TenantKind } from "./core";
 import {
   addG,
@@ -28,6 +30,7 @@ import {
   irrelevantSpendShare,
   brandNameHints,
   isBrandCampaign,
+  isBrandQuery,
   type GDecision,
   type GMetrics,
   type GTotals,
@@ -138,13 +141,22 @@ export type GoogleControlSnapshot = {
     kind: TenantKind;
     targetCpa: number | null;
     customerId: string | null;
+    /** Aynı Google Ads müşteri kimliğine bağlı diğer markalar. */
+    sharedWith: string[];
+  } | null;
+  /** Lead hesapta sayfa ziyareti ayrılmış dönüşüm. Ecommerce'ta null. */
+  conversionQuality: {
+    qualified: number;
+    pageVisits: number;
+    actions: Array<{ name: string; count: number; pageVisit: boolean }>;
   } | null;
   startDate: string;
   endDate: string;
   prevStart: string;
   prevEnd: string;
-  /** Dönüşüm gecikmesi nedeniyle bitiş sınırlandı (gün). */
+  /** Dönüşüm gecikmesi uyarısı (gün). Dönem kesilmez. */
   lagDays: number;
+  /** Seçilen aralık gecikme penceresine giriyor; rakamlar kesilmedi. */
   endClamped: boolean;
   daysOfData: number;
   summary: {
@@ -260,14 +272,14 @@ export async function loadGoogleControlSnapshot(opts: {
     : null;
   const kind: TenantKind = tenant?.type === "lead" ? "lead" : "ecommerce";
 
-  // Kural kitabı: dönüşümler gecikmeli yazılır; son günler karar dışı.
-  // E-ticaret 3 gün, lead/hizmet 7 gün (kitap: 3–7, pahalı hizmette 14–30).
+  // Gecikme notu: son günler eksik yazılabilir. Marka analizi ve Tüm markalar
+  // aynı seçilen aralığı kullanır; pencere sessizce kısaltılmaz.
   const lagDays = kind === "lead" ? 7 : 3;
   const today = istanbulYmd();
   let lagEnd = today;
   for (let i = 0; i < lagDays; i++) lagEnd = previousRange(lagEnd, lagEnd).end;
   const endClamped = opts.endDate > lagEnd;
-  const endDate = endClamped ? lagEnd : opts.endDate;
+  const endDate = opts.endDate;
   const startDate = opts.startDate > endDate ? endDate : opts.startDate;
   const prev = previousRange(startDate, endDate);
   const daysOfData =
@@ -282,6 +294,7 @@ export async function loadGoogleControlSnapshot(opts: {
     lagDays,
     endClamped,
     daysOfData,
+    conversionQuality: null,
     goals: [] as GGoalSummary[],
     daily: [] as GDay[],
     prevDaily: [] as GDay[],
@@ -345,15 +358,14 @@ export async function loadGoogleControlSnapshot(opts: {
   // Canlı detay — gerçek hatalar liveErrors; API izin kısıtları liveNotes.
   const liveErrors: string[] = [];
   const liveNotes: string[] = [];
-  let shares = new Map<
-    string,
-    {
-      budgetLost: number | null;
-      rankLost: number | null;
-      channelType: string | null;
-      biddingStrategyType: string | null;
-    }
-  >();
+  type ShareInfo = {
+    budgetLost: number | null;
+    rankLost: number | null;
+    channelType: string | null;
+    biddingStrategyType: string | null;
+  };
+  let shares = new Map<string, ShareInfo>();
+  const shareByName = new Map<string, ShareInfo>();
   let termRows: Awaited<ReturnType<typeof fetchAdsSearchTerms>> = [];
   let kwRows: Awaited<ReturnType<typeof fetchAdsKeywords>> = [];
   let adRows: Awaited<ReturnType<typeof fetchAdsAds>> = [];
@@ -408,17 +420,17 @@ export async function loadGoogleControlSnapshot(opts: {
     const msg = (r: PromiseRejectedResult) =>
       r.reason instanceof Error ? r.reason.message : String(r.reason);
     if (sh.status === "fulfilled") {
-      shares = new Map(
-        sh.value.map((s) => [
-          s.campaignId,
-          {
-            budgetLost: s.budgetLostIs,
-            rankLost: s.rankLostIs,
-            channelType: s.channelType,
-            biddingStrategyType: s.biddingStrategyType,
-          },
-        ]),
-      );
+      shares = new Map();
+      for (const s of sh.value) {
+        const info: ShareInfo = {
+          budgetLost: s.budgetLostIs,
+          rankLost: s.rankLostIs,
+          channelType: s.channelType,
+          biddingStrategyType: s.biddingStrategyType,
+        };
+        shares.set(s.campaignId, info);
+        if (s.campaign) shareByName.set(s.campaign, info);
+      }
     } else classifyLiveFailure("Kaybedilen gösterim payı", msg(sh), liveErrors, liveNotes);
     if (st.status === "fulfilled") termRows = st.value;
     else classifyLiveFailure("Arama terimleri", msg(st), liveErrors, liveNotes);
@@ -446,7 +458,10 @@ export async function loadGoogleControlSnapshot(opts: {
   const goalById = new Map<string, AdGoal>();
   const goalByName = new Map<string, AdGoal>();
   for (const [id, c] of campMap) {
-    const goal = googleGoal({ biddingStrategyType: shares.get(id)?.biddingStrategyType, name: c.name });
+    const bidding =
+      shares.get(id)?.biddingStrategyType ??
+      shareByName.get(c.name)?.biddingStrategyType;
+    const goal = googleGoal({ biddingStrategyType: bidding, name: c.name });
     goalById.set(id, goal);
     goalByName.set(c.name, goal);
   }
@@ -483,7 +498,7 @@ export async function loadGoogleControlSnapshot(opts: {
   const campaigns: GCampaignRow[] = [...campMap.entries()]
     .filter(([, c]) => c.cur.cost > 0)
     .map(([id, c]) => {
-      const sh = shares.get(id) ?? null;
+      const sh = shares.get(id) ?? shareByName.get(c.name) ?? null;
       const goal = goalById.get(id) ?? "sales";
       const brand = isBrand(c.name);
       const benchmark = brand ? goalBrand[goal] : goalNonBrand[goal];
@@ -717,6 +732,99 @@ export async function loadGoogleControlSnapshot(opts: {
     })
     .slice(0, 5);
 
+  const brandCampaignNames = new Set(
+    [...campMap.values()].filter((c) => isBrand(c.name)).map((c) => c.name),
+  );
+  let queryBrandCost = 0;
+  let queryBrandConv = 0;
+  for (const r of termRows) {
+    if (!isBrandQuery(r.searchTerm, hints) || brandCampaignNames.has(r.campaign)) continue;
+    queryBrandCost += r.spend;
+    queryBrandConv += r.conv;
+  }
+  const movedCost = Math.min(queryBrandCost, nonBrandT.cost);
+  const movedConv = Math.min(queryBrandConv, nonBrandT.conv);
+  if (movedCost > 0 || movedConv > 0) {
+    nonBrandT.cost -= movedCost;
+    nonBrandT.conv -= movedConv;
+    brandT.cost += movedCost;
+    brandT.conv += movedConv;
+  }
+
+  let conversionQuality: GoogleControlSnapshot["conversionQuality"] = null;
+  if (kind === "lead") {
+    const convRows = await prisma.conversion.findMany({
+      where: {
+        tenantId: tenant.id,
+        source: "Google Ads",
+        date: { gte: ymdToUtcDate(startDate), lte: ymdToUtcDate(endDate) },
+      },
+      select: { name: true, count: true, category: true, dupeFlag: true },
+    });
+    const byName = new Map<
+      string,
+      { name: string; count: number; category: string | null; dupeFlag: boolean }
+    >();
+    for (const row of convRows) {
+      const prev = byName.get(row.name) ?? {
+        name: row.name,
+        count: 0,
+        category: row.category,
+        dupeFlag: row.dupeFlag,
+      };
+      prev.count += Number(row.count);
+      byName.set(row.name, prev);
+    }
+    const demand = resolveGoogleLeadDemand(
+      [...byName.values()].map((r) => ({
+        name: r.name,
+        count: r.count,
+        source: "Google Ads",
+        category: r.category,
+        dupeFlag: r.dupeFlag,
+      })),
+      summaryCur.conv,
+    );
+    if (demand.split) {
+      summaryCur.conv = demand.qualified;
+      const actions = [...byName.values()]
+        .filter((r) => !r.dupeFlag && r.count > 0)
+        .map((r) => ({
+          name: r.name,
+          count: r.count,
+          pageVisit: isGooglePageVisit(r.name, r.category),
+        }))
+        .sort((a, b) => b.count - a.count);
+      conversionQuality = {
+        qualified: demand.qualified,
+        pageVisits: demand.pageVisits,
+        actions,
+      };
+      if (demand.pageVisits > 0) {
+        const n1 = (n: number) =>
+          n.toLocaleString("tr-TR", { maximumFractionDigits: 1 });
+        generalFindings.push({
+          code: "g-page-visit",
+          severity: "warning",
+          title: `${n1(demand.pageVisits)} dönüşüm randevu sayfası ziyareti; nitelikli ${n1(demand.qualified)}`,
+          action: "Karar nitelikli dönüşüme göre verilir. Sayfa ziyareti ikincil işlem olarak işaretlenir.",
+        });
+      }
+    }
+  }
+
+  const peers = await prisma.tenant.findMany({
+    where: { visible: true, id: { not: tenant.id } },
+    select: {
+      slug: true,
+      name: true,
+      mapping: { select: { adsCustomerId: true } },
+    },
+  });
+  const sharedWith = customerId
+    ? peers.filter((p) => resolveAdsCustomerId(p) === customerId).map((p) => p.name)
+    : [];
+
   return {
     ...base,
     brand: {
@@ -726,7 +834,9 @@ export async function loadGoogleControlSnapshot(opts: {
       kind,
       targetCpa,
       customerId,
+      sharedWith,
     },
+    conversionQuality,
     summary: {
       cur: summaryCur,
       prev: summaryPrev,

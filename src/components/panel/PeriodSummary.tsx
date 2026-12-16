@@ -14,6 +14,8 @@ type PeriodSummaryProps = {
   leadMode?: boolean;
   unknown?: boolean;
   bestCampaign?: { name: string; leads: number } | null;
+  /** Lead kırılımı gibi tek cümle. Karşılaştırma metninden önce gelir. */
+  detail?: string | null;
 };
 
 /**
@@ -29,6 +31,7 @@ export function PeriodSummary({
   leadMode = true,
   unknown = false,
   bestCampaign,
+  detail = null,
 }: PeriodSummaryProps) {
   if (unknown) {
     return (
@@ -59,11 +62,12 @@ export function PeriodSummary({
       : null;
 
   let text = `${periodLabel} döneminde ${formatTry(spend, currency)} harcandı ve ${resultFmt} ${resultLabel.toLowerCase()} geldi.`;
+  if (detail) text += ` ${detail}`;
   if (deltaVerb && deltaPct) {
-    text += ` Önceki döneme göre talep ${deltaPct} ${deltaVerb}.`;
+    text += ` Önceki döneme göre ${resultLabel.toLowerCase()} ${deltaPct} ${deltaVerb}.`;
   }
   if (bestCampaign && bestCampaign.leads > 0) {
-    text += ` En çok talep getiren kampanya: ${bestCampaign.name} (${formatLead(bestCampaign.leads)}).`;
+    text += ` En çok ${resultLabel.toLowerCase()} getiren kampanya: ${bestCampaign.name} (${formatLead(bestCampaign.leads)}).`;
   }
 
   return (

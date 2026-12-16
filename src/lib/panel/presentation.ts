@@ -10,7 +10,11 @@ import { resolveAdsCustomerId } from "@/lib/panel/google-ads-customer-map";
 import { resolveMetaAccountId } from "@/lib/panel/meta-ad-account-map";
 import type { TenantStatus } from "@/lib/panel/status-reasons";
 import type { MockMetaDailyPoint } from "@/lib/panel/mock-data";
-import { costPerLead, metaLeads } from "@/lib/panel/metrics/lead";
+import {
+  costPerLead,
+  metaLeads,
+  resolveGoogleLeadDemand,
+} from "@/lib/panel/metrics/lead";
 
 const META_COLOR = "var(--panel-meta)";
 const GOOGLE_COLOR = "var(--panel-google)";
@@ -93,6 +97,17 @@ export type PresentationModel = {
   daily: DailyTrendPoint[];
   mix: { name: string; value: number; color: string }[];
   conversionMix: { name: string; value: number; fill: string }[];
+  /** Lead markada Meta + Google nitelikli kırılımı. E-ticarette null. */
+  leadParts: {
+    metaMessages: number;
+    metaForm: number;
+    metaLead: number;
+    googleQualified: number;
+    googlePageVisits: number;
+  } | null;
+  /** Sayfa ziyareti toplam lead'den düşüldüyse önceki dönemle karşılaştırma yok. */
+  convComparable: boolean;
+  googlePageVisits: number;
 };
 
 function channelStatus(
@@ -455,10 +470,37 @@ export function buildPresentation(
     bundle.previous.to,
   );
 
-  const gSpend = google.status === "unknown" ? 0 : google.spend;
+  const leadBrand = type !== "ecommerce";
+  const storedGoogleConv = google.status === "unknown" ? 0 : google.conv;
+  const demand = leadBrand
+    ? resolveGoogleLeadDemand(bundle.conversions, storedGoogleConv)
+    : null;
+  const googleView: ChannelView =
+    demand && google.status !== "unknown"
+      ? {
+          ...google,
+          conv: demand.qualified,
+          costPerResult: costPerLead(google.spend, demand.qualified),
+          costPerResultLabel: "Nitelikli dönüşüm maliyeti",
+          convDelta: demand.comparable
+            ? deltaPct(demand.qualified, google.prevConv)
+            : null,
+        }
+      : google;
+
+  const gSpend = googleView.status === "unknown" ? 0 : googleView.spend;
   const mSpend = meta.status === "unknown" ? 0 : meta.spend;
-  const gConv = google.status === "unknown" ? 0 : google.conv;
+  const gConv = googleView.status === "unknown" ? 0 : googleView.conv;
   const mConv = meta.status === "unknown" ? 0 : meta.conv;
+  const leadParts = leadBrand
+    ? {
+        metaMessages: mUnk ? 0 : (bundle.metaCurrent.account.messages ?? 0),
+        metaForm: mUnk ? 0 : (bundle.metaCurrent.account.formLeads ?? 0),
+        metaLead: mConv,
+        googleQualified: gUnk ? 0 : gConv,
+        googlePageVisits: gUnk ? 0 : (demand?.pageVisits ?? 0),
+      }
+    : null;
 
   const revenue =
     type === "ecommerce"
@@ -475,30 +517,38 @@ export function buildPresentation(
   ];
 
   const byKind = { sale: 0, form: 0, whatsapp: 0, other: 0 };
-  for (const c of bundle.conversions) {
-    // KPI ile aynı küme: yalnızca sayılan (primary) ve olası mükerrer olmayanlar.
-    if (!c.primary || c.dupeFlag) continue;
-    if (type === "ecommerce" && c.kind !== "sale") continue;
-    byKind[c.kind] += c.count;
+  if (!leadBrand) {
+    for (const c of bundle.conversions) {
+      if (!c.primary || c.dupeFlag) continue;
+      if (c.kind !== "sale") continue;
+      byKind[c.kind] += c.count;
+    }
   }
   const conversionMix = (
-    type === "ecommerce"
+    leadBrand
       ? ([
+          {
+            name: "Meta form",
+            value: leadParts?.metaForm ?? 0,
+            fill: CONV_COLORS.form,
+          },
+          {
+            name: "Meta mesaj",
+            value: leadParts?.metaMessages ?? 0,
+            fill: CONV_COLORS.whatsapp,
+          },
+          {
+            name: "Google nitelikli",
+            value: leadParts?.googleQualified ?? 0,
+            fill: GOOGLE_COLOR,
+          },
+        ] as const)
+      : ([
           {
             name: "Satın alım ücreti",
             value: byKind.sale,
             fill: CONV_COLORS.sale,
           },
-        ] as const)
-      : ([
-          { name: "Satış", value: byKind.sale, fill: CONV_COLORS.sale },
-          { name: "Form / lead", value: byKind.form, fill: CONV_COLORS.form },
-          {
-            name: "WhatsApp",
-            value: byKind.whatsapp,
-            fill: CONV_COLORS.whatsapp,
-          },
-          { name: "Diğer", value: byKind.other, fill: CONV_COLORS.other },
         ] as const)
   ).filter((x) => x.value > 0);
 
@@ -531,7 +581,7 @@ export function buildPresentation(
     },
     series,
     prevSeries,
-    google,
+    google: googleView,
     meta,
     daily: buildDaily(
       bundle.dailySpend,
@@ -540,6 +590,9 @@ export function buildPresentation(
     ),
     mix,
     conversionMix: [...conversionMix],
+    leadParts,
+    convComparable: demand ? demand.comparable : true,
+    googlePageVisits: leadParts?.googlePageVisits ?? 0,
   };
 }
 
@@ -547,7 +600,7 @@ export function buildPresentation(
 export const METRIC_HELP = {
   spend: "Reklama harcanan tutar",
   clicks: "Reklama tıklayan kişi sayısı",
-  conv: "E-ticarette yalnızca satın alım; lead’de Meta mesajlaşma + Google mesaj / form / lead",
+  conv: "E-ticarette yalnızca satın alım; lead’de Meta mesaj + form, artı Google nitelikli dönüşüm. Sayfa ziyareti lead değildir.",
   roas: "Her 1 TL harcamaya karşılık gelen ciro",
   cpa: "Bir satışın ortalama maliyeti",
   cpl: "Bir lead’in ortalama maliyeti",

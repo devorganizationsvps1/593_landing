@@ -2,6 +2,8 @@ import { prisma } from "@/lib/db";
 import { ymdToUtcDate } from "@/lib/date/tr";
 import { isIntegrationDisabled } from "@/lib/panel/integrations";
 import { resolveAdsCustomerId } from "@/lib/panel/google-ads-customer-map";
+import { collapseSharedAdsAccounts } from "@/lib/panel/ads-control/google-rules";
+import { resolveGoogleLeadDemand } from "@/lib/panel/metrics/lead";
 
 export type GoogleAnalyzeCampaign = {
   campaignId: string;
@@ -22,6 +24,10 @@ export type GoogleAnalyzeBrand = {
   currency: string;
   timezone: string;
   adsCustomerId: string | null;
+  /** Aynı müşteri kimliğine bağlı diğer marka adları. */
+  sharedWith: string[];
+  /** Lead hesapta sayfa ziyareti olarak ayrılan dönüşüm. */
+  pageVisits: number;
   conversionColumn: string;
   campaigns: GoogleAnalyzeCampaign[];
   cost: number;
@@ -111,7 +117,42 @@ export async function loadGoogleAdsAnalyze(opts: {
     campMap.set(id, prev);
   }
 
-  const brands: GoogleAnalyzeBrand[] = eligible.map((t) => {
+    const convRows =
+      ids.length === 0
+        ? []
+        : await prisma.conversion.findMany({
+            where: {
+              tenantId: { in: ids },
+              source: "Google Ads",
+              date: {
+                gte: ymdToUtcDate(opts.startDate),
+                lte: ymdToUtcDate(opts.endDate),
+              },
+            },
+            select: {
+              tenantId: true,
+              name: true,
+              count: true,
+              category: true,
+              dupeFlag: true,
+            },
+          });
+    const convByTenant = new Map<
+      string,
+      Array<{ name: string; count: number; category: string | null; dupeFlag: boolean }>
+    >();
+    for (const row of convRows) {
+      const list = convByTenant.get(row.tenantId) ?? [];
+      list.push({
+        name: row.name,
+        count: n(row.count),
+        category: row.category,
+        dupeFlag: row.dupeFlag,
+      });
+      convByTenant.set(row.tenantId, list);
+    }
+
+    const brands: GoogleAnalyzeBrand[] = eligible.map((t) => {
     const conversionColumn =
       t.type === "ecommerce" ? "conversions + convValue (ROAS)" : "conversions (CPA)";
     const campaigns = [...(byTenant.get(t.id)?.values() ?? [])]
@@ -121,6 +162,22 @@ export async function loadGoogleAdsAnalyze(opts: {
         roas: c.cost > 0 ? c.convValue / c.cost : null,
       }))
       .sort((a, b) => b.cost - a.cost);
+    const storedConv = campaigns.reduce((s, c) => s + c.conversions, 0);
+    let conversions = storedConv;
+    let pageVisits = 0;
+    if (t.type !== "ecommerce") {
+      const demand = resolveGoogleLeadDemand(
+        (convByTenant.get(t.id) ?? []).map((r) => ({
+          ...r,
+          source: "Google Ads",
+        })),
+        storedConv,
+      );
+      if (demand.split) {
+        conversions = demand.qualified;
+        pageVisits = demand.pageVisits;
+      }
+    }
     return {
       id: t.id,
       slug: t.slug,
@@ -128,10 +185,12 @@ export async function loadGoogleAdsAnalyze(opts: {
       currency: t.currency || "TRY",
       timezone: t.mapping?.adsTimezone || "Europe/Istanbul",
       adsCustomerId: resolveAdsCustomerId(t),
+      sharedWith: [] as string[],
+      pageVisits,
       conversionColumn,
       campaigns,
       cost: campaigns.reduce((s, c) => s + c.cost, 0),
-      conversions: campaigns.reduce((s, c) => s + c.conversions, 0),
+      conversions,
     };
   });
 
@@ -139,7 +198,9 @@ export async function loadGoogleAdsAnalyze(opts: {
     startDate: opts.startDate,
     endDate: opts.endDate,
     conversionColumn: "Kampanya conversions / convValue (hesap saat dilimi)",
-    brands: brands.filter((b) => b.campaigns.length > 0 || b.adsCustomerId),
+    brands: collapseSharedAdsAccounts(brands).filter(
+      (b) => b.campaigns.length > 0 || b.adsCustomerId,
+    ),
   };
 }
 

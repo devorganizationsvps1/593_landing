@@ -1,6 +1,13 @@
+import {
+  countsAsPanelConversion,
+  isGooglePageVisit,
+} from "@/lib/panel/classify-conversion";
+
 /**
- * Marka paneli lead tanımları — Meta mesaj + form toplamı.
- * (SPEC revize P1: Lead kartı yalnız mesajı göstermesin.)
+ * Marka paneli lead tanımları.
+ * Meta lead = mesaj + form.
+ * Toplam talep = Meta lead + Google nitelikli dönüşüm.
+ * Randevu sayfası ziyareti lead değildir.
  */
 
 export type MetaLeadRow = {
@@ -22,9 +29,63 @@ export function costPerLead(spend: number, leads: number): number | null {
   return leads > 0 ? spend / leads : null;
 }
 
-/** Google birincil dönüşüm — Meta lead ile aynı tanıma dayanmaz. */
+/** Google birincil dönüşüm — sayfa ziyareti ayrılmadan. Meta lead ile aynı tanım değildir. */
 export function googleLeads(r: { primaryConversions?: number | null; conv?: number | null }): number {
   return r.primaryConversions ?? r.conv ?? 0;
+}
+
+export type GoogleDemandRow = {
+  name: string;
+  count: number;
+  source?: string;
+  category?: string | null;
+  dupeFlag?: boolean;
+};
+
+export type GoogleDemand = {
+  qualified: number;
+  pageVisits: number;
+  /** Aksiyon satırları kullanıldı (kayıtlı kampanya toplamının yerine). */
+  split: boolean;
+  /** Önceki dönemdeki kayıtlı toplamla aynı küme. */
+  comparable: boolean;
+};
+
+/**
+ * Dönem dönüşüm aksiyonlarından nitelikli / sayfa ziyareti.
+ * Aksiyon satırı yoksa kayıtlı kampanya toplamına düşer.
+ */
+export function resolveGoogleLeadDemand(
+  rows: GoogleDemandRow[],
+  storedConv: number,
+): GoogleDemand {
+  const googleRows = rows.filter(
+    (r) =>
+      (!r.source || r.source === "Google Ads") && !r.dupeFlag && r.count > 0,
+  );
+  if (googleRows.length === 0) {
+    return {
+      qualified: storedConv,
+      pageVisits: 0,
+      split: false,
+      comparable: true,
+    };
+  }
+  let qualified = 0;
+  let pageVisits = 0;
+  for (const r of googleRows) {
+    if (isGooglePageVisit(r.name, r.category)) pageVisits += r.count;
+    else if (countsAsPanelConversion("lead", r.category, r.name)) {
+      qualified += r.count;
+    }
+  }
+  const aligned = pageVisits === 0 && Math.abs(qualified - storedConv) < 0.5;
+  return {
+    qualified,
+    pageVisits,
+    split: true,
+    comparable: aligned,
+  };
 }
 
 export function totalLeads(

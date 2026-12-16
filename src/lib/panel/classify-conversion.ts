@@ -67,10 +67,61 @@ export function countsAsPanelConversion(
     if (isPurchaseCategory(c)) return true;
     return isVagueCategory(c) && isEcommerceSaleConversion(name);
   }
+  if (isGooglePageVisit(name, category)) return false;
   if (NON_LEAD_CATEGORIES.has(c) || isPurchaseCategory(c)) return false;
   if (COUNTED_LEAD_CATEGORIES.has(c)) return true;
+  if (isQualifiedGoogleName(name)) return true;
   const byName = classifyConversion(name);
   return byName === "whatsapp" || byName === "form";
+}
+
+/**
+ * Randevu URL / sayfa ziyareti — Google'da birincil olsa da lead sayılmaz.
+ * "Randevu Url 593…" bu kümeye girer; telefon ve form girmez.
+ */
+export function isGooglePageVisit(
+  name: string,
+  category?: string | null,
+): boolean {
+  const c = normCategory(category);
+  if (c === "PAGE_VIEW") return true;
+  const n = normalizeConvName(name);
+  return (
+    n.includes("url") ||
+    n.includes("ziyaret") ||
+    n.includes("page view") ||
+    n.includes("pageview") ||
+    n.includes("landing") ||
+    (n.includes("sayfa") && n.includes("randevu"))
+  );
+}
+
+function isQualifiedGoogleName(name: string): boolean {
+  if (isGooglePageVisit(name)) return false;
+  const n = normalizeConvName(name);
+  return n.includes("telefon") || n.includes("phone") || n.includes("arama");
+}
+
+/** Müşteriye görünen dönüşüm adı. Aynı etiketler toplanabilir. */
+export function googleConversionLabel(name: string): string {
+  if (isGooglePageVisit(name)) return "Randevu sayfası ziyareti";
+  const n = normalizeConvName(name);
+  if (n.includes("telefon") || n.includes("phone")) return "Telefon butonu";
+  if (n.includes("arama")) return "Reklamdan arama";
+  if (n.includes("whatsapp") || n.includes("message")) return "WhatsApp";
+  if (
+    n.includes("form") ||
+    n.includes("lead") ||
+    n.includes("iletisim") ||
+    n.includes("basvuru")
+  ) {
+    return "İletişim formu";
+  }
+  return name
+    .replace(/\b593\b/gi, " ")
+    .replace(/\s+\d{6,8}\b/g, " ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
 }
 
 /** Google Ads kategori + ad → panel türü (kategori önce, sonra isim). */

@@ -9,7 +9,7 @@ import {
 import { GOOGLE_COLOR, META_COLOR, deltaPct } from "@/components/panel/ds/chart-theme";
 import { PeriodSummary } from "@/components/panel/PeriodSummary";
 import type { PresentationModel, SeriesPoint } from "@/lib/panel/presentation";
-import { formatLead, formatNumber, formatTry } from "@/lib/panel/format";
+import { formatLead, formatNumber, formatRate, formatTry } from "@/lib/panel/format";
 import {
   costPerLead,
   displayCampaignName,
@@ -64,7 +64,10 @@ export default function PresentationDashboard({
   const spendDelta = compare
     ? deltaPct(model.totalSpend, model.prev.spend)
     : null;
-  const convDelta = compare ? deltaPct(model.totalConv, model.prev.conv) : null;
+  const convDelta =
+    compare && model.convComparable
+      ? deltaPct(model.totalConv, model.prev.conv)
+      : null;
   const metaCpl =
     isLead && model.meta.status !== "unknown"
       ? costPerLead(model.meta.spend, model.meta.conv)
@@ -160,6 +163,11 @@ export default function PresentationDashboard({
         costDelta={cplDelta}
         leadMode={isLead}
         unknown={bothUnknown}
+        detail={
+          isLead && model.leadParts
+            ? `${formatLead(model.leadParts.metaLead)} Meta + ${formatLead(model.leadParts.googleQualified)} Google nitelikli.`
+            : null
+        }
         bestCampaign={
           campaignTable[0]
             ? { name: campaignTable[0].display, leads: campaignTable[0].leads }
@@ -265,7 +273,7 @@ export default function PresentationDashboard({
         />
         <StatTile
           size="lg"
-          label={isLead ? "Lead maliyeti" : "Satış maliyeti"}
+          label={isLead ? "Meta lead maliyeti" : "Satış maliyeti"}
           value={bothUnknown ? null : cpl != null ? formatTry(cpl, cur) : "—"}
           delta={cplDelta}
           invert
@@ -288,7 +296,7 @@ export default function PresentationDashboard({
               bothUnknown ? "—" : formatNumber(model.totalImpr),
             ],
             isLead || model.totalRevenue == null
-              ? ["Tıklama oranı", bothUnknown ? "—" : `${formatNumber(ctr, 2)}%`]
+              ? ["Tıklama oranı", bothUnknown ? "—" : formatRate(ctr)]
               : ["Toplam gelir", formatTry(model.totalRevenue, cur)],
           ] as const
         ).map(([k, v]) => (
@@ -307,12 +315,23 @@ export default function PresentationDashboard({
             title={`Günlük ${resultLabel.toLowerCase()}`}
             data={comparePoints(s, ps, "conv")}
             format="count"
-            total={bothUnknown ? null : model.totalConv}
+            total={
+              bothUnknown || (isLead && !model.convComparable)
+                ? null
+                : model.totalConv
+            }
             delta={convDelta}
             lastIsPartial={partialToday}
             variant="light"
             height={240}
           />
+          {isLead && model.googlePageVisits > 0 ? (
+            <p className="mt-2 text-xs text-panel-fg-secondary">
+              Toplam lead sayfa ziyaretini içermez (
+              {formatLead(model.googlePageVisits)} ziyaret). Günlük çubuklar
+              platform kaydındaki dönüşümdür.
+            </p>
+          ) : null}
         </div>
         <div className="h-full lg:col-span-2">
           <section className="flex h-full min-h-[12rem] flex-col rounded-panel-lg border border-panel-border bg-panel-surface p-4 shadow-panel sm:p-5">
@@ -325,6 +344,12 @@ export default function PresentationDashboard({
               </p>
             ) : (
               <ul className="mt-4 space-y-2 text-sm">
+                {isLead && model.googlePageVisits > 0 ? (
+                  <li className="text-xs text-panel-fg-secondary">
+                    Sayfa ziyareti ({formatLead(model.googlePageVisits)}) lead
+                    değildir.
+                  </li>
+                ) : null}
                 {model.conversionMix.map((m) => (
                   <li
                     key={m.name}
@@ -349,8 +374,18 @@ export default function PresentationDashboard({
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <ChannelCard channel={model.meta} currency={cur} href="/meta" />
-        <ChannelCard channel={model.google} currency={cur} href="/google" />
+        <ChannelCard
+          channel={model.meta}
+          currency={cur}
+          href="/meta"
+          compare={compare}
+        />
+        <ChannelCard
+          channel={model.google}
+          currency={cur}
+          href="/google"
+          compare={compare}
+        />
       </div>
 
       <div

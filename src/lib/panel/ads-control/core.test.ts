@@ -7,6 +7,7 @@ import {
   destinationFromType,
   destinationFromUrl,
   emptyTotals,
+  sumTotals,
   goalLabel,
   metaGoal,
   metricsOf,
@@ -34,6 +35,19 @@ const bench = totals({
   videoPlay: 20_000,
   thruplay: 4000,
   engagement: 2000,
+});
+
+describe("sumTotals", () => {
+  it("adds every counter so a campaign can roll up from its ad sets", () => {
+    const sum = sumTotals([
+      t({ spend: 5532, messagingStarts: 173, impressions: 1000 }),
+      t({ spend: 4563, messagingStarts: 127, impressions: 800 }),
+    ]);
+    expect(sum.spend).toBe(10095);
+    expect(sum.messagingStarts).toBe(300);
+    expect(sum.impressions).toBe(1800);
+    expect(sum.formLeads).toBe(0);
+  });
 });
 
 describe("metricsOf", () => {

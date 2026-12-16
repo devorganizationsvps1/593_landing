@@ -350,7 +350,10 @@ export function CreativeAnalysis({
 
   const showVideoScores = platform === "meta";
   const showFormatFilter = platform === "meta";
-  const winnerCount = platform === "meta" ? metaWinners.length : googleWinners.length;
+  const rowIds = useMemo(() => new Set(rows.map((r) => r.id)), [rows]);
+  const winnerCount = (platform === "meta" ? metaWinners : googleWinners).filter(
+    (w) => rowIds.has(w.id),
+  ).length;
 
   return (
     <section id="creative-analysis" className="space-y-4">

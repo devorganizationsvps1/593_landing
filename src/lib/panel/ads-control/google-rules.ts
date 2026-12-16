@@ -3,7 +3,7 @@
  * EĞER (metrik hareketleri) → TEŞHİS → AKSİYON. Yalnızca öneri üretir.
  * Eşikler başlangıç değerleridir (kitabın kendi ifadesiyle).
  */
-import { goalFromName, type AdGoal, type TenantKind } from "./core";
+import { type AdGoal, type TenantKind } from "./core";
 import { direction, type Dir, type Finding } from "./rules";
 
 export type GTotals = {
@@ -162,11 +162,91 @@ export function isBrandCampaign(
   }
   return false;
 }
+
+/** Arama teriminde marka ipucu. Kategori kelimeleri (mobilya, hastane) marka sayılmaz. */
+const QUERY_STOP = new Set([
+  ...BRAND_STOP,
+  "mobilya",
+  "furniture",
+  "hastane",
+  "hospital",
+  "hastanesi",
+  "klinik",
+  "clinic",
+  "bridal",
+  "dugun",
+  "düğün",
+  "davet",
+  "insta",
+  "instagram",
+  "ofis",
+  "home",
+  "shop",
+]);
+
+export function isBrandQuery(
+  text: string,
+  brandHints?: string[] | null,
+): boolean {
+  const n = (text || "").trim();
+  if (!n || BRAND_NEG.test(n) || !brandHints?.length) return false;
+  const lower = n.toLocaleLowerCase("tr-TR");
+  for (const h of brandHints) {
+    const needle = h.trim().toLocaleLowerCase("tr-TR");
+    if (needle.length < 3 || QUERY_STOP.has(needle)) continue;
+    if (lower.includes(needle)) return true;
+  }
+  return false;
+}
+
+export function collapseSharedAdsAccounts<
+  T extends {
+    adsCustomerId: string | null;
+    cost: number;
+    name: string;
+    sharedWith?: string[];
+  },
+>(brands: T[]): T[] {
+  const seen = new Map<string, number>();
+  const out: T[] = [];
+  for (const brand of brands) {
+    const id = (brand.adsCustomerId ?? "").replace(/\D/g, "");
+    if (!id) {
+      out.push({ ...brand, sharedWith: brand.sharedWith ?? [] });
+      continue;
+    }
+    const at = seen.get(id);
+    if (at == null) {
+      seen.set(id, out.length);
+      out.push({ ...brand, sharedWith: [...(brand.sharedWith ?? [])] });
+      continue;
+    }
+    const keep = out[at]!;
+    const incoming = brand.cost > keep.cost + 0.5;
+    const primary = incoming ? brand : keep;
+    const secondary = incoming ? keep : brand;
+    const names = new Set<string>([
+      ...(keep.sharedWith ?? []),
+      ...(brand.sharedWith ?? []),
+      secondary.name,
+    ]);
+    names.delete(primary.name);
+    out[at] = { ...primary, sharedWith: [...names] };
+  }
+  return out;
+}
+
 export const isPmaxCampaign = (name: string): boolean => /pmax|performance\s*max/i.test(name);
 export const isNonSearchCampaign = (name: string): boolean =>
   /display|görüntülü|goruntulu|youtube|demand|video|discover/i.test(name);
 
-const CLICK_BIDDING = new Set(["TARGET_SPEND", "TARGET_CPC"]);
+const CLICK_BIDDING = new Set([
+  "TARGET_SPEND",
+  "TARGET_CPC",
+  "MANUAL_CPC",
+  "ENHANCED_CPC",
+  "PERCENT_CPC",
+]);
 const CONVERSION_BIDDING = new Set([
   "MAXIMIZE_CONVERSIONS",
   "MAXIMIZE_CONVERSION_VALUE",
@@ -187,8 +267,11 @@ const AWARENESS_BIDDING = new Set([
 /**
  * Google kampanyasının analiz hedefi — teklif stratejisinden (kampanya yapısı):
  * tıklama odaklı teklif = trafik, dönüşüm/değer odaklı = satış, gösterim/izlenme = bilinirlik.
- * Elle TBM veya strateji okunamadıysa ada bakılır; o da yoksa dönüşüm hedefli sayılır.
+ * Elle TBM tıklama hedefidir. Strateji okunamazsa yalnız açık “trafik / tıklama” adına bakılır;
+ * “ziyaret” dönüşüm kampanyasını trafik yapmaz. Ad da yoksa dönüşüm hedefli sayılır.
  */
+const CLICK_NAME = /trafik|traffic|t[ıi]klama|\bclicks?\b/i;
+
 export function googleGoal(opts: {
   biddingStrategyType?: string | null;
   name: string;
@@ -197,10 +280,12 @@ export function googleGoal(opts: {
   if (CLICK_BIDDING.has(b)) return "traffic";
   if (CONVERSION_BIDDING.has(b)) return "sales";
   if (AWARENESS_BIDDING.has(b)) return "other";
-  const fromName = goalFromName(opts.name);
-  // Google'da Instagram profil hedefi yok; isimden gelen profile → trafik.
-  if (fromName === "profile") return "traffic";
-  return fromName ?? "sales";
+  // Strateji yokken "ziyaret" tıklama hedefi sayılmaz; o kelime randevu sayfası kampanyalarında da geçer.
+  if (CLICK_NAME.test(opts.name)) return "traffic";
+  if (/bilinirlik|awareness|eri[şs]im|\breach\b|etkile[şs]im|engagement/i.test(opts.name)) {
+    return "other";
+  }
+  return "sales";
 }
 
 const BIDDING_LABEL: Record<string, string> = {

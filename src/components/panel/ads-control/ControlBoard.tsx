@@ -724,6 +724,7 @@ export default function ControlBoard({
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
+  const compareOn = sp.get("compare") !== "0";
   const [panelTab, setPanelTab] = useState<"creatives" | "hierarchy">("creatives");
   const [goalFilter, setGoalFilter] = useState<GoalFilter>("all");
   const { brand, summary } = snapshot;
@@ -732,6 +733,14 @@ export default function ControlBoard({
     const next = new URLSearchParams(sp.toString());
     next.set("brand", slug);
     router.push(`${pathname}?${next.toString()}`);
+  }
+
+  function setExcludeToday(on: boolean) {
+    const next = new URLSearchParams(sp.toString());
+    if (on) next.set("excludeToday", "1");
+    else next.delete("excludeToday");
+    const qs = next.toString();
+    router.push(qs ? `${pathname}?${qs}` : pathname);
   }
 
   if (!brand || !summary) {
@@ -930,12 +939,13 @@ export default function ControlBoard({
 
   function goalPrimary(g: (typeof snapshot.goals)[number]) {
     const money = (n: number) => unitMoney(n, cur);
+    const earlier = <T,>(value: T | null) => (compareOn ? value : null);
     if (g.goal === "sales" && kind === "ecommerce") {
       return {
         label: "ROAS",
         value: (
           <BeforeAfter
-            prev={g.prevMetrics.roas}
+            prev={earlier(g.prevMetrics.roas)}
             cur={g.metrics.roas}
             format={(n) => `${formatNumber(n, 2)}x`}
             tone="result"
@@ -948,7 +958,7 @@ export default function ControlBoard({
         label: "Lead maliyeti",
         value: (
           <BeforeAfter
-            prev={g.prevMetrics.cpa}
+            prev={earlier(g.prevMetrics.cpa)}
             cur={g.metrics.cpa}
             format={money}
             tone="cost"
@@ -961,7 +971,7 @@ export default function ControlBoard({
         label: "Ziyaret maliyeti",
         value: (
           <BeforeAfter
-            prev={g.prevMetrics.linkCpc}
+            prev={earlier(g.prevMetrics.linkCpc)}
             cur={g.metrics.linkCpc}
             format={money}
             tone="cost"
@@ -974,7 +984,7 @@ export default function ControlBoard({
         label: "LPV maliyeti",
         value: (
           <BeforeAfter
-            prev={visitCost(g.prevMetrics)}
+            prev={earlier(visitCost(g.prevMetrics))}
             cur={visitCost(g.metrics)}
             format={money}
             tone="cost"
@@ -986,7 +996,7 @@ export default function ControlBoard({
       label: "CPM",
       value: (
         <BeforeAfter
-          prev={g.prevMetrics.cpm}
+          prev={earlier(g.prevMetrics.cpm)}
           cur={g.metrics.cpm}
           format={money}
           tone="cost"
@@ -1025,7 +1035,8 @@ export default function ControlBoard({
           </div>
           <p className="mt-0.5 text-sm text-zinc-500">
             {rangeLabel}
-            {snapshot.endClamped ? " · bugün hariç" : ""} · {compareNote}
+            {snapshot.endClamped ? " · bugün hariç" : " · bugün dahil"}
+            {compareOn ? ` · ${compareNote}` : ""}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -1034,6 +1045,13 @@ export default function ControlBoard({
             options={snapshot.brands}
             onChange={pickBrand}
           />
+          <button
+            type="button"
+            onClick={() => setExcludeToday(!snapshot.endClamped)}
+            className="rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+          >
+            {snapshot.endClamped ? "Bugünü dahil et" : "Bugünü hariç tut"}
+          </button>
           <SyncButton
             provider="meta"
             tenantSlug={brand.slug}
@@ -1045,7 +1063,7 @@ export default function ControlBoard({
       </div>
 
       <Suspense fallback={null}>
-        <PeriodFilterBar />
+        <PeriodFilterBar defaultCompare />
       </Suspense>
 
       {anyInferred ? (
@@ -1064,7 +1082,9 @@ export default function ControlBoard({
               <h3 className="text-sm font-semibold text-zinc-900">
                 Harcama dağılımı · {formatTry(spendTotal, cur)}
               </h3>
-              <p className="text-[11px] text-zinc-500">{compareNote}</p>
+              {compareOn ? (
+                <p className="text-[11px] text-zinc-500">{compareNote}</p>
+              ) : null}
             </div>
             <div className="mt-2">
               <SegmentedBar
@@ -1113,7 +1133,7 @@ export default function ControlBoard({
                     currency={cur}
                     status={goalStatus(g)}
                     warnCount={warns}
-                    compareNote={compareNote}
+                    compareNote={compareOn ? compareNote : ""}
                     onWarnClick={() => {
                       setGoalFilter(g.goal);
                       setPanelTab("hierarchy");

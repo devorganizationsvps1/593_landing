@@ -11,8 +11,10 @@ import {
   googleCampaignDecision,
   googleGoal,
   brandNameHints,
+  collapseSharedAdsAccounts,
   irrelevantSpendShare,
   isBrandCampaign,
+  isBrandQuery,
   isPmaxCampaign,
   lostShareCombo,
   type GTotals,
@@ -37,6 +39,28 @@ describe("campaign name detection", () => {
     expect(isBrandCampaign("593 / Mareen / Arama", hints)).toBe(true);
     expect(isBrandCampaign("Elbise Genel Satış", hints)).toBe(false);
     expect(isBrandCampaign("Mareen Marka Dışı Elbise", hints)).toBe(false);
+  });
+
+  it("counts a brand search term even when the campaign name has no brand token", () => {
+    const hints = brandNameHints("BAHEX Mobilya", "bahex");
+    expect(isBrandQuery("bahex mobilya", hints)).toBe(true);
+    expect(isBrandQuery("bahex", hints)).toBe(true);
+    expect(isBrandQuery("mobilya fiyat", hints)).toBe(false);
+    expect(isBrandQuery("koltuk takımı", hints)).toBe(false);
+  });
+});
+
+describe("collapseSharedAdsAccounts", () => {
+  it("keeps one row when two brands share a Google Ads customer id", () => {
+    const rows = collapseSharedAdsAccounts([
+      { name: "Anadolu International Hospitals", adsCustomerId: "1234567890", cost: 3844, sharedWith: [] as string[] },
+      { name: "İl > Silivri Anadolu", adsCustomerId: "123-456-7890", cost: 3844, sharedWith: [] as string[] },
+      { name: "BAHEX", adsCustomerId: "3136474048", cost: 2257, sharedWith: [] as string[] },
+    ]);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.name).toBe("Anadolu International Hospitals");
+    expect(rows[0]?.sharedWith).toEqual(["İl > Silivri Anadolu"]);
+    expect(rows[1]?.name).toBe("BAHEX");
   });
 });
 
@@ -154,7 +178,10 @@ describe("googleGoal (campaign structure → analysis goal)", () => {
     expect(googleGoal({ biddingStrategyType: "TARGET_ROAS", name: "Trafik" })).toBe("sales");
     expect(googleGoal({ biddingStrategyType: "TARGET_IMPRESSION_SHARE", name: "Marka" })).toBe("other");
     expect(googleGoal({ biddingStrategyType: "MANUAL_CPC", name: "TR | Trafik | Blog" })).toBe("traffic");
+    expect(googleGoal({ biddingStrategyType: "MAXIMIZE_CONVERSIONS", name: "Arama | Trafik" })).toBe("sales");
     expect(googleGoal({ biddingStrategyType: null, name: "Arama | Genel" })).toBe("sales");
+    expect(googleGoal({ biddingStrategyType: null, name: "Randevu sayfası ziyareti" })).toBe("sales");
+    expect(googleGoal({ biddingStrategyType: null, name: "Arama | Trafik" })).toBe("traffic");
   });
 });
 

@@ -13,7 +13,14 @@ export const dynamic = "force-dynamic";
 export default async function AdsControlPage({
   searchParams,
 }: {
-  searchParams: Promise<{ period?: string; start?: string; end?: string; brand?: string }>;
+  searchParams: Promise<{
+    period?: string;
+    start?: string;
+    end?: string;
+    brand?: string;
+    compare?: string;
+    excludeToday?: string;
+  }>;
 }) {
   const session = await auth();
   if (!session?.user) redirect("/login");
@@ -30,6 +37,8 @@ export default async function AdsControlPage({
     brandSlug: params.brand,
     startDate: range.startDate,
     endDate: range.endDate,
+    excludeToday: params.excludeToday === "1",
+    compare: params.compare !== "0",
   });
   const winners =
     snapshot.brand != null

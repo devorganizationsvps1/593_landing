@@ -17,6 +17,7 @@ import {
   emptyTotals,
   metricsOf,
   previousRange,
+  sumTotals,
   resolveCreativeFormat,
   resolveStructure,
   type AdDestination,
@@ -214,7 +215,7 @@ export type ControlSnapshot = {
     /** Son Meta sync zamanı (ISO) — UI caption. */
     lastSyncedAt: string | null;
   } | null;
-  /** Bugün yarım gün ve dönüşümler gecikmeli: bitiş dünle sınırlandı. */
+  /** excludeToday=1 iken bitiş dünle sınırlandı. Varsayılan: bugün dahil. */
   endClamped: boolean;
   startDate: string;
   endDate: string;
@@ -433,10 +434,14 @@ export async function loadControlSnapshot(opts: {
   brandSlug?: string | null;
   startDate: string;
   endDate: string;
+  /** Müşteri paneliyle aynı: bugün dahil. excludeToday=1 eski “bugün hariç” penceresini açar. */
+  excludeToday?: boolean;
+  /** false ise önceki dönem metrikleri ve deltalar boş döner. */
+  compare?: boolean;
 }): Promise<ControlSnapshot> {
-  // Kural kitabı: bugünün verisi kullanılmaz (yarım gün + 24–72 sa gecikmeli dönüşüm).
+  const showCompare = opts.compare !== false;
   const yesterday = previousRange(istanbulYmd(), istanbulYmd()).end;
-  const endClamped = opts.endDate > yesterday;
+  const endClamped = Boolean(opts.excludeToday) && opts.endDate > yesterday;
   const endDate = endClamped ? yesterday : opts.endDate;
   const startDate = opts.startDate > endDate ? endDate : opts.startDate;
 
@@ -629,14 +634,13 @@ export async function loadControlSnapshot(opts: {
       : Promise.resolve([]),
   ]);
   const metaById = new Map(adMeta.map((a) => [a.adId, a]));
+  // Bu markanın MetaAd kataloğunda olmayan insight satırı başka hesaptan kalmış olabilir.
+  const scopedAdRows = adRows.filter((r) => metaById.has(r.adId));
   const adsetMetaById = new Map(adsetMeta.map((a) => [a.adsetId, a]));
   const campaignMetaById = new Map(campaignMeta.map((c) => [c.campaignId, c]));
 
-  function resolveEffectiveStatus(
-    effectiveStatus?: string | null,
-    status?: string | null,
-  ): string {
-    return (effectiveStatus || status || "").trim();
+  function resolveEffectiveStatus(effectiveStatus?: string | null): string {
+    return (effectiveStatus || "").trim();
   }
 
   /** En son anlamlı dönem (önceki dönem varsa = gerçek değişiklik). */
@@ -699,7 +703,7 @@ export async function loadControlSnapshot(opts: {
     string,
     { campaignId: string; name: string; lpv: number; conversions: number; links: string[] }
   >();
-  for (const r of adRows) {
+  for (const r of scopedAdRows) {
     const key = unitKey(r.adsetId, r.campaignId, r.campaignName);
     let x = pre.get(key);
     if (!x) {
@@ -811,7 +815,7 @@ export async function loadControlSnapshot(opts: {
   const adMap = new Map<string, Group>();
   /** Kampanya → yapı anahtarı → harcama (baskın yapıyı seçmek için). */
   const campaignMix = new Map<string, Map<string, { st: AdStructure; spend: number }>>();
-  for (const r of adRows) {
+  for (const r of scopedAdRows) {
     const raw = toRaw(r);
     const st = structureOf(r.adsetId, r.campaignId, r.campaignName);
     const cur = inCur(r.date);
@@ -857,19 +861,14 @@ export async function loadControlSnapshot(opts: {
       },
     );
     const campaignId = r.campaignId || r.campaignName;
-    // Kampanya: en güncel Meta tarihi + varsa reklam/set cutover özeti.
+    // Kampanya başlığı seçilen dönemin tamamıdır. Çocuk reklamın cutover'ı
+    // kampanya penceresini tek reklama indirmez; değişiklik reklam satırında kalır.
     touch(
       group(campaignMap, campaignId, r.campaignName, "", st, {
         campaignId: r.campaignId || undefined,
       }),
       r,
       raw,
-      {
-        since: snap?.since ?? null,
-        kind: snap?.kind ?? "meta",
-        summary: snap?.summary ?? null,
-        metaUpdatedYmd: adUpdated ?? setUpdated,
-      },
     );
     if (cur) {
       const mix = campaignMix.get(campaignId) ?? new Map();
@@ -889,6 +888,24 @@ export async function loadControlSnapshot(opts: {
     g.mixed = mix.length > 1;
   }
 
+  // Set insight'ı reklam insight'ından büyükse kampanya satırı setlerin toplamıdır.
+  // Tersi (reklam toplamı daha büyük) gizlenmez; küçük olanın üzerine yazılmaz.
+  const adsetsByCampaign = new Map<string, Group[]>();
+  for (const set of adsetMap.values()) {
+    const key = set.campaignId || set.parent;
+    const list = adsetsByCampaign.get(key) ?? [];
+    list.push(set);
+    adsetsByCampaign.set(key, list);
+  }
+  for (const [id, camp] of campaignMap) {
+    const children = adsetsByCampaign.get(id) ?? [];
+    if (children.length === 0) continue;
+    const setCur = sumTotals(children.map((c) => c.cur));
+    const setPrev = sumTotals(children.map((c) => c.prev));
+    if (setCur.spend + 0.5 >= camp.cur.spend) camp.cur = setCur;
+    if (setPrev.spend + 0.5 >= camp.prev.spend) camp.prev = setPrev;
+  }
+
   const isLearning = (g: Group) =>
     g.prev.spend <= 0 && g.firstSpendYmd != null && g.firstSpendYmd >= learningCutoff;
 
@@ -904,12 +921,12 @@ export async function loadControlSnapshot(opts: {
       g.afterChange.spend > 0 &&
       g.changeSince != null &&
       g.changeSince <= endDate;
-    const primary = changed ? g.afterChange : g.cur;
+    // Başlık her zaman seçilen aralığın tamamı. Değişiklik penceresi ayrıca yazılır.
+    const primary = g.cur;
     const changePrev =
       changed && g.beforeChange.impressions > 0 ? g.beforeChange : null;
-    const calendarPrev = g.prev.impressions > 0 ? g.prev : null;
-    // Değişiklik varsa gidişat önce “önceki kreatif/yapı” ile; yoksa takvim önceki dönem.
-    const trendPrev = changePrev ?? calendarPrev;
+    const calendarPrev = showCompare && g.prev.impressions > 0 ? g.prev : null;
+    const trendPrev = calendarPrev;
     const format = resolveCreativeFormat({
       objectType: level === "ad" ? metaById.get(g.id)?.objectType : null,
       videoPlay: primary.videoPlay,
@@ -975,10 +992,7 @@ export async function loadControlSnapshot(opts: {
       parent: g.parent,
       campaignId: g.campaignId,
       adsetId: g.adsetId,
-      effectiveStatus: resolveEffectiveStatus(
-        statusMeta?.effectiveStatus,
-        statusMeta && "status" in statusMeta ? statusMeta.status : null,
-      ),
+      effectiveStatus: resolveEffectiveStatus(statusMeta?.effectiveStatus),
       goal,
       destination,
       format,
@@ -1039,7 +1053,7 @@ export async function loadControlSnapshot(opts: {
       const row = rowOf(g, "campaign", isRemarketingName(g.name));
       const d = campaignDecision({
         cur: g.cur,
-        prev: g.prev.impressions > 0 ? g.prev : null,
+        prev: showCompare && g.prev.impressions > 0 ? g.prev : null,
         benchmark: goalCur[row.goal],
         kind,
         targetCpa,
@@ -1304,7 +1318,7 @@ export async function loadControlSnapshot(opts: {
       }))
       .sort((a, b) => b.cur.spend - a.cur.spend),
     daily,
-    prevDaily,
+    prevDaily: showCompare ? prevDaily : [],
     campaigns,
     adsets,
     ads,

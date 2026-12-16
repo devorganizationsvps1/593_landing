@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { DataTable, type DataTableSortDir } from "@/components/panel/ds";
 import { DeltaCell } from "@/components/panel/ds/DeltaCell";
-import { formatLead, formatNumber, formatTry } from "@/lib/panel/format";
+import { formatLead, formatNumber, formatRate, formatTry } from "@/lib/panel/format";
 import {
   costPerLead,
   displayCampaignName,
@@ -53,8 +53,7 @@ function leadOutcomes(c: MockCampaignMetric): {
   primary: number;
 } {
   const form = c.formLeads ?? 0;
-  let messages = c.messages ?? 0;
-  if (messages <= 0 && form <= 0 && c.conv > 0) messages = c.conv;
+  const messages = c.messages ?? 0;
   const primary = metaLeads({ messages, formLeads: form, conv: c.conv });
   return { messages, form, primary };
 }
@@ -142,8 +141,8 @@ export function CampaignReportTable({
           bv = db.ctr;
           break;
         case "conv":
-          av = a.conv;
-          bv = b.conv;
+          av = ecommerce ? a.conv : oa.primary;
+          bv = ecommerce ? b.conv : ob.primary;
           break;
         case "messages":
           av = oa.messages;
@@ -217,6 +216,7 @@ export function CampaignReportTable({
         col("ctr", "CTR"),
         col("messages", "Mesaj"),
         col("form", "Form lead"),
+        col("conv", "Lead"),
         col("cost", costLabel),
       ]
     : [
@@ -233,7 +233,7 @@ export function CampaignReportTable({
     <DataTable
       headers={headers}
       numericCols={
-        splitOutcomes ? [1, 2, 3, 4, 5, 6, 7] : [1, 2, 3, 4, 5, 6]
+        splitOutcomes ? [1, 2, 3, 4, 5, 6, 7, 8] : [1, 2, 3, 4, 5, 6]
       }
     >
       {sorted.map((c) => {
@@ -289,7 +289,7 @@ export function CampaignReportTable({
                 delta={p ? deltaPct(c.clicks, p.clicks) : null}
               />
             </td>
-            <td className="num">{formatNumber(cd.ctr, 2)}%</td>
+            <td className="num">{formatRate(cd.ctr)}</td>
             {splitOutcomes ? (
               <>
                 <td className="num">
@@ -308,6 +308,16 @@ export function CampaignReportTable({
                     delta={
                       prevOutcomes
                         ? deltaPct(outcomes.form, prevOutcomes.form)
+                        : null
+                    }
+                  />
+                </td>
+                <td className="num">
+                  <DeltaCell
+                    value={formatLead(outcomes.primary)}
+                    delta={
+                      prevOutcomes
+                        ? deltaPct(outcomes.primary, prevOutcomes.primary)
                         : null
                     }
                   />

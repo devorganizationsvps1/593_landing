@@ -38,7 +38,15 @@ import {
 } from "@/lib/panel/presentation";
 import { loadTenantStatus } from "@/lib/panel/tenant-status";
 import { derivedMetrics } from "@/lib/panel/mock-data";
-import { formatLead, formatNumber, formatTry } from "@/lib/panel/format";
+import { googleConversionLabel } from "@/lib/panel/classify-conversion";
+import { formatLead, formatNumber, formatRate, formatTry } from "@/lib/panel/format";
+import { costPerLead, resolveGoogleLeadDemand } from "@/lib/panel/metrics/lead";
+
+function formatAdsCustomerId(id: string): string {
+  const digits = id.replace(/\D/g, "");
+  if (digits.length !== 10) return id;
+  return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
+}
 
 function formatSharePct(v: number | null | undefined): string {
   if (v == null || !Number.isFinite(v)) return "—";
@@ -184,18 +192,42 @@ export default async function GooglePage({
     previous.campaigns.map((c) => [c.campaignId ?? c.campaign, c] as const),
   );
 
-  const convActions = bundle.conversions
-    .filter((c) => c.source === "Google Ads" && c.primary && !c.dupeFlag)
-    .map((c) => ({ name: c.name, value: c.count }));
+  const demand = ecommerce
+    ? null
+    : resolveGoogleLeadDemand(
+        bundle.conversions.filter((c) => c.source === "Google Ads"),
+        cur.conv,
+      );
+  const shownConv = demand ? demand.qualified : cur.conv;
+  const shownCpl = costPerLead(cur.spend, shownConv);
+  const convComparable = demand ? demand.comparable : true;
+  const pageVisits = demand?.pageVisits ?? 0;
+  const convByLabel = new Map<string, number>();
+  for (const c of bundle.conversions) {
+    if (c.source !== "Google Ads" || c.dupeFlag || c.count <= 0) continue;
+    if (ecommerce && !c.primary) continue;
+    if (!ecommerce && googleConversionLabel(c.name) === "Randevu sayfası ziyareti") {
+      continue;
+    }
+    const label = ecommerce ? c.name : googleConversionLabel(c.name);
+    convByLabel.set(label, (convByLabel.get(label) ?? 0) + c.count);
+  }
+  const convActions = [...convByLabel.entries()].map(([name, value]) => ({
+    name,
+    value,
+  }));
   const allConv = cur.allConv ?? null;
 
-  const resultLabel = ecommerce ? "Satış" : "Dönüşüm";
-  const costLabel = ecommerce ? "Satış maliyeti" : "Dönüşüm maliyeti";
+  const resultLabel = ecommerce ? "Satış" : "Nitelikli dönüşüm";
+  const costLabel = ecommerce ? "Satış maliyeti" : "Nitelikli dönüşüm maliyeti";
   const reasons = ch.reasons;
-  const cplDelta = cur.conv > 0 && prev.conv > 0 ? deltaPct(d.cpa, dPrev.cpa) : null;
+  const prevCpl = convComparable ? costPerLead(prev.spend, prev.conv) : null;
+  const cplDelta =
+    shownCpl != null && prevCpl != null ? deltaPct(shownCpl, prevCpl) : null;
   const ps = compareOn ? prevSeries : [];
   const dSpend = compareOn ? deltaPct(cur.spend, prev.spend) : null;
-  const dConv = compareOn ? deltaPct(cur.conv, prev.conv) : null;
+  const dConv =
+    compareOn && convComparable ? deltaPct(shownConv, prev.conv) : null;
   const dClicks = compareOn ? deltaPct(cur.clicks, prev.clicks) : null;
   const dImpr = compareOn ? deltaPct(cur.impr, prev.impr) : null;
   const dCtr = compareOn ? deltaPct(d.ctr, dPrev.ctr) : null;
@@ -220,10 +252,19 @@ export default async function GooglePage({
             {range.label}
             {lastSyncLabel ? ` · Son güncelleme ${lastSyncLabel}` : ""}
           </p>
+          <p className="mt-1 text-xs text-panel-fg-secondary">
+            {adsCustomerId
+              ? `Bağlı Google Ads hesabı ${formatAdsCustomerId(adsCustomerId)}`
+              : "Google Ads hesabı eşleşmemiş. Ajans panelinden müşteri numarası bağlanmalı."}
+          </p>
           {!ecommerce ? (
             <p className="mt-1 text-xs text-panel-fg-secondary">
-              Randevu sayfası ziyaretleri ve arama dahil — Meta lead ile aynı
-              şekilde sayılmıyor.
+              Nitelikli dönüşüm: telefon, form ve arama. Sayfa ziyareti lead
+              sayılmaz
+              {pageVisits > 0
+                ? ` · sayfa ziyareti ${formatLead(pageVisits)}`
+                : ""}
+              .
             </p>
           ) : null}
         </div>
@@ -251,10 +292,10 @@ export default async function GooglePage({
             currency={currency}
             spend={cur.spend}
             spendDelta={dSpend}
-            results={cur.conv}
+            results={shownConv}
             resultsDelta={dConv}
             resultLabel={resultLabel}
-            costPerResult={cur.conv > 0 ? d.cpa : null}
+            costPerResult={shownCpl}
             costDelta={dCpl}
             leadMode={!ecommerce}
           />
@@ -293,7 +334,7 @@ export default async function GooglePage({
                 title="Dönüşüm türleri"
                 data={convActions}
                 centerLabel={resultLabel}
-                centerTotal={cur.conv}
+                centerTotal={shownConv}
                 format="count"
                 variant="light"
                 delta={dConv}
@@ -313,14 +354,9 @@ export default async function GooglePage({
               size="lg"
               label={resultLabel}
               value={
-                ecommerce ? formatNumber(cur.conv, 0) : formatLead(cur.conv)
+                ecommerce ? formatNumber(shownConv, 0) : formatLead(shownConv)
               }
               delta={dConv}
-              hint={
-                !ecommerce
-                  ? "Randevu sayfası ziyaretleri ve arama dahil."
-                  : undefined
-              }
             />
             {ecommerce ? (
               <StatTile
@@ -337,10 +373,9 @@ export default async function GooglePage({
               <StatTile
                 size="lg"
                 label={costLabel}
-                value={cur.conv > 0 ? formatTry(d.cpa, currency) : "—"}
+                value={shownCpl != null ? formatTry(shownCpl, currency) : "—"}
                 delta={dCpl}
                 invert
-                hint="Meta lead maliyeti ile karşılaştırılmamalı."
               />
             )}
           </div>
@@ -349,7 +384,7 @@ export default async function GooglePage({
               [
                 ["Gösterim", formatNumber(cur.impr)],
                 ["Tıklama", formatNumber(cur.clicks)],
-                ["Tıklama oranı", `${formatNumber(d.ctr, 2)}%`],
+                ["Tıklama oranı", formatRate(d.ctr)],
                 [
                   "Tüm dönüşümler",
                   allConv != null ? formatLead(allConv) : "—",
@@ -371,7 +406,7 @@ export default async function GooglePage({
                 title={`Günlük ${resultLabel.toLowerCase()}`}
                 data={cmp(series, ps, "conv")}
                 format="count"
-                total={cur.conv}
+                total={convComparable ? shownConv : null}
                 delta={dConv}
                 lastIsPartial={partialToday}
                 variant="light"

@@ -30,7 +30,7 @@ import {
   type MockMetaBreakdownRow,
 } from "@/lib/panel/mock-data";
 import { MetaCampaignHierarchy } from "@/components/panel/MetaCampaignHierarchy";
-import { formatLead, formatNumber, formatTry } from "@/lib/panel/format";
+import { formatLead, formatNumber, formatRate, formatTry } from "@/lib/panel/format";
 import { costPerLead, metaLeads } from "@/lib/panel/metrics/lead";
 
 const COUNTRY_TR: Record<string, string> = {
@@ -310,8 +310,20 @@ export default async function MetaPage({
     .filter((row) => row.spend > 0 && underActiveCampaign(row))
     .sort((a, b) => b.spend - a.spend);
 
+  const periodCampaigns = [...metaCurrent.campaigns]
+    .filter(
+      (c) =>
+        c.spend > 0 ||
+        metaLeads({
+          messages: c.messages,
+          formLeads: c.formLeads,
+          conv: c.conv,
+        }) > 0,
+    )
+    .sort((a, b) => b.spend - a.spend);
+
   /** Kampanya insight’ta mesaj/form 0 ise set/reklamdan tamamla. */
-  const campaignsWithOutcomes = campaigns.map((c) => {
+  const campaignsWithOutcomes = periodCampaigns.map((c) => {
     const form = c.formLeads ?? 0;
     const messages = c.messages ?? 0;
     if (form > 0 || messages > 0) return c;
@@ -353,23 +365,12 @@ export default async function MetaPage({
         messages: fromAds.messages,
       };
     }
-    if (c.conv > 0) {
-      return { ...c, messages: c.conv, formLeads: form };
-    }
     return c;
   });
 
-  const messageLeads = campaignsWithOutcomes.reduce(
-    (s, c) => s + (c.messages ?? 0),
-    0,
-  );
-  const formLeadsTotal = campaignsWithOutcomes.reduce(
-    (s, c) => s + (c.formLeads ?? 0),
-    0,
-  );
   const totalMetaLeads = metaLeads({
-    messages: messageLeads || (cur.messages ?? 0),
-    formLeads: formLeadsTotal || (cur.formLeads ?? 0),
+    messages: cur.messages ?? 0,
+    formLeads: cur.formLeads ?? 0,
     conv: cur.conv,
   });
   const metaCpl = costPerLead(cur.spend, totalMetaLeads);
@@ -407,11 +408,11 @@ export default async function MetaPage({
     : null;
 
   const cplDelta =
-    metaCpl != null && prevMetaCpl != null
+    compareOn && metaCpl != null && prevMetaCpl != null
       ? deltaPct(metaCpl, prevMetaCpl)
       : null;
   const leadDelta =
-    totalMetaLeads > 0 || prevMetaLeads > 0
+    compareOn && (totalMetaLeads > 0 || prevMetaLeads > 0)
       ? deltaPct(totalMetaLeads, prevMetaLeads)
       : null;
   const prevByName = new Map(
@@ -528,8 +529,8 @@ export default async function MetaPage({
               }
               delta={ecommerce ? dConv : leadDelta}
               hint={
-                !ecommerce && (messageLeads > 0 || formLeadsTotal > 0)
-                  ? `${formatLead(messageLeads || (cur.messages ?? 0))} mesaj · ${formatLead(formLeadsTotal || (cur.formLeads ?? 0))} form`
+                !ecommerce
+                  ? `${formatLead(cur.messages ?? 0)} mesaj · ${formatLead(cur.formLeads ?? 0)} form`
                   : undefined
               }
             />
@@ -563,7 +564,7 @@ export default async function MetaPage({
                   cur.reach != null ? formatNumber(cur.reach) : "—",
                 ],
                 ["Tıklama", formatNumber(cur.clicks)],
-                ["Tıklama oranı", `%${formatNumber(d.ctr, 2)}`],
+                ["Tıklama oranı", formatRate(d.ctr)],
               ] as const
             ).map(([k, v]) => (
               <div key={k} className="bg-panel-surface px-4 py-3">
@@ -700,11 +701,11 @@ export default async function MetaPage({
           <div className="space-y-2">
             <div>
               <h3 className="text-sm font-semibold text-zinc-800">
-                Aktif kampanyalar
+                Kampanyalar
               </h3>
               <p className="mt-1 text-[11px] text-zinc-500">
-                {campaignsWithOutcomes.length} kampanya · mesaj ve form lead
-                ayrı · sıralanabilir
+                {campaignsWithOutcomes.length} kampanya · lead = mesaj + form ·
+                sıralanabilir
               </p>
             </div>
             <CampaignReportTable
