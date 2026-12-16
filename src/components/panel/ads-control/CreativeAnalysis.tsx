@@ -147,7 +147,7 @@ function CreativeCard({
   winner?: WinnerItem | null;
 }) {
   const t = row.totals;
-  const out = outcomeLabel(kind, row.destination, t, currency);
+  const out = outcomeLabel(row.resultKind ?? kind, row.destination, t, currency);
   const formatLabel =
     row.format === "unknown"
       ? t.videoPlay >= 100

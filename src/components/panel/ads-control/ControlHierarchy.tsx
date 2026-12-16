@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 import {
   DESTINATION_LABEL,
+  readsAsPurchase,
+  type PurchaseRow,
   type TenantKind,
 } from "@/lib/panel/ads-control/core";
 import type {
@@ -36,6 +38,25 @@ function deliveryBadge(
     default:
       return null;
   }
+}
+
+function toPurchaseRow(r: ControlRow): PurchaseRow {
+  return {
+    id: r.id,
+    campaignId: r.campaignId,
+    name: r.name,
+    objective: r.structure.objective,
+    optimizationGoal: r.structure.optimizationGoal,
+    destination: r.destination,
+    purchases: r.totals.purchases,
+    formLeads: r.totals.formLeads,
+    messagingStarts: r.totals.messagingStarts,
+  };
+}
+
+function readKind(row: ControlRow, parents: readonly PurchaseRow[], tenantKind: TenantKind): TenantKind {
+  if (tenantKind === "ecommerce" || row.goal !== "sales") return tenantKind;
+  return readsAsPurchase(toPurchaseRow(row), parents) ? "ecommerce" : "lead";
 }
 
 function MetricStrip({
@@ -234,6 +255,8 @@ export function ControlHierarchy({
     () => buildTree(campaigns, adsets, ads),
     [campaigns, adsets, ads],
   );
+  const purchaseParents = useMemo(() => campaigns.map(toPurchaseRow), [campaigns]);
+  const kindOf = (row: ControlRow) => readKind(row, purchaseParents, kind);
   const [open, setOpen] = useState<Set<string>>(
     () => new Set(tree.map((c) => c.id)),
   );
@@ -268,7 +291,7 @@ export function ControlHierarchy({
       {tree.map((c) => {
         const isOpen = open.has(c.id);
         const adCount = c.adsets.reduce((s, a) => s + a.ads.length, 0);
-        const out = outcomeLabel(kind, c.destination, c.totals);
+        const out = outcomeLabel(kindOf(c), c.destination, c.totals);
         const campOff = deliveryBadge(c.effectiveStatus);
         return (
           <section
@@ -320,7 +343,7 @@ export function ControlHierarchy({
               </span>
             </button>
             <div className="space-y-2.5 px-3 py-2.5">
-              <MetricStrip row={c} kind={kind} currency={currency} />
+              <MetricStrip row={c} kind={kindOf(c)} currency={currency} />
               {isOpen ? (
                 c.adsets.length === 0 ? (
                   <p className="text-sm text-zinc-500">Bu kampanyada set yok.</p>
@@ -331,7 +354,7 @@ export function ControlHierarchy({
                     </p>
                     <div className="flex gap-3 overflow-x-auto pb-1">
                       {c.adsets.map((s) => {
-                        const sOut = outcomeLabel(kind, s.destination, s.totals);
+                        const sOut = outcomeLabel(kindOf(s), s.destination, s.totals);
                         const setOff = deliveryBadge(s.effectiveStatus);
                         return (
                           <div
@@ -384,7 +407,7 @@ export function ControlHierarchy({
                               </div>
                               <MetricStrip
                                 row={s}
-                                kind={kind}
+                                kind={kindOf(s)}
                                 currency={currency}
                               />
                             </div>
@@ -405,7 +428,7 @@ export function ControlHierarchy({
                                       <AdCard
                                         key={ad.id}
                                         ad={ad}
-                                        kind={kind}
+                                        kind={kindOf(ad)}
                                         currency={currency}
                                       />
                                     ))}

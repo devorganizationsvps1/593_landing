@@ -27,6 +27,82 @@ export function goalLabel(goal: AdGoal, kind: TenantKind): string {
   return "Bilinirlik / etkileşim";
 }
 
+const PURCHASE_OBJECTIVES = new Set(["OUTCOME_SALES", "PRODUCT_CATALOG_SALES"]);
+const LEAD_OBJECTIVES = new Set(["OUTCOME_LEADS", "LEAD_GENERATION", "MESSAGES"]);
+const PURCHASE_OPTIMIZATIONS = new Set(["VALUE", "IN_APP_VALUE", "MESSAGING_PURCHASE_CONVERSION"]);
+const LEAD_OPTIMIZATIONS = new Set([
+  "LEAD_GENERATION",
+  "QUALITY_LEAD",
+  "QUALITY_CALL",
+  "CONVERSATIONS",
+  "MESSAGING_APPOINTMENT_CONVERSION",
+]);
+/** Satın alma adı. "dönüşüm" / "lead" burada yok — ikisi de satış sayılmaz. */
+const PURCHASE_NAME = /sat[ıi][şs]|\bsales\b|\bpurchase\b|katalog|catalog/i;
+const LEADISH_NAME = /\blead\b|\bform\b|mesaj|whatsapp|message/i;
+
+export type PurchaseSignal = "purchase" | "lead" | "unknown";
+
+/**
+ * Satış hedefindeki kampanya satın alma mı, lead mi?
+ * Marka tipi (lead / e-ticaret) bunu belirlemez. Belirsizse "unknown" —
+ * ekran o zaman marka tipine düşer.
+ */
+export function purchaseSignal(input: {
+  name?: string | null;
+  objective?: string | null;
+  optimizationGoal?: string | null;
+  destination?: string | null;
+  purchases?: number;
+  formLeads?: number;
+  messagingStarts?: number;
+}): PurchaseSignal {
+  const objective = (input.objective ?? "").trim().toUpperCase();
+  const optimization = (input.optimizationGoal ?? "").trim().toUpperCase();
+  const destination = (input.destination ?? "").trim().toLowerCase();
+
+  if (LEAD_OBJECTIVES.has(objective)) return "lead";
+  if (LEAD_OPTIMIZATIONS.has(optimization)) return "lead";
+  if (destination === "form") return "lead";
+
+  if (PURCHASE_OBJECTIVES.has(objective)) return "purchase";
+  if (PURCHASE_OPTIMIZATIONS.has(optimization)) return "purchase";
+  if (destination === "messaging") return "lead";
+
+  const name = input.name ?? "";
+  if (PURCHASE_NAME.test(name) && !LEADISH_NAME.test(name)) return "purchase";
+  if (LEADISH_NAME.test(name) && !PURCHASE_NAME.test(name)) return "lead";
+
+  const purchases = input.purchases ?? 0;
+  const formLeads = input.formLeads ?? 0;
+  const messagingStarts = input.messagingStarts ?? 0;
+  if (purchases > 0 && formLeads <= 0 && messagingStarts <= 0) return "purchase";
+  if ((formLeads > 0 || messagingStarts > 0) && purchases <= 0) return "lead";
+  return "unknown";
+}
+
+export type PurchaseRow = {
+  id: string;
+  campaignId?: string;
+  name?: string | null;
+  objective?: string | null;
+  optimizationGoal?: string | null;
+  destination?: string | null;
+  purchases?: number;
+  formLeads?: number;
+  messagingStarts?: number;
+};
+
+/** Satır belirsizse kampanya satırına bakar. Açık lead yapısı kampanyadan devralınmaz. */
+export function readsAsPurchase(row: PurchaseRow, campaigns: readonly PurchaseRow[]): boolean {
+  const signal = purchaseSignal(row);
+  if (signal === "purchase") return true;
+  if (signal === "lead") return false;
+  if (!row.campaignId || row.campaignId === row.id) return false;
+  const parent = campaigns.find((c) => c.id === row.campaignId);
+  return parent ? purchaseSignal(parent) === "purchase" : false;
+}
+
 /** Bu hedef grubunun hangi KPI'larla okunduğu (ekran açıklaması). */
 export function goalKpiNote(goal: AdGoal, kind: TenantKind): string {
   if (goal === "sales")

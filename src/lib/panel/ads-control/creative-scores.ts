@@ -46,6 +46,8 @@ export type CreativeMetricRow = {
   topAudience?: ControlTopAudience | null;
   /** Reklamlar listesindeki son değişiklik / Meta güncelleme. */
   changeWindow?: ControlChangeWindow | null;
+  /** Satın alma kampanyası lead markada da satış KPI'sıyla okunur. */
+  resultKind?: TenantKind;
 };
 
 function toneOf(score: number | null): ScoreTone {

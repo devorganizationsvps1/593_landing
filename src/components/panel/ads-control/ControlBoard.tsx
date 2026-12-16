@@ -17,9 +17,12 @@ import {
   DESTINATION_LABEL,
   destinationTypeLabel,
   goalLabel,
+  metricsOf,
   objectiveLabel,
   optimizationLabel,
+  readsAsPurchase,
   salesLeadLabel,
+  sumTotals,
   THRESHOLDS,
   VERDICT_LABEL,
   type AdDestination,
@@ -104,6 +107,22 @@ function Badge({ a }: { a: Assessment }) {
 }
 
 /** Kampanya hedefi · set optimizasyonu · yönlendirme. */
+const SALES_LEAD_COLOR = "#4F46E5";
+
+function asPurchaseRow(r: ControlRow) {
+  return {
+    id: r.id,
+    campaignId: r.campaignId,
+    name: r.name,
+    objective: r.structure.objective,
+    optimizationGoal: r.structure.optimizationGoal,
+    destination: r.destination,
+    purchases: r.totals.purchases,
+    formLeads: r.totals.formLeads,
+    messagingStarts: r.totals.messagingStarts,
+  };
+}
+
 function structureText(r: ControlRow): string {
   const parts = [
     objectiveLabel(r.structure.objective),
@@ -757,7 +776,15 @@ export default function ControlBoard({
 
   const kind = brand.kind;
   const cur = brand.currency;
-  const label = (g: AdGoal) => goalLabel(g, kind);
+  const campaignPurchaseRows = snapshot.campaigns.map(asPurchaseRow);
+  const rowIsPurchase = (r: ControlRow) => readsAsPurchase(asPurchaseRow(r), campaignPurchaseRows);
+  const salesCampaigns = snapshot.campaigns.filter((c) => c.goal === "sales");
+  const purchaseCampaigns = salesCampaigns.filter(rowIsPurchase);
+  const leadSalesCampaigns = salesCampaigns.filter((c) => !rowIsPurchase(c));
+  const salesArePurchase = purchaseCampaigns.length > 0 && leadSalesCampaigns.length === 0;
+  const salesAreMixed = kind === "lead" && purchaseCampaigns.length > 0 && leadSalesCampaigns.length > 0;
+  const salesReadKind: TenantKind = kind === "ecommerce" || salesArePurchase ? "ecommerce" : kind;
+  const label = (g: AdGoal) => goalLabel(g, g === "sales" ? salesReadKind : kind);
   const presentGoals = snapshot.goals.map((g) => g.goal);
   const activeFilter: GoalFilter = goalFilter !== "all" && !presentGoals.includes(goalFilter) ? "all" : goalFilter;
   const visibleGoals = snapshot.goals.filter((g) => activeFilter === "all" || g.goal === activeFilter);
@@ -768,7 +795,7 @@ export default function ControlBoard({
   const outcomes = visibleGoals
     .filter((g) => g.goal !== "other")
     .map((g) => {
-      const useValue = g.goal === "sales" && kind === "ecommerce";
+      const useValue = g.goal === "sales" && salesReadKind === "ecommerce";
       const useLpv = g.goal === "traffic" && g.cur.lpv > 0;
       const pick = (d: DayTotals) =>
         g.goal === "sales" ? (useValue ? d.convValue : d.conversions) : useLpv ? d.lpv : d.linkClicks;
@@ -788,7 +815,7 @@ export default function ControlBoard({
 
   const sales = visibleGoals.find((g) => g.goal === "sales");
   const funnelSteps =
-    sales && kind === "ecommerce" && sales.cur.linkClicks > 0
+    sales && salesReadKind === "ecommerce" && sales.cur.linkClicks > 0
       ? [
           { key: "click", label: "Bağlantı tıklaması", value: sales.cur.linkClicks, rate: null },
           { key: "lpv", label: "Sayfa ziyareti (LPV)", value: sales.cur.lpv, rate: sales.metrics.lpvRate, weak: RULE_THRESHOLDS.lpvRateWeak },
@@ -815,17 +842,42 @@ export default function ControlBoard({
   /** Bir seviyenin satırları: görünür her hedef için ayrı bölüm (kendi sütunlarıyla). */
   const levelSections = (rows: Row[], level: "campaign" | "adset" | "ad") =>
     visibleGoals.flatMap((g) => {
-      const list = rows.filter((r) => r.goal === g.goal);
-      if (list.length === 0) return [];
-      const kpi = primaryKpi(g.goal, kind, cur, g);
+      const all = rows.filter((r) => r.goal === g.goal);
+      if (all.length === 0) return [];
+      const purchase = g.goal === "sales" && kind === "lead" ? all.filter(rowIsPurchase) : [];
+      const rest = g.goal === "sales" && kind === "lead" ? all.filter((r) => !rowIsPurchase(r)) : all;
+      const buckets = [
+        purchase.length
+          ? { list: purchase, sectionKind: "ecommerce" as const, sectionKey: "sales-purchase" }
+          : null,
+        rest.length
+          ? {
+              list: rest,
+              sectionKind: kind,
+              sectionKey: g.goal === "sales" && purchase.length ? "sales-lead" : g.goal,
+            }
+          : null,
+      ].filter((b): b is { list: Row[]; sectionKind: TenantKind; sectionKey: string } => b != null);
+
+      return buckets.flatMap(({ list, sectionKind, sectionKey }) => {
+      const bucketMetrics = metricsOf(sumTotals(list.map((r) => r.totals)));
+      const kpiBase = primaryKpi(g.goal, sectionKind, cur, g);
+      const kpi =
+        g.goal === "sales"
+          ? { ...kpiBase, ref: sectionKind === "ecommerce" ? bucketMetrics.roas : bucketMetrics.cpa }
+          : kpiBase;
+      const sectionLabel = g.goal === "sales" ? goalLabel("sales", sectionKind) : label(g.goal);
+      const sectionSpend = purchase.length > 0 && rest.length > 0
+        ? list.reduce((s, r) => s + r.totals.spend, 0)
+        : g.cur.spend;
       const word = levelWord(level);
 
       if (g.goal !== "sales") {
         return [
           <Card
-            key={g.goal}
-            title={label(g.goal)}
-            note={`${list.length} ${word} · ${formatTry(g.cur.spend, cur)}`}
+            key={sectionKey}
+            title={sectionLabel}
+            note={`${list.length} ${word} · ${formatTry(sectionSpend, cur)}`}
             flush
           >
             {level === "campaign" && list.length > 1 ? (
@@ -845,7 +897,7 @@ export default function ControlBoard({
               rows={list}
               goal={g.goal}
               level={level}
-              kind={kind}
+              kind={sectionKind}
               currency={cur}
               metaAccountId={brand.metaAccountId}
             />
@@ -859,9 +911,9 @@ export default function ControlBoard({
         const dest = presentDest[0];
         return [
           <Card
-            key={g.goal}
-            title={dest ? `${label(g.goal)} · ${DESTINATION_LABEL[dest]}` : label(g.goal)}
-            note={`${list.length} ${word} · ${formatTry(g.cur.spend, cur)}`}
+            key={sectionKey}
+            title={dest ? `${sectionLabel} · ${DESTINATION_LABEL[dest]}` : sectionLabel}
+            note={`${list.length} ${word} · ${formatTry(sectionSpend, cur)}`}
             flush
           >
             {level === "campaign" && list.length > 1 ? (
@@ -881,7 +933,7 @@ export default function ControlBoard({
               rows={list}
               goal={g.goal}
               level={level}
-              kind={kind}
+              kind={sectionKind}
               currency={cur}
               metaAccountId={brand.metaAccountId}
             />
@@ -894,8 +946,8 @@ export default function ControlBoard({
         const spendSum = subset.reduce((s, r) => s + r.totals.spend, 0);
         return (
           <Card
-            key={`${g.goal}-${dest}`}
-            title={`${label(g.goal)} · ${DESTINATION_LABEL[dest]}`}
+            key={`${sectionKey}-${dest}`}
+            title={`${sectionLabel} · ${DESTINATION_LABEL[dest]}`}
             note={`${subset.length} ${word} · ${formatTry(spendSum, cur)}`}
             flush
           >
@@ -916,12 +968,13 @@ export default function ControlBoard({
               rows={subset}
               goal={g.goal}
               level={level}
-              kind={kind}
+              kind={sectionKind}
               currency={cur}
               metaAccountId={brand.metaAccountId}
             />
           </Card>
         );
+      });
       });
     });
 
@@ -940,7 +993,16 @@ export default function ControlBoard({
   function goalPrimary(g: (typeof snapshot.goals)[number]) {
     const money = (n: number) => unitMoney(n, cur);
     const earlier = <T,>(value: T | null) => (compareOn ? value : null);
-    if (g.goal === "sales" && kind === "ecommerce") {
+    if (g.goal === "sales" && salesReadKind === "ecommerce") {
+      if (g.metrics.roas == null && g.cur.purchases > 0) {
+        const cost = (t: Totals) => (t.purchases > 0 ? t.spend / t.purchases : null);
+        return {
+          label: "Satın alma maliyeti",
+          value: (
+            <BeforeAfter prev={earlier(cost(g.prev))} cur={cost(g.cur)} format={money} tone="cost" />
+          ),
+        };
+      }
       return {
         label: "ROAS",
         value: (
@@ -1005,22 +1067,63 @@ export default function ControlBoard({
     };
   }
 
-  function goalStatus(g: (typeof snapshot.goals)[number]) {
-    const rows = [
-      ...snapshot.campaigns,
-      ...snapshot.adsets,
-      ...snapshot.ads,
-    ].filter((r) => r.goal === g.goal);
-    const crit = rows.some((r) =>
-      r.findings.some((f) => f.severity === "critical"),
-    );
-    const warn = rows.some((r) =>
-      r.findings.some((f) => f.severity === "warning"),
-    );
+  function statusOf(rows: Row[]) {
+    const crit = rows.some((r) => r.findings.some((f) => f.severity === "critical"));
+    const warn = rows.some((r) => r.findings.some((f) => f.severity === "warning"));
     if (crit) return { label: "Kritik", className: VERDICT_CLASS.bad };
     if (warn) return { label: "Uyarı", className: VERDICT_CLASS.watch };
     return { label: "İyi", className: VERDICT_CLASS.good };
   }
+
+  function warnCountOf(rows: Row[]) {
+    return rows.reduce(
+      (n, r) => n + r.findings.filter((f) => f.severity === "critical" || f.severity === "warning").length,
+      0,
+    );
+  }
+
+  function goalStatus(g: (typeof snapshot.goals)[number]) {
+    return statusOf(
+      [...snapshot.campaigns, ...snapshot.adsets, ...snapshot.ads].filter((r) => r.goal === g.goal),
+    );
+  }
+
+  function salesSliceSpend(rows: ControlRow[], goalSpend: number) {
+    const part = rows.reduce((s, r) => s + r.totals.spend, 0);
+    const all = salesCampaigns.reduce((s, r) => s + r.totals.spend, 0);
+    if (all > 0) return goalSpend * (part / all);
+    if (salesCampaigns.length === 0) return 0;
+    return goalSpend * (rows.length / salesCampaigns.length);
+  }
+
+  function rowsForCampaigns(campaigns: ControlRow[]): Row[] {
+    const ids = new Set(campaigns.map((c) => c.id));
+    return [...snapshot.campaigns, ...snapshot.adsets, ...snapshot.ads].filter((r) => {
+      if (r.goal !== "sales") return false;
+      if (ids.has(r.id)) return true;
+      return r.campaignId != null && ids.has(r.campaignId);
+    });
+  }
+
+  const barSegments = snapshot.goals.flatMap((g) => {
+    if (g.goal !== "sales" || !salesAreMixed) {
+      return [{ key: g.goal, label: label(g.goal), value: g.cur.spend, color: GOAL_COLOR[g.goal] }];
+    }
+    return [
+      {
+        key: "sales-purchase",
+        label: "Satış",
+        value: salesSliceSpend(purchaseCampaigns, g.cur.spend),
+        color: GOAL_COLOR.sales,
+      },
+      {
+        key: "sales-lead",
+        label: "Dönüşüm (lead)",
+        value: salesSliceSpend(leadSalesCampaigns, g.cur.spend),
+        color: SALES_LEAD_COLOR,
+      },
+    ];
+  });
 
   return (
     <div className="space-y-5">
@@ -1091,38 +1194,79 @@ export default function ControlBoard({
                 ariaLabel="Harcamanın hedeflere dağılımı"
                 format={(v) => formatTry(v, cur)}
                 activeKey={activeFilter}
-                onSelect={(key) =>
-                  setGoalFilter((prev) =>
-                    prev === key ? "all" : (key as GoalFilter),
-                  )
-                }
-                segments={snapshot.goals.map((g) => ({
-                  key: g.goal,
-                  label: label(g.goal),
-                  value: g.cur.spend,
-                  color: GOAL_COLOR[g.goal],
-                }))}
+                onSelect={(key) => {
+                  const goal = (key.startsWith("sales") ? "sales" : key) as GoalFilter;
+                  setGoalFilter((prev) => (prev === goal ? "all" : goal));
+                }}
+                segments={barSegments}
               />
             </div>
             <div className="mt-2.5 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-              {visibleGoals.map((g) => {
+              {visibleGoals.flatMap((g) => {
+                const openHierarchy = () => {
+                  setGoalFilter(g.goal);
+                  setPanelTab("hierarchy");
+                  requestAnimationFrame(() => {
+                    document.getElementById("control-ads-detail")?.scrollIntoView({ behavior: "smooth" });
+                  });
+                };
+                if (g.goal === "sales" && salesAreMixed) {
+                  const purchaseRows = rowsForCampaigns(purchaseCampaigns);
+                  const leadRows = rowsForCampaigns(leadSalesCampaigns);
+                  const purchaseTotals = sumTotals(purchaseCampaigns.map((c) => c.totals));
+                  const purchaseMetrics = metricsOf(purchaseTotals);
+                  const leadMetrics = metricsOf(sumTotals(leadSalesCampaigns.map((c) => c.totals)));
+                  const money = (n: number) => unitMoney(n, cur);
+                  const purchaseCost =
+                    purchaseTotals.purchases > 0 ? purchaseTotals.spend / purchaseTotals.purchases : null;
+                  const purchaseIsCost = purchaseMetrics.roas == null && purchaseCost != null;
+                  return [
+                    <GoalSummaryCard
+                      key="sales-purchase"
+                      goal="sales"
+                      label="Satış"
+                      primaryLabel={purchaseIsCost ? "Satın alma maliyeti" : "ROAS"}
+                      primaryValue={
+                        purchaseIsCost ? (
+                          <BeforeAfter prev={null} cur={purchaseCost} format={money} tone="cost" />
+                        ) : (
+                          <BeforeAfter
+                            prev={null}
+                            cur={purchaseMetrics.roas}
+                            format={(n) => `${formatNumber(n, 2)}x`}
+                            tone="result"
+                          />
+                        )
+                      }
+                      spend={salesSliceSpend(purchaseCampaigns, g.cur.spend)}
+                      currency={cur}
+                      status={statusOf(purchaseRows)}
+                      warnCount={warnCountOf(purchaseRows)}
+                      compareNote={compareOn ? compareNote : ""}
+                      onWarnClick={openHierarchy}
+                    />,
+                    <GoalSummaryCard
+                      key="sales-lead"
+                      goal="sales"
+                      label="Dönüşüm (lead)"
+                      primaryLabel="Lead maliyeti"
+                      primaryValue={
+                        <BeforeAfter prev={null} cur={leadMetrics.cpa} format={money} tone="cost" />
+                      }
+                      spend={salesSliceSpend(leadSalesCampaigns, g.cur.spend)}
+                      currency={cur}
+                      status={statusOf(leadRows)}
+                      warnCount={warnCountOf(leadRows)}
+                      compareNote={compareOn ? compareNote : ""}
+                      onWarnClick={openHierarchy}
+                    />,
+                  ];
+                }
                 const primary = goalPrimary(g);
-                const warns = [
-                  ...snapshot.campaigns,
-                  ...snapshot.adsets,
-                  ...snapshot.ads,
-                ]
-                  .filter((r) => r.goal === g.goal)
-                  .reduce(
-                    (n, r) =>
-                      n +
-                      r.findings.filter(
-                        (f) =>
-                          f.severity === "critical" || f.severity === "warning",
-                      ).length,
-                    0,
-                  );
-                return (
+                const rows = [...snapshot.campaigns, ...snapshot.adsets, ...snapshot.ads].filter(
+                  (r) => r.goal === g.goal,
+                );
+                return [
                   <GoalSummaryCard
                     key={g.goal}
                     goal={g.goal}
@@ -1132,19 +1276,11 @@ export default function ControlBoard({
                     spend={g.cur.spend}
                     currency={cur}
                     status={goalStatus(g)}
-                    warnCount={warns}
+                    warnCount={warnCountOf(rows)}
                     compareNote={compareOn ? compareNote : ""}
-                    onWarnClick={() => {
-                      setGoalFilter(g.goal);
-                      setPanelTab("hierarchy");
-                      requestAnimationFrame(() => {
-                        document
-                          .getElementById("control-ads-detail")
-                          ?.scrollIntoView({ behavior: "smooth" });
-                      });
-                    }}
-                  />
-                );
+                    onWarnClick={openHierarchy}
+                  />,
+                ];
               })}
             </div>
           </section>
@@ -1173,6 +1309,7 @@ export default function ControlBoard({
                 parent: a.parent,
                 topAudience: a.topAudience,
                 changeWindow: a.changeWindow,
+                resultKind: a.goal === "sales" && rowIsPurchase(a) ? ("ecommerce" as const) : kind,
               }))}
               kind={kind}
               currency={cur}

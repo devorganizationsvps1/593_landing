@@ -10,6 +10,8 @@ import {
   sumTotals,
   goalLabel,
   metaGoal,
+  purchaseSignal,
+  readsAsPurchase,
   metricsOf,
   previousRange,
   primaryConversions,
@@ -129,6 +131,43 @@ describe("creativeInterest", () => {
 describe("previousRange", () => {
   it("returns the equal-length window right before", () => {
     expect(previousRange("2026-12-01", "2026-12-07")).toEqual({ start: "2026-11-24", end: "2026-11-30" });
+  });
+});
+
+describe("purchase vs lead", () => {
+  it("keeps a sales objective as purchase on a lead-typed brand", () => {
+    expect(purchaseSignal({ objective: "OUTCOME_SALES" })).toBe("purchase");
+    expect(purchaseSignal({ objective: "PRODUCT_CATALOG_SALES" })).toBe("purchase");
+    expect(purchaseSignal({ objective: "OUTCOME_SALES", name: "lead form", destination: "messaging" })).toBe("purchase");
+    expect(purchaseSignal({ optimizationGoal: "VALUE" })).toBe("purchase");
+    expect(purchaseSignal({ optimizationGoal: "MESSAGING_PURCHASE_CONVERSION" })).toBe("purchase");
+  });
+
+  it("does not call an explicit lead structure a purchase", () => {
+    expect(purchaseSignal({ objective: "OUTCOME_LEADS", name: "Avantaj Satış" })).toBe("lead");
+    expect(purchaseSignal({ objective: "LEAD_GENERATION" })).toBe("lead");
+    expect(purchaseSignal({ objective: "MESSAGES" })).toBe("lead");
+    expect(purchaseSignal({ optimizationGoal: "CONVERSATIONS" })).toBe("lead");
+    expect(purchaseSignal({ optimizationGoal: "LEAD_GENERATION" })).toBe("lead");
+    expect(purchaseSignal({ destination: "form", name: "Satış" })).toBe("lead");
+    expect(purchaseSignal({ destination: "messaging" })).toBe("lead");
+  });
+
+  it("uses the name or purchase results only when the objective is silent", () => {
+    expect(purchaseSignal({ name: "Avantaj Satış" })).toBe("purchase");
+    expect(purchaseSignal({ name: "Lead Form" })).toBe("lead");
+    expect(purchaseSignal({ name: "Dönüşüm kampanyası" })).toBe("unknown");
+    expect(purchaseSignal({ name: "WhatsApp Satış" })).toBe("unknown");
+    expect(purchaseSignal({ purchases: 4 })).toBe("purchase");
+    expect(purchaseSignal({ formLeads: 3 })).toBe("lead");
+    expect(purchaseSignal({ messagingStarts: 2, purchases: 1 })).toBe("unknown");
+    expect(purchaseSignal({})).toBe("unknown");
+  });
+
+  it("inherits a purchase campaign when the child row has no structure", () => {
+    const parent = { id: "c1", objective: "OUTCOME_SALES" };
+    expect(readsAsPurchase({ id: "a1", campaignId: "c1" }, [parent])).toBe(true);
+    expect(readsAsPurchase({ id: "a2", campaignId: "c1", objective: "OUTCOME_LEADS" }, [parent])).toBe(false);
   });
 });
 

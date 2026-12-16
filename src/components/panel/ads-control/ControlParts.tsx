@@ -343,7 +343,10 @@ export function SegmentedBar({
         {parts.map((p) => {
           const pct = share(p.value);
           const dim =
-            activeKey != null && activeKey !== "all" && activeKey !== p.key;
+            activeKey != null &&
+            activeKey !== "all" &&
+            activeKey !== p.key &&
+            !p.key.startsWith(`${activeKey}-`);
           const label = `${p.label} · ${format(p.value)} · %${formatNumber(pct, 0)}`;
           const style = {
             width: `${pct}%`,
