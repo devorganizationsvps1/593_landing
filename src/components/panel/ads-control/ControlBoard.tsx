@@ -1152,6 +1152,7 @@ export default function ControlBoard({
                 thumbnailUrl: a.thumbnailUrl,
                 parent: a.parent,
                 topAudience: a.topAudience,
+                changeWindow: a.changeWindow,
               }))}
               kind={kind}
               currency={cur}

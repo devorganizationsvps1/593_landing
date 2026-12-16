@@ -19,6 +19,7 @@ import {
 } from "@/lib/panel/ads-control/creative-scores";
 import { outcomeLabel } from "@/lib/panel/ads-control/outcome-label";
 import type { WinnerItem } from "@/lib/panel/ads-control/winners-memory";
+import { formatYmdTr } from "@/lib/date/tr";
 import { formatNumber, formatTry } from "@/lib/panel/format";
 import { Card, Pills } from "@/components/panel/ads-control/ControlParts";
 import { WinnersMemory } from "@/components/panel/ads-control/WinnersMemory";
@@ -76,41 +77,58 @@ function ScoreBar({
   );
 }
 
-function MetricLine({ label, value }: { label: string; value: string }) {
+function KpiCell({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-start justify-between gap-2 text-[11px]">
-      <span className="shrink-0 text-zinc-500">{label}</span>
-      <span className="max-w-[72%] rounded bg-zinc-50 px-1.5 py-0.5 text-right tabular-nums leading-snug text-zinc-800 ring-1 ring-zinc-100">
+    <div className="min-w-0">
+      <p className="text-[10px] font-medium uppercase tracking-wide text-zinc-400">
+        {label}
+      </p>
+      <p className="mt-0.5 truncate text-sm font-semibold tabular-nums text-zinc-900">
         {value}
-      </span>
+      </p>
     </div>
   );
 }
 
-function audienceMetricRows(
-  audience: NonNullable<CreativeMetricRow["topAudience"]>,
-): Array<{ label: string; value: string }> {
-  const segs = audience.segments;
-  const shareLine = (
-    items: Array<{ label: string; share: number }>,
-    n = 3,
-  ) =>
-    items
-      .filter((s) => s.share >= 0.5)
-      .slice(0, n)
-      .map((s) => `${s.label} %${formatNumber(s.share, 0)}`)
-      .join(" · ");
-  const rows: Array<{ label: string; value: string }> = [];
-  const age = shareLine(segs.age);
-  const gender = shareLine(segs.gender);
-  const placement = shareLine(segs.placement, 2);
-  const device = shareLine(segs.device, 2);
-  if (age) rows.push({ label: "Yaş", value: age });
-  if (gender) rows.push({ label: "Cinsiyet", value: gender });
-  if (placement) rows.push({ label: "Yerleşim", value: placement });
-  if (device) rows.push({ label: "Cihaz", value: device });
-  if (rows.length === 0) rows.push({ label: "Kitle", value: audience.summary });
-  return rows;
+function ShareRows({
+  title,
+  items,
+  limit = 3,
+}: {
+  title: string;
+  items: Array<{ label: string; share: number }>;
+  limit?: number;
+}) {
+  const rows = items.filter((s) => s.share >= 0.5).slice(0, limit);
+  if (rows.length === 0) return null;
+  const max = Math.max(...rows.map((r) => r.share), 1);
+  return (
+    <div>
+      <p className="text-[10px] font-medium uppercase tracking-wide text-zinc-400">
+        {title}
+      </p>
+      <ul className="mt-1 space-y-1">
+        {rows.map((r) => (
+          <li key={r.label} className="grid grid-cols-[minmax(0,1fr)_2.25rem] items-center gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="truncate text-zinc-700">{r.label}</span>
+              </div>
+              <div className="mt-0.5 h-1 overflow-hidden rounded-full bg-zinc-100">
+                <div
+                  className="h-full rounded-full bg-zinc-700"
+                  style={{ width: `${Math.max((r.share / max) * 100, 6)}%` }}
+                />
+              </div>
+            </div>
+            <span className="text-right text-[11px] tabular-nums text-zinc-800">
+              %{formatNumber(r.share, 0)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 function CreativeCard({
@@ -169,67 +187,74 @@ function CreativeCard({
           {formatLabel}
         </span>
       </div>
-      <div className="space-y-2 p-3">
-        <p className="truncate text-xs font-medium text-zinc-900" title={row.name}>
-          {row.name}
-        </p>
-        {row.parent ? (
-          <p className="truncate text-[10px] text-zinc-400" title={row.parent}>
-            {row.parent}
+      <div className="space-y-3 p-3">
+        <div>
+          <p
+            className="line-clamp-2 text-xs font-medium leading-snug text-zinc-900"
+            title={row.name}
+          >
+            {row.name}
           </p>
-        ) : null}
+          {row.parent ? (
+            <p className="mt-0.5 truncate text-[10px] text-zinc-400" title={row.parent}>
+              {row.parent}
+            </p>
+          ) : null}
+        </div>
 
-        {/* Kazanan hafıza dilinde birincil KPI */}
-        <p className="text-[11px] tabular-nums text-zinc-700">
-          {winner ? (
-            <>
-              <span className="font-medium">{winner.metricLabel}</span>{" "}
-              {winner.metricValue}
-              <span className="text-zinc-400">
-                {" "}
-                · {formatTry(winner.spend, currency)}
-              </span>
-            </>
-          ) : (
-            <>
-              <span className="font-medium">
-                {out.yieldLabel} {out.yieldValue}
-              </span>
-              <span className="text-zinc-400"> · {formatTry(t.spend, currency)}</span>
-            </>
-          )}
-        </p>
-
-        <div className="space-y-1.5 border-t border-zinc-100 pt-2">
+        <div className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg bg-zinc-50 px-2.5 py-2">
           {kind === "ecommerce" && t.convValue > 0 ? (
-            <MetricLine
-              label="ROAS"
+            <KpiCell
+              label={out.yieldLabel}
               value={
                 t.spend > 0
                   ? `${formatNumber(t.convValue / t.spend, 2)}x`
                   : "—"
               }
             />
-          ) : null}
-          <MetricLine label="Harcama" value={formatTry(t.spend, currency)} />
+          ) : (
+            <KpiCell label={out.yieldLabel} value={out.yieldValue} />
+          )}
+          <KpiCell label="Harcama" value={formatTry(t.spend, currency)} />
           {ctr != null ? (
-            <MetricLine label="Bağlantı TO" value={`%${formatNumber(ctr, 2)}`} />
+            <KpiCell label="Bağlantı TO" value={`%${formatNumber(ctr, 2)}`} />
           ) : null}
-          <MetricLine
-            label={out.resultLabel}
-            value={`${out.resultValue} · ${out.yieldValue}`}
-          />
+          <KpiCell label={out.resultLabel} value={out.resultValue} />
         </div>
 
         {row.topAudience ? (
-          <div className="space-y-1.5 border-t border-zinc-100 pt-2">
-            {audienceMetricRows(row.topAudience).map((r) => (
-              <MetricLine key={r.label} label={r.label} value={r.value} />
-            ))}
+          <div className="space-y-2 border-t border-zinc-100 pt-2.5">
+            <p className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
+              Kitle
+            </p>
+            <ShareRows title="Yaş" items={row.topAudience.segments.age} />
+            <ShareRows
+              title="Cinsiyet"
+              items={row.topAudience.segments.gender}
+            />
+            <ShareRows
+              title="Yerleşim"
+              items={row.topAudience.segments.placement}
+              limit={2}
+            />
+            <ShareRows
+              title="Cihaz"
+              items={row.topAudience.segments.device}
+              limit={2}
+            />
+            {row.topAudience.segments.age.length +
+              row.topAudience.segments.gender.length +
+              row.topAudience.segments.placement.length +
+              row.topAudience.segments.device.length ===
+            0 ? (
+              <p className="text-[11px] text-zinc-600">
+                {row.topAudience.summary}
+              </p>
+            ) : null}
           </div>
         ) : null}
 
-        <div className="space-y-1.5 border-t border-zinc-100 pt-2">
+        <div className="space-y-1.5 border-t border-zinc-100 pt-2.5">
           {showVideoScores ? (
             <>
               <ScoreBar label={SCORE_LABEL.hook} score={scores.hook} />
@@ -239,6 +264,22 @@ function CreativeCard({
           <ScoreBar label={SCORE_LABEL.click} score={scores.click} />
           <ScoreBar label={SCORE_LABEL.conversion} score={scores.conversion} />
         </div>
+
+        {row.changeWindow ? (
+          <p className="border-t border-zinc-100 pt-2 text-[11px] text-zinc-500">
+            Son değişiklik{" "}
+            <span className="font-medium text-zinc-700">
+              {formatYmdTr(row.changeWindow.at)}
+              {row.changeWindow.since ? "+" : ""}
+            </span>
+            {" · "}
+            {row.changeWindow.kind === "creative"
+              ? "Kreatif"
+              : row.changeWindow.kind === "structure"
+                ? "Yapı"
+                : "Güncelleme"}
+          </p>
+        ) : null}
       </div>
     </article>
   );
