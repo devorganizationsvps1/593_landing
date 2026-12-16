@@ -1,19 +1,15 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
-import ActiveCampaignsBoard from "@/components/panel/ActiveCampaignsBoard";
-import { loadActiveCampaigns } from "@/lib/panel/active-campaigns";
+import CampaignCatalog from "@/components/panel/CampaignCatalog";
 import { isStaffRole } from "@/lib/panel/host";
-import { resolvePanelDateRange } from "@/lib/panel/period";
+import { loadPanelCampaigns } from "@/lib/panel/panel-campaigns";
+import { can } from "@/lib/panel/permissions";
 
 export const dynamic = "force-dynamic";
 
-/** Kampanyalar — tüm markaların reklam setleri ve kampanyaları; yalnızca ajans portalı. */
-export default async function ActiveCampaignsPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ period?: string; start?: string; end?: string }>;
-}) {
+/** Kampanyalar — marka bazında kampanya metni. Reklam hesabını değiştirmez. */
+export default async function CampaignsPage() {
   const session = await auth();
   if (!session?.user) redirect("/login");
   if (!isStaffRole(session.user.role)) redirect("/");
@@ -23,10 +19,12 @@ export default async function ActiveCampaignsPage({
     redirect("/login?error=AccessDenied");
   }
 
-  const range = await resolvePanelDateRange(await searchParams);
-  const snapshot = await loadActiveCampaigns({
-    startDate: range.startDate,
-    endDate: range.endDate,
-  });
-  return <ActiveCampaignsBoard snapshot={snapshot} rangeLabel={range.label} />;
+  const { campaigns, brands } = await loadPanelCampaigns();
+  return (
+    <CampaignCatalog
+      campaigns={campaigns}
+      brands={brands}
+      canEdit={can(session.user.role, "brands.edit") && !session.user.viewOnly}
+    />
+  );
 }

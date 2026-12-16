@@ -275,6 +275,7 @@ model Tenant {
   metaOrphanCreatives  MetaOrphanCreative[]
   panelNotices         PanelNotice[]
   socialAccounts    SocialAccount[]
+  panelCampaigns    PanelCampaign[]
 
   @@index([ownerId])
 }
@@ -433,6 +434,7 @@ model User {
   adChangeVersionsCreated  AdChangePackageVersion[] @relation("AdChangeVersionCreator")
   adChangeApprovals        AdChangeApproval[]
   panelNotices             PanelNotice[]
+  panelCampaignsCreated    PanelCampaign[]          @relation("PanelCampaignCreator")
 }
 
 /// Ajans içi sabit ekip (src/lib/panel/teams.ts). Üye çoka-çok (TeamMember).
@@ -1251,6 +1253,33 @@ model MeetingActionItemAssignee {
 
   @@unique([itemId, userId])
   @@index([userId])
+}
+
+/// Ajansın yönettiği kampanya metni. Reklam hesabını açıp kapatmaz.
+enum PanelCampaignStatus {
+  active
+  off
+  draft
+  past
+}
+
+model PanelCampaign {
+  id          String              @id @default(cuid())
+  tenantId    String
+  /// Kartın ilk satırı. Örn. "Erken Rezervasyon"
+  headline    String
+  /// Kartın ikinci satırı. Örn. "%50 İndirim"
+  detail      String              @default("")
+  status      PanelCampaignStatus @default(draft)
+  createdById String?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy User?  @relation("PanelCampaignCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, status])
+  @@index([status])
 }
 
 model ContentPost {
