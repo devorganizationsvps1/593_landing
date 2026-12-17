@@ -66,7 +66,14 @@ function cardStyle(): CSSProperties {
   };
 }
 
-export default function OfficeShiftBoard({ data }: { data: OfficeShiftBoardData }) {
+export default function OfficeShiftBoard({
+  data,
+  canEdit,
+}: {
+  data: OfficeShiftBoardData;
+  /** false ise tablo salt okunur; asıl kontrol API'dedir. */
+  canEdit: boolean;
+}) {
   const router = useRouter();
   const [, startTransition] = useTransition();
   const [local, setLocal] = useState<Record<string, number[]>>({});
@@ -230,9 +237,13 @@ export default function OfficeShiftBoard({ data }: { data: OfficeShiftBoardData 
                             <td key={day.iso} className="px-1 py-1.5 text-center">
                               <button
                                 type="button"
-                                disabled={pending}
+                                disabled={!canEdit || pending}
                                 onClick={() => void toggle(person, day.iso)}
-                                className="mx-auto flex items-center justify-center rounded-lg transition hover:bg-black/5 disabled:opacity-50"
+                                className={`mx-auto flex items-center justify-center rounded-lg transition ${
+                                  canEdit
+                                    ? "hover:bg-black/5 disabled:opacity-50"
+                                    : "cursor-default"
+                                }`}
                                 style={{
                                   width: ui.size.cell,
                                   height: ui.size.cell,

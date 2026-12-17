@@ -47,6 +47,8 @@ export type Permission =
   | "ads.creative.approve"
   /** Sunucu yönetimi: VPS/proje izleme, Docker temizliği. */
   | "servers.manage"
+  /** Shift sayfasında ofis günlerini değiştirme (görmek tüm ekibe açık). */
+  | "shifts.edit"
   /** Yoklama raporu ve katılımcı seçimi. */
   | "attendance.manage";
 
@@ -72,6 +74,7 @@ const ROLE_PERMISSIONS: Record<PanelRole, readonly Permission[]> = {
     "ads.publish.approve",
     "ads.creative.approve",
     "servers.manage",
+    "shifts.edit",
     "attendance.manage",
   ],
   team: [
@@ -114,6 +117,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   "ads.publish.approve": "Meta paketini onayla ve uygula",
   "ads.creative.approve": "Kreatif sürüm onayı",
   "servers.manage": "Sunucu yönetimi (izleme, Docker temizliği)",
+  "shifts.edit": "Shift (ofis günleri) düzenleme",
   "attendance.manage": "Yoklama raporu ve katılımcı seçimi",
 };
 

@@ -7,7 +7,7 @@ import {
   toggleWeekday,
   weekdayLabels,
 } from "@/lib/panel/office-shifts";
-import { requireStaffApi } from "@/lib/panel/staff-auth";
+import { requirePermissionApi } from "@/lib/panel/staff-auth";
 
 export const runtime = "nodejs";
 
@@ -18,10 +18,10 @@ type PutBody = {
 
 /**
  * PUT { userId, weekday: 1–5 } — o kişinin o hafta gününü ofis / değil olarak çevirir.
- * Her personelin ofis günleri ayrıdır; takvim haftası değil, düzenli program.
+ * Yalnızca admin. Her personelin ofis günleri ayrıdır; takvim haftası değil, düzenli program.
  */
 export async function PUT(request: Request) {
-  const { session, error } = await requireStaffApi();
+  const { session, error } = await requirePermissionApi("shifts.edit");
   if (error || !session) return error;
 
   let body: PutBody;

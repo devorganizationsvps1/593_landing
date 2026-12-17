@@ -5,11 +5,12 @@ import OfficeShiftBoard from "@/components/panel/OfficeShiftBoard";
 import { getIstanbulTodayYmd } from "@/lib/date/now";
 import { isStaffRole } from "@/lib/panel/host";
 import { loadOfficeShiftBoard } from "@/lib/panel/office-shifts";
+import { can } from "@/lib/panel/permissions";
 import { resolveStaffUserId } from "@/lib/panel/staff-auth";
 
 export const dynamic = "force-dynamic";
 
-/** Yalnızca admin.* ajans portalı — kişi bazlı ofis günleri. */
+/** Yalnızca admin.* ajans portalı — kişi bazlı ofis günleri. Düzenleme yalnızca admin. */
 export default async function OfficeShiftPage() {
   const session = await auth();
   if (!session?.user) redirect("/login");
@@ -30,5 +31,10 @@ export default async function OfficeShiftPage() {
     currentUserId: selfId,
   });
 
-  return <OfficeShiftBoard data={data} />;
+  return (
+    <OfficeShiftBoard
+      data={data}
+      canEdit={can(session.user.role, "shifts.edit")}
+    />
+  );
 }
