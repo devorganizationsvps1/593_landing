@@ -34,6 +34,7 @@ export async function GET(request: Request) {
 
   try {
     await assertCanEditTenant(actor, tenantId);
+    // META_AD_QUERY: ALL — sahiplik kontrolü; durdurulmuş reklamın kreatifi de okunabilir.
     const ad = await prisma.metaAd.findFirst({
       where: { tenantId, adId },
       select: { adId: true, creativeId: true },

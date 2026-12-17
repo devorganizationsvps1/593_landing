@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { readFileSync, readdirSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   ACTIONS_THAT_START_JOB,
@@ -68,18 +68,22 @@ describe("source audit: no leak from edit paths", () => {
   });
 
   it("no HTTP API imports processQueuedAdChangeJobs", () => {
-    const apiFiles = [
-      "src/app/api/panel/ads-publish/packages/route.ts",
-      "src/app/api/panel/ads-publish/packages/[id]/route.ts",
-      "src/app/api/panel/ads-publish/analyze/route.ts",
-      "src/app/api/panel/ads-publish/findings/[id]/action/route.ts",
-    ];
-    for (const rel of apiFiles) {
-      const src = readSrc(rel);
-      expect(src).not.toMatch(/processQueuedAdChangeJobs/);
-      expect(src).not.toMatch(/runAdChangeJob/);
-      expect(src).not.toMatch(/enqueueAndRunApprovedJob/);
-    }
+    // Sabit liste yerine tüm API: yeni eklenen uçlar da denetlenir.
+    const apiFiles = readdirSync(resolve(process.cwd(), "src/app/api"), {
+      recursive: true,
+      encoding: "utf8",
+    })
+      .filter((f) => /\.tsx?$/.test(f))
+      .map((f) => join("src/app/api", f));
+    expect(apiFiles).toContain(
+      join("src/app/api/panel/ads-publish/packages/[id]/route.ts"),
+    );
+    const leaks = apiFiles.filter((rel) =>
+      /processQueuedAdChangeJobs|runAdChangeJob|enqueueAndRunApprovedJob/.test(
+        readSrc(rel),
+      ),
+    );
+    expect(leaks).toEqual([]);
   });
 
   it("POST packages route: submit is marked edit-only safe", () => {

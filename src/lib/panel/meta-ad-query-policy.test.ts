@@ -14,6 +14,8 @@ const ALLOW_ALL = new Set([
   "lib/panel/ads-publish/ownership.ts",
   "lib/panel/ads-publish/approval-preview.ts",
   "lib/panel/ads-control/load.ts",
+  "lib/panel/ads-control/winners-memory.ts",
+  "app/api/panel/ads-publish/creative/route.ts",
   "lib/panel/sync.ts",
 ]);
 

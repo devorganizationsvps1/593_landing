@@ -255,6 +255,7 @@ export async function rememberMetaWinners(
       ),
     ];
     if (ids.length > 0) {
+      // META_AD_QUERY: ALL — yalnızca varlık kontrolü; duraklatılan kazanan hafızada kalır.
       const known = new Set(
         (
           await prisma.metaAd.findMany({
