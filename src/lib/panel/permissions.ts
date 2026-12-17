@@ -46,7 +46,9 @@ export type Permission =
   /** Kreatif sürüm onayı. */
   | "ads.creative.approve"
   /** Sunucu yönetimi: VPS/proje izleme, Docker temizliği. */
-  | "servers.manage";
+  | "servers.manage"
+  /** Yoklama raporu ve katılımcı seçimi. */
+  | "attendance.manage";
 
 const ROLE_PERMISSIONS: Record<PanelRole, readonly Permission[]> = {
   admin: [
@@ -70,6 +72,7 @@ const ROLE_PERMISSIONS: Record<PanelRole, readonly Permission[]> = {
     "ads.publish.approve",
     "ads.creative.approve",
     "servers.manage",
+    "attendance.manage",
   ],
   team: [
     "staff.access",
@@ -111,6 +114,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   "ads.publish.approve": "Meta paketini onayla ve uygula",
   "ads.creative.approve": "Kreatif sürüm onayı",
   "servers.manage": "Sunucu yönetimi (izleme, Docker temizliği)",
+  "attendance.manage": "Yoklama raporu ve katılımcı seçimi",
 };
 
 export function isPanelRole(role: unknown): role is PanelRole {

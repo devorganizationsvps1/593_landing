@@ -184,3 +184,21 @@ Ekleyen: {{4}}
 
 Bu bildirim, 593 Panel durum panosunda atandığınız göreve içerik eklendiği için gönderildi.
 ```
+
+## `uyari_yoklama` — Sabah yoklaması açıldı
+Kaynak: `src/lib/panel/attendance/service.ts` → `notifyPromptOpened`. Hafta içi 09:00–10:30
+arasında rastgele üç kez, yoklama penceresi panelde açılınca katılımcılara gider.
+WhatsApp ana anahtarı geçerli. Kategori: **Utility**, dil **tr**. Onaylı (2026-12-17, id 1720471096321010).
+
+- **Header:** `593 Panel · Yoklama`
+- **Footer:** `Onay panelden verilir.`
+- **Button (URL, sabit):** `Yoklamayı onayla` → `https://admin.593emarketing.com/board`
+
+```
+Panelde onayınızı bekleyen bir yoklama var.
+
+Açılış saati: {{1}}
+Son onay saati: {{2}}
+
+Bu bildirim, 593 Panel hesabınız yoklama listesinde olduğu için gönderildi.
+```

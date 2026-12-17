@@ -48,6 +48,7 @@ const ACTION_LABEL: Record<string, string> = {
   "meeting.delete": "Toplantı silindi",
   "notification.whatsapp_toggle": "WhatsApp anahtarı",
   "notification.manual_send": "Elle bildirim",
+  "attendance.participant": "Yoklama katılımcısı",
 };
 
 export function auditActionLabel(action: string): string {

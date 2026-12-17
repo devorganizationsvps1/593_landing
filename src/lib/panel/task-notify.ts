@@ -111,11 +111,12 @@ export async function notifyTaskLinkAdded(opts: {
 }
 
 /** Her kullanıcıya şablonu gönderir, sonucu NotificationLog'a yazar. */
-async function sendToUsers(opts: {
+export async function sendToUsers(opts: {
   users: Array<{ name: string | null; email: string; phone: string | null }>;
   template: string;
   params: string[];
-  buttonParam: string;
+  /** Dinamik URL butonunun son eki; sabit URL'li şablonda verilmez. */
+  buttonParam?: string;
   tenantId: string | null;
   note: string;
 }): Promise<void> {

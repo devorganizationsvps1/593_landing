@@ -17,6 +17,13 @@ export async function register() {
     startSocialPublishScheduler();
   }
 
+  if (process.env.ATTENDANCE_DISABLED !== "true") {
+    const { startAttendanceScheduler } = await import(
+      "@/lib/panel/attendance/scheduler"
+    );
+    startAttendanceScheduler();
+  }
+
   if (process.env.DAILY_SYNC_DISABLED === "true") return;
 
   const { startDailySyncScheduler } = await import(

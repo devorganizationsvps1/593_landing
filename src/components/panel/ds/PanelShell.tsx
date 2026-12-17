@@ -31,6 +31,7 @@ import {
   Receipt,
   Settings,
   SlidersHorizontal,
+  UserCheck,
   Users,
   X,
   Server,
@@ -50,6 +51,7 @@ import { PeriodNavIndicator } from "../period-nav/PeriodNavUi";
 import HeaderQuote from "./HeaderQuote";
 import HeaderClock from "./HeaderClock";
 import HeaderTaskSummary from "./HeaderTaskSummary";
+import AttendancePopup from "../attendance/AttendancePopup";
 import dynamic from "next/dynamic";
 
 /** Landing'deki 3B logo — yalnızca istemcide (three.js). */
@@ -78,6 +80,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   "/takvim": CalendarDays,
   "/ekip": Users,
   "/vardiya": CalendarCheck,
+  "/yoklama": UserCheck,
   "/performans": Gauge,
   "/bildirimler": Bell,
   "/audit": History,
@@ -234,6 +237,7 @@ export default function PanelShell({
           {variant === "staff" ? <HeaderTaskSummary /> : null}
           <HeaderClock compact={variant === "tenant"} />
           {variant === "staff" ? <ThreeMonthsPopup /> : null}
+          {variant === "staff" ? <AttendancePopup /> : null}
           {topBarExtra ? (
             <div className="hidden items-center gap-2 md:flex">{topBarExtra}</div>
           ) : null}

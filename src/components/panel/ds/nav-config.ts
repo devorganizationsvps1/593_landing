@@ -66,6 +66,7 @@ export const STAFF_NAV_LINKS: PanelNavItem[] = [
   },
   { href: "/settings", label: "Ayarlar" },
   { href: "/vardiya", label: "Shift" },
+  { href: "/yoklama", label: "Yoklama", permission: "attendance.manage" },
 ];
 
 function stripLinkMeta({ href, label }: PanelNavLink): PanelNavLink {
@@ -148,6 +149,7 @@ export function staffPageTitle(rawPath: string): string {
   if (matches(path, "/paylasimlar")) return "Paylaşımlar";
   if (matches(path, "/ekip")) return "Ekip";
   if (matches(path, "/vardiya")) return "Shift";
+  if (matches(path, "/yoklama")) return "Yoklama";
   if (matches(path, "/performans")) return "Performans";
   if (matches(path, "/bildirimler")) return "Bildirimler";
   if (matches(path, "/settings")) return "Ayarlar";

@@ -111,6 +111,7 @@ export default async function PanelLayout({
       browserPath.startsWith("/ekip/") ||
       browserPath === "/vardiya" ||
       browserPath.startsWith("/vardiya/") ||
+      browserPath === "/yoklama" ||
       browserPath === "/toplantilar" ||
       browserPath.startsWith("/toplantilar/") ||
       browserPath === "/notlar" ||

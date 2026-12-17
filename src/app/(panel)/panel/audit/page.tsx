@@ -24,6 +24,7 @@ const ENTITY_OPTIONS = [
   { value: "alert", label: "Uyarılar" },
   { value: "backup", label: "Yedekler" },
   { value: "office_shift", label: "Shift" },
+  { value: "attendance", label: "Yoklama" },
   { value: "ad_change", label: "Reklam yayını" },
 ];
 

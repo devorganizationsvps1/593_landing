@@ -435,6 +435,7 @@ model User {
   adChangeApprovals        AdChangeApproval[]
   panelNotices             PanelNotice[]
   panelCampaignsCreated    PanelCampaign[]          @relation("PanelCampaignCreator")
+  attendanceResponses      AttendanceResponse[]
 }
 
 /// Ajans içi sabit ekip (src/lib/panel/teams.ts). Üye çoka-çok (TeamMember).
@@ -1636,6 +1637,36 @@ model PanelNotice {
 }
 
 /// Panel genelinde çalışma zamanı ayarı (ör. whatsapp.enabled).
+/// Sabah yoklaması: bir günün rastgele saatli tek açılır penceresi.
+model AttendancePrompt {
+  id          String    @id @default(cuid())
+  date        DateTime  @db.Date
+  seq         Int
+  scheduledAt DateTime
+  /// Zamanlayıcının gerçekten açtığı an; yanıt süresi buradan ölçülür. Null = açılmadı.
+  openedAt    DateTime?
+  closesAt    DateTime?
+  createdAt   DateTime  @default(now())
+
+  responses AttendanceResponse[]
+
+  @@unique([date, seq])
+}
+
+/// Yoklama açıldığında katılımcı başına bir satır; ackedAt null + süre dolmuş = kaçırdı.
+model AttendanceResponse {
+  id       String    @id @default(cuid())
+  promptId String
+  userId   String
+  ackedAt  DateTime?
+
+  prompt AttendancePrompt @relation(fields: [promptId], references: [id], onDelete: Cascade)
+  user   User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([promptId, userId])
+  @@index([userId])
+}
+
 model AppSetting {
   key       String   @id
   value     Json
