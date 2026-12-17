@@ -589,7 +589,7 @@ export default function ServerDashboard({ data, hosting }: { data: ServerPageDat
   const openEvents = sel?.events.filter((e) => !e.resolvedAt).length ?? 0;
   const dueCount = hosting?.filter((h) => !h.hidden && h.daysLeft <= 0).length ?? 0;
   const topTab = (active: boolean) =>
-    `flex min-w-0 flex-1 flex-col justify-center gap-0.5 rounded-xl px-4 py-2.5 transition-colors sm:flex-none sm:min-w-44 ${
+    `flex min-w-32 flex-1 flex-col justify-center gap-0.5 rounded-xl px-4 py-2.5 transition-colors sm:flex-none sm:min-w-44 ${
       active ? "bg-[#e91825] text-white" : "text-panel-fg hover:bg-[#e91825]/10"
     }`;
 
