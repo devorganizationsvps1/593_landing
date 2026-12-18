@@ -61,6 +61,44 @@ describe("evaluateEntity", () => {
     expect(codes(evaluateEntity({ ...base, cur, prev }))).toContain("cpc-flat-cpa-up");
   });
 
+  it("CPC flat + CPA up on an instant form never talks about the website", () => {
+    const prev = t({ spend: 500, impressions: 50000, reach: 25000, linkClicks: 500, clicks: 600, formLeads: 10, conversions: 10 });
+    const cur = t({ spend: 500, impressions: 50000, reach: 25000, linkClicks: 500, clicks: 600, formLeads: 5, conversions: 5 });
+    const f = evaluateEntity({ ...base, kind: "lead", goal: "sales", destination: "form", cur, prev }).find(
+      (x) => x.code === "cpc-flat-cpa-up",
+    );
+    expect(f?.title).toMatch(/form/i);
+    expect(`${f?.title} ${f?.action}`).not.toMatch(/site|stok|ödeme|fiyat/i);
+  });
+
+  it("CPC flat + CPA up on messaging points to the conversation start", () => {
+    const prev = t({ spend: 500, impressions: 50000, reach: 25000, linkClicks: 500, clicks: 600, messagingStarts: 20, conversions: 20 });
+    const cur = t({ spend: 500, impressions: 50000, reach: 25000, linkClicks: 500, clicks: 600, messagingStarts: 8, conversions: 8 });
+    const f = evaluateEntity({ ...base, kind: "lead", goal: "sales", destination: "messaging", cur, prev }).find(
+      (x) => x.code === "cpc-flat-cpa-up",
+    );
+    expect(f?.title).toMatch(/mesaj|konuşma/i);
+    expect(`${f?.title} ${f?.action}`).not.toMatch(/site|stok|ödeme/i);
+  });
+
+  it("lead website copy has no e-commerce checkout words", () => {
+    const prev = t({ spend: 500, impressions: 50000, reach: 25000, linkClicks: 500, clicks: 600, conversions: 10 });
+    const cur = t({ spend: 500, impressions: 50000, reach: 25000, linkClicks: 500, clicks: 600, conversions: 5 });
+    const f = evaluateEntity({ ...base, kind: "lead", goal: "sales", destination: "website", cur, prev }).find(
+      (x) => x.code === "cpc-flat-cpa-up",
+    );
+    expect(`${f?.title} ${f?.action}`).not.toMatch(/stok|ödeme/i);
+  });
+
+  it("form ad with a better lead cost than its peers is not called a weak creative", () => {
+    const formBench = t({ spend: 1000, impressions: 100_000, reach: 50_000, clicks: 2000, linkClicks: 1500, engagement: 5000, formLeads: 20, conversions: 20 });
+    const cur = t({ spend: 300, impressions: 50_000, reach: 25_000, clicks: 700, linkClicks: 500, engagement: 600, formLeads: 10, conversions: 10 });
+    const c = codes(evaluateEntity({ ...base, benchmark: formBench, kind: "lead", goal: "sales", destination: "form", cur, prev: null }));
+    expect(c).not.toContain("creative-weak");
+    const costly = { ...cur, formLeads: 2, conversions: 2 };
+    expect(codes(evaluateEntity({ ...base, benchmark: formBench, kind: "lead", goal: "sales", destination: "form", cur: costly, prev: null }))).toContain("creative-weak");
+  });
+
   it("flags the worst funnel step", () => {
     const cur = t({ spend: 300, impressions: 30000, reach: 20000, linkClicks: 400, clicks: 450, lpv: 200, addToCart: 20, checkout: 5, purchases: 1, conversions: 1 });
     const f = evaluateEntity({ ...base, cur, prev: null });

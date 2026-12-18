@@ -147,7 +147,7 @@ function CreativeCard({
   winner?: WinnerItem | null;
 }) {
   const t = row.totals;
-  const out = outcomeLabel(row.resultKind ?? kind, row.destination, t, currency);
+  const out = outcomeLabel(row.resultKind ?? kind, row.destination, t, currency, row.goal);
   const formatLabel =
     row.format === "unknown"
       ? t.videoPlay >= 100
@@ -262,7 +262,9 @@ function CreativeCard({
             </>
           ) : null}
           <ScoreBar label={SCORE_LABEL.click} score={scores.click} />
-          <ScoreBar label={SCORE_LABEL.conversion} score={scores.conversion} />
+          {(row.goal ?? "sales") === "sales" ? (
+            <ScoreBar label={SCORE_LABEL.conversion} score={scores.conversion} />
+          ) : null}
         </div>
 
         {row.changeWindow ? (

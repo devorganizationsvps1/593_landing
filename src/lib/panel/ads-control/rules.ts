@@ -146,16 +146,41 @@ function cpmCtr(cpm: Dir, ctr: Dir): Finding | null {
   return null;
 }
 
-/** CPC × CPA tablosu (sayfa 6). */
-function cpcCpa(cpc: Dir, cpa: Dir): Finding | null {
+/**
+ * CPC × CPA tablosu (sayfa 6). Dönüşümün gerçekleştiği yer yönlendirmeye göre değişir:
+ * form Meta içinde, mesaj WhatsApp/DM'de, site yalnızca web yönlendirmesinde.
+ */
+export function cpcCpa(
+  cpc: Dir,
+  cpa: Dir,
+  destination: AdDestination = "unknown",
+  kind: TenantKind = "ecommerce",
+): Finding | null {
+  const cost = destination === "form" ? "form maliyeti" : destination === "messaging" ? "mesaj maliyeti" : "CPA";
+  const Cost = cost === "CPA" ? "CPA" : cost[0].toLocaleUpperCase("tr") + cost.slice(1);
   if (cpc === "up" && cpa === "up")
-    return { code: "cpc-up-cpa-up", severity: "warning", title: "CPC ve CPA artıyor: sorun reklam tarafında (CPM veya CTR)", action: "CPM × CTR ve CTR × sıklık tablolarına bakılır." };
-  if (cpc === "flat" && cpa === "up")
-    return { code: "cpc-flat-cpa-up", severity: "warning", title: "CPC sabit, CPA artıyor: sorun site tarafında (dönüşüm oranı düştü)", action: "Huni: stok, fiyat, site hızı, ödeme sürecine bakılır." };
+    return { code: "cpc-up-cpa-up", severity: "warning", title: `CPC ve ${cost} artıyor: sorun reklam tarafında (CPM veya CTR)`, action: "CPM × CTR ve CTR × sıklık tablolarına bakılır." };
+  if (cpc === "flat" && cpa === "up") {
+    if (destination === "form")
+      return { code: "cpc-flat-cpa-up", severity: "warning", title: "CPC sabit, form maliyeti artıyor: form açılıyor ama daha az kişi tamamlıyor", action: "Form soruları ve zorunlu alanlar sadeleştirilir; teklif ve form giriş metni netleştirilir." };
+    if (destination === "messaging")
+      return { code: "cpc-flat-cpa-up", severity: "warning", title: "CPC sabit, mesaj maliyeti artıyor: tıklanıyor ama daha az konuşma başlıyor", action: "Hazır karşılama mesajı, WhatsApp bağlantısı ve çalışma saatleri kontrol edilir." };
+    if (kind === "ecommerce")
+      return { code: "cpc-flat-cpa-up", severity: "warning", title: "CPC sabit, CPA artıyor: sorun site tarafında (dönüşüm oranı düştü)", action: "Huni: stok, fiyat, site hızı, ödeme sürecine bakılır." };
+    return { code: "cpc-flat-cpa-up", severity: "warning", title: "CPC sabit, CPA artıyor: sitedeki dönüşüm oranı düştü", action: "Açılış sayfası, site formu / randevu akışı ve dönüşüm etiketi kontrol edilir." };
+  }
   if (cpc === "down" && cpa === "up")
-    return { code: "cpc-down-cpa-up", severity: "warning", title: "CPC düşüyor, CPA artıyor: ucuz ama niyetsiz trafik", action: "Optimizasyon olayı ve yerleşimler kontrol edilir." };
+    return {
+      code: "cpc-down-cpa-up",
+      severity: "warning",
+      title:
+        destination === "form" || destination === "messaging"
+          ? `CPC düşüyor, ${cost} artıyor: ucuz ama niyetsiz tıklama`
+          : "CPC düşüyor, CPA artıyor: ucuz ama niyetsiz trafik",
+      action: "Optimizasyon olayı ve yerleşimler kontrol edilir.",
+    };
   if (cpc === "up" && cpa === "down")
-    return { code: "cpc-up-cpa-down", severity: "info", title: "CPC artıyor, CPA düşüyor: pahalı ama nitelikli trafik", action: "Sorun değil; CPA esas alınır." };
+    return { code: "cpc-up-cpa-down", severity: "info", title: `CPC artıyor, ${cost} düşüyor: pahalı ama nitelikli tıklama`, action: `Sorun değil; ${Cost} esas alınır.` };
   return null;
 }
 
@@ -244,6 +269,7 @@ export function creativeFindings(opts: {
   benchmark: Totals;
   format?: CreativeFormat;
   destination?: AdDestination;
+  goal?: AdGoal;
 }): Finding[] {
   const format =
     opts.format ??
@@ -265,11 +291,19 @@ export function creativeFindings(opts: {
       : "";
   const formatNote = format === "image" ? "görsel" : format === "video" ? "video" : "kreatif";
   if (c.level === "low") {
+    // Reklamın asıl sonucu (form / mesaj / dönüşüm maliyeti) aynı yapıdan iyiyse ilgi skoru teşhis değildir.
+    if (opts.goal === "sales") {
+      const destination = opts.destination ?? "unknown";
+      const conv = primaryConversions(opts.cur, destination);
+      const cpa = metricsOf(opts.cur, { destination }).cpa;
+      const refCpa = metricsOf(opts.benchmark, { destination }).cpa;
+      if (conv > 0 && cpa != null && refCpa != null && cpa <= refCpa) return [];
+    }
     return [
       {
         code: "creative-weak",
         severity: "warning",
-        title: `${formatNote} ilgisi zayıf: aynı yapı ortalamasının ${f1(c.score)} katı${partText}`,
+        title: `${formatNote} ilgisi zayıf: aynı yapı ortalamasının %${f1((1 - c.score) * 100)} altında${partText}`,
         action:
           part === "hook" && format === "image"
             ? CREATIVE_WEAK_ACTION.ctr
@@ -286,7 +320,7 @@ export function creativeFindings(opts: {
       {
         code: "creative-strong",
         severity: "positive",
-        title: `${formatNote} ilgi çekiyor: aynı yapı ortalamasının ${f1(c.score)} katı`,
+        title: `${formatNote} ilgi çekiyor: aynı yapı ortalamasının %${f1((c.score - 1) * 100)} üstünde`,
         action: "Varyasyonları üretilir ve aynı yapıdaki diğer setlere taşınır; sıklık izlenir.",
       },
     ];
@@ -314,6 +348,7 @@ export function evaluateEntity(i: EvalInput): Finding[] {
       benchmark: i.benchmark,
       format,
       destination: i.destination,
+      goal: i.goal ?? "sales",
     }),
   ];
 }
@@ -364,7 +399,7 @@ function evaluateStructure(i: EvalInput): Finding[] {
     }
     // CPC × CPA yalnızca dönüşüm hedefli kampanyada anlamlıdır.
     if (goal === "sales" && cpcD && cpaD) {
-      const f = cpcCpa(cpcD, cpaD);
+      const f = cpcCpa(cpcD, cpaD, destination, i.kind);
       if (f) out.push(f);
     }
     const ctrCh = pctDelta(m.ctrEff, p.ctrEff);

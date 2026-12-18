@@ -69,7 +69,7 @@ function MetricStrip({
   currency: string;
 }) {
   const t = row.totals;
-  const out = outcomeLabel(kind, row.destination, t);
+  const out = outcomeLabel(kind, row.destination, t, currency, row.goal, row.structure.mixed);
   const items = [
     { label: "Harcama", value: formatTry(t.spend, currency) },
     { label: "Tıklama", value: formatNumber(t.clicks) },
@@ -105,7 +105,7 @@ function AdCard({
   currency: string;
 }) {
   const t = ad.totals;
-  const out = outcomeLabel(kind, ad.destination, t);
+  const out = outcomeLabel(kind, ad.destination, t, currency, ad.goal);
   const off = deliveryBadge(ad.effectiveStatus);
   return (
     <article
@@ -291,7 +291,7 @@ export function ControlHierarchy({
       {tree.map((c) => {
         const isOpen = open.has(c.id);
         const adCount = c.adsets.reduce((s, a) => s + a.ads.length, 0);
-        const out = outcomeLabel(kindOf(c), c.destination, c.totals);
+        const out = outcomeLabel(kindOf(c), c.destination, c.totals, currency, c.goal, c.structure.mixed);
         const campOff = deliveryBadge(c.effectiveStatus);
         return (
           <section
@@ -354,7 +354,7 @@ export function ControlHierarchy({
                     </p>
                     <div className="flex gap-3 overflow-x-auto pb-1">
                       {c.adsets.map((s) => {
-                        const sOut = outcomeLabel(kindOf(s), s.destination, s.totals);
+                        const sOut = outcomeLabel(kindOf(s), s.destination, s.totals, currency, s.goal);
                         const setOff = deliveryBadge(s.effectiveStatus);
                         return (
                           <div

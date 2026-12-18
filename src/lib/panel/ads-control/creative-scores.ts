@@ -9,7 +9,7 @@ import {
   type TenantKind,
   type Totals,
 } from "@/lib/panel/ads-control/core";
-import type { AdDestination } from "@/lib/panel/ads-control/core";
+import type { AdDestination, AdGoal } from "@/lib/panel/ads-control/core";
 import type {
   ControlChangeWindow,
   ControlTopAudience,
@@ -48,6 +48,8 @@ export type CreativeMetricRow = {
   changeWindow?: ControlChangeWindow | null;
   /** Satın alma kampanyası lead markada da satış KPI'sıyla okunur. */
   resultKind?: TenantKind;
+  /** Trafik / profil / bilinirlik reklamı satışla puanlanmaz. */
+  goal?: AdGoal;
 };
 
 function toneOf(score: number | null): ScoreTone {
@@ -144,7 +146,9 @@ export function scoreCreatives(
   const clickPool = allPeers
     .map((r) => rawRates(r, kind).linkCtr)
     .filter((n): n is number => n != null);
+  const salesRow = (r: CreativeMetricRow) => (r.goal ?? "sales") === "sales";
   const cvrPool = allPeers
+    .filter(salesRow)
     .map((r) => rawRates(r, kind).cvr)
     .filter((n): n is number => n != null && n > 0);
 
@@ -193,8 +197,9 @@ export function scoreCreatives(
           )
         : insufficient("Yetersiz veri");
 
-    const conversion =
-      rates.cvr != null && rates.cvr > 0
+    const conversion = !salesRow(row)
+      ? insufficient("Trafik reklamı — satışla puanlanmaz")
+      : rates.cvr != null && rates.cvr > 0
         ? scored(
             percentileRank(rates.cvr, cvrPool),
             kind === "ecommerce"

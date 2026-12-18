@@ -1310,6 +1310,7 @@ export default function ControlBoard({
                 topAudience: a.topAudience,
                 changeWindow: a.changeWindow,
                 resultKind: a.goal === "sales" && rowIsPurchase(a) ? ("ecommerce" as const) : kind,
+                goal: a.goal,
               }))}
               kind={kind}
               currency={cur}
