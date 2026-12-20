@@ -236,46 +236,46 @@ model Tenant {
   createdAt            DateTime        @default(now())
   updatedAt            DateTime        @updatedAt
 
-  owner             User?                  @relation("TenantOwner", fields: [ownerId], references: [id], onDelete: SetNull)
-  mapping           TenantMapping?
-  thresholds        TenantThreshold?
-  siteVerification  SiteVerification?
-  memberships       Membership[]
-  metaInsights      MetaInsight[]
-  metaCampaigns     MetaCampaign[]
-  metaAdSets        MetaAdSet[]
-  metaAds           MetaAd[]
-  metaAdInsights    MetaAdInsight[]
-  metaAdsetInsights MetaAdsetInsight[]
-  metaBreakdowns    MetaBreakdownInsight[]
-  metaAdsetBreakdowns MetaAdsetBreakdownInsight[]
+  owner                 User?                       @relation("TenantOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  mapping               TenantMapping?
+  thresholds            TenantThreshold?
+  siteVerification      SiteVerification?
+  memberships           Membership[]
+  metaInsights          MetaInsight[]
+  metaCampaigns         MetaCampaign[]
+  metaAdSets            MetaAdSet[]
+  metaAds               MetaAd[]
+  metaAdInsights        MetaAdInsight[]
+  metaAdsetInsights     MetaAdsetInsight[]
+  metaBreakdowns        MetaBreakdownInsight[]
+  metaAdsetBreakdowns   MetaAdsetBreakdownInsight[]
   metaAdCreativePeriods MetaAdCreativePeriod[]
   metaAdSetPeriods      MetaAdSetPeriod[]
-  googleAdsMetrics  GoogleAdsMetric[]
-  billingCharges    BillingCharge[]
-  ga4Metrics        Ga4Metric[]
-  conversions       Conversion[]
-  alerts            Alert[]
-  syncJobs          SyncJob[]
-  boardCards        BoardCard[]
-  budgets           TenantBudget[]
-  campaignBudgets   CampaignBudget[]
-  campaignAliases   CampaignAlias[]
-  syncRuns          SyncRun[]
-  auditLogs         AuditLog[]
-  hourlySpend       HourlySpend[]
-  accountHealth     AccountHealth[]
-  notes             BrandNote[]
-  contentPosts      ContentPost[]
-  setupChecks       SetupCheck[]
-  reports           BrandReport[]
-  notificationLogs  NotificationLog[]
-  meetings          Meeting[]
-  adChangePackages     AdChangePackage[]
-  metaOrphanCreatives  MetaOrphanCreative[]
-  panelNotices         PanelNotice[]
-  socialAccounts    SocialAccount[]
-  panelCampaigns    PanelCampaign[]
+  googleAdsMetrics      GoogleAdsMetric[]
+  billingCharges        BillingCharge[]
+  ga4Metrics            Ga4Metric[]
+  conversions           Conversion[]
+  alerts                Alert[]
+  syncJobs              SyncJob[]
+  boardCards            BoardCard[]
+  budgets               TenantBudget[]
+  campaignBudgets       CampaignBudget[]
+  campaignAliases       CampaignAlias[]
+  syncRuns              SyncRun[]
+  auditLogs             AuditLog[]
+  hourlySpend           HourlySpend[]
+  accountHealth         AccountHealth[]
+  notes                 BrandNote[]
+  contentPosts          ContentPost[]
+  setupChecks           SetupCheck[]
+  reports               BrandReport[]
+  notificationLogs      NotificationLog[]
+  meetings              Meeting[]
+  adChangePackages      AdChangePackage[]
+  metaOrphanCreatives   MetaOrphanCreative[]
+  panelNotices          PanelNotice[]
+  socialAccounts        SocialAccount[]
+  panelCampaigns        PanelCampaign[]
 
   @@index([ownerId])
 }
@@ -409,33 +409,33 @@ model User {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  memberships           Membership[]
-  assignedAlerts        Alert[]                     @relation("AlertAssignee")
-  teamMemberships       TeamMember[]
-  cardAssignments       BoardCardAssignee[]
-  createdCards          BoardCard[]                 @relation("CardCreator")
-  cardActivities        BoardCardActivity[]
-  ownedTenants          Tenant[]                    @relation("TenantOwner")
-  auditLogs             AuditLog[]
-  brandNotes            BrandNote[]                 @relation("NoteAuthor")
-  contentAssigned       ContentPost[]               @relation("ContentAssignee")
-  contentDesigned       ContentPost[]               @relation("ContentDesigner")
-  contentCreated        ContentPost[]               @relation("ContentCreator")
-  reportsCreated        BrandReport[]
-  meetingsCreated       Meeting[]                   @relation("MeetingCreator")
-  meetingAttendances    MeetingAttendee[]
-  actionItemAssignments MeetingActionItemAssignee[]
-  suggestions           Suggestion[]
-  staffNotes            StaffNote[]                 @relation("StaffNoteAuthor")
-  backups               Backup[]                    @relation("BackupCreator")
-  officeShifts          OfficeShift[]
-  officeShiftsUpdated   OfficeShift[]               @relation("OfficeShiftEditor")
-  adChangePackagesCreated  AdChangePackage[]        @relation("AdChangePackageCreator")
-  adChangeVersionsCreated  AdChangePackageVersion[] @relation("AdChangeVersionCreator")
-  adChangeApprovals        AdChangeApproval[]
-  panelNotices             PanelNotice[]
-  panelCampaignsCreated    PanelCampaign[]          @relation("PanelCampaignCreator")
-  attendanceResponses      AttendanceResponse[]
+  memberships             Membership[]
+  assignedAlerts          Alert[]                     @relation("AlertAssignee")
+  teamMemberships         TeamMember[]
+  cardAssignments         BoardCardAssignee[]
+  createdCards            BoardCard[]                 @relation("CardCreator")
+  cardActivities          BoardCardActivity[]
+  ownedTenants            Tenant[]                    @relation("TenantOwner")
+  auditLogs               AuditLog[]
+  brandNotes              BrandNote[]                 @relation("NoteAuthor")
+  contentAssigned         ContentPost[]               @relation("ContentAssignee")
+  contentDesigned         ContentPost[]               @relation("ContentDesigner")
+  contentCreated          ContentPost[]               @relation("ContentCreator")
+  reportsCreated          BrandReport[]
+  meetingsCreated         Meeting[]                   @relation("MeetingCreator")
+  meetingAttendances      MeetingAttendee[]
+  actionItemAssignments   MeetingActionItemAssignee[]
+  suggestions             Suggestion[]
+  staffNotes              StaffNote[]                 @relation("StaffNoteAuthor")
+  backups                 Backup[]                    @relation("BackupCreator")
+  officeShifts            OfficeShift[]
+  officeShiftsUpdated     OfficeShift[]               @relation("OfficeShiftEditor")
+  adChangePackagesCreated AdChangePackage[]           @relation("AdChangePackageCreator")
+  adChangeVersionsCreated AdChangePackageVersion[]    @relation("AdChangeVersionCreator")
+  adChangeApprovals       AdChangeApproval[]
+  panelNotices            PanelNotice[]
+  panelCampaignsCreated   PanelCampaign[]             @relation("PanelCampaignCreator")
+  attendanceResponses     AttendanceResponse[]
 }
 
 /// Ajans içi sabit ekip (src/lib/panel/teams.ts). Üye çoka-çok (TeamMember).
@@ -646,28 +646,28 @@ model MetaCampaign {
 
 /// Meta reklam seti snapshot. Arşiv/silinmiş hariç sync.
 model MetaAdSet {
-  id                  String   @id @default(cuid())
+  id                  String    @id @default(cuid())
   tenantId            String
-  metaAccountId       String   @default("")
+  metaAccountId       String    @default("")
   adsetId             String
-  adsetName           String   @default("")
-  campaignId          String   @default("")
-  campaignName        String   @default("")
-  status              String   @default("")
-  effectiveStatus     String   @default("")
+  adsetName           String    @default("")
+  campaignId          String    @default("")
+  campaignName        String    @default("")
+  status              String    @default("")
+  effectiveStatus     String    @default("")
   dailyBudgetMinor    String?
   lifetimeBudgetMinor String?
   /// daily | lifetime | none (kampanya bütçeliyse genelde none)
-  budgetKind          String   @default("none")
+  budgetKind          String    @default("none")
   /// Meta optimization_goal (LINK_CLICKS, LANDING_PAGE_VIEWS, PROFILE_VISIT, OFFSITE_CONVERSIONS …). Boş = henüz senkronlanmadı.
-  optimizationGoal    String   @default("")
+  optimizationGoal    String    @default("")
   /// Meta destination_type (WEBSITE, INSTAGRAM_PROFILE, WHATSAPP, ON_AD …). Boş = henüz senkronlanmadı / tanımsız.
-  destinationType     String   @default("")
+  destinationType     String    @default("")
   /// Meta Graph updated_time — Ads Manager’daki son güncelleme.
   updatedTime         DateTime?
-  syncedAt            DateTime @default(now())
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  syncedAt            DateTime  @default(now())
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
@@ -680,35 +680,35 @@ model MetaAdSet {
 
 /// Meta ad + creative snapshot (refreshed on sync). Thumbnails/links for performance UI.
 model MetaAd {
-  id              String   @id @default(cuid())
-  tenantId        String
-  adId            String
-  adName          String   @default("")
-  adsetId         String   @default("")
-  adsetName       String   @default("")
-  campaignId      String   @default("")
-  campaignName    String   @default("")
-  status          String   @default("")
-  effectiveStatus String   @default("")
-  creativeId      String   @default("")
+  id                     String    @id @default(cuid())
+  tenantId               String
+  adId                   String
+  adName                 String    @default("")
+  adsetId                String    @default("")
+  adsetName              String    @default("")
+  campaignId             String    @default("")
+  campaignName           String    @default("")
+  status                 String    @default("")
+  effectiveStatus        String    @default("")
+  creativeId             String    @default("")
   /// Kreatif kimliği değişmese de medya değişimini yakalamak için.
-  imageHash       String   @default("")
+  imageHash              String    @default("")
   /// effective_object_story_id || object_story_id — post/medya kayması sinyali.
-  effectiveObjectStoryId String @default("")
-  thumbnailUrl    String?
-  imageUrl        String?
+  effectiveObjectStoryId String    @default("")
+  thumbnailUrl           String?
+  imageUrl               String?
   /// Ad preview / post permalink when available
-  permalinkUrl    String?
+  permalinkUrl           String?
   /// Destination / CTA link from creative
-  linkUrl         String?
+  linkUrl                String?
   /// Kreatif url_tags (UTM parametreleri) — kurulum kontrolü.
-  urlTags         String?
-  objectType      String?
+  urlTags                String?
+  objectType             String?
   /// Meta Graph updated_time — Ads Manager’daki son güncelleme.
-  updatedTime     DateTime?
-  syncedAt        DateTime @default(now())
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  updatedTime            DateTime?
+  syncedAt               DateTime  @default(now())
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
@@ -749,21 +749,21 @@ model MetaAdCreativePeriod {
 
 /// Reklam seti yapı değişim dönemleri (optimizasyon / yönlendirme / bütçe).
 model MetaAdSetPeriod {
-  id                 String    @id @default(cuid())
-  tenantId           String
-  adsetId            String
-  optimizationGoal   String    @default("")
-  destinationType    String    @default("")
-  dailyBudgetMinor   String    @default("")
-  lifetimeBudgetMinor String   @default("")
-  validFrom          DateTime  @db.Date
-  validTo            DateTime? @db.Date
-  detectedAt         DateTime  @default(now())
+  id                  String    @id @default(cuid())
+  tenantId            String
+  adsetId             String
+  optimizationGoal    String    @default("")
+  destinationType     String    @default("")
+  dailyBudgetMinor    String    @default("")
+  lifetimeBudgetMinor String    @default("")
+  validFrom           DateTime  @db.Date
+  validTo             DateTime? @db.Date
+  detectedAt          DateTime  @default(now())
   /// İnsan okur özet: “optimizasyon LINK_CLICKS → LPV”.
-  changeSummary      String    @default("")
-  source             String    @default("sync")
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
+  changeSummary       String    @default("")
+  source              String    @default("sync")
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
@@ -1306,18 +1306,18 @@ model ContentPost {
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt
 
-  tenant      Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  assignee    User?               @relation("ContentAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
-  designer    User?               @relation("ContentDesigner", fields: [designerId], references: [id], onDelete: SetNull)
-  createdBy   User?               @relation("ContentCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  boardCard   BoardCard?          @relation(fields: [boardCardId], references: [id], onDelete: SetNull)
+  tenant        Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  assignee      User?               @relation("ContentAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  designer      User?               @relation("ContentDesigner", fields: [designerId], references: [id], onDelete: SetNull)
+  createdBy     User?               @relation("ContentCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  boardCard     BoardCard?          @relation(fields: [boardCardId], references: [id], onDelete: SetNull)
   /// true → `scheduledAt` geldiğinde hedef platformlara otomatik paylaşılır.
-  autoPublish Boolean             @default(false)
+  autoPublish   Boolean             @default(false)
   /// Paylaşımlar'da "Taslağa al": dolu → paylaşım arşivde bekler, zamanlayıcı
   /// dokunmaz. Geri alınınca (null) kaldığı yerden sıraya döner.
   socialDraftAt DateTime?
-  media       ContentMedia[]
-  targets     ContentPostTarget[]
+  media         ContentMedia[]
+  targets       ContentPostTarget[]
 
   @@index([tenantId, scheduledAt])
   @@index([scheduledAt])
@@ -1492,20 +1492,20 @@ model OfficeShift {
 
 /// Meta/Google reklam değişiklik paketi — analiz ve manuel düzenleme aynı yapı.
 model AdChangePackage {
-  id             String                @id @default(cuid())
-  tenantId       String
-  platform       AdChangePlatform
-  source         AdChangeSource        @default(manual)
-  status         AdChangePackageStatus @default(draft)
-  title          String                @default("")
-  currentVersion Int                   @default(1)
+  id                 String                @id @default(cuid())
+  tenantId           String
+  platform           AdChangePlatform
+  source             AdChangeSource        @default(manual)
+  status             AdChangePackageStatus @default(draft)
+  title              String                @default("")
+  currentVersion     Int                   @default(1)
   /// Bind sonrası Meta effective_status (PENDING_REVIEW, ACTIVE, DISAPPROVED…).
-  metaReviewStatus   String @default("")
+  metaReviewStatus   String                @default("")
   /// Red / inceleme özeti (kısa metin).
-  metaReviewFeedback String @default("")
-  createdById    String?
-  createdAt      DateTime              @default(now())
-  updatedAt      DateTime              @updatedAt
+  metaReviewFeedback String                @default("")
+  createdById        String?
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
 
   tenant    Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   createdBy User?                    @relation("AdChangePackageCreator", fields: [createdById], references: [id], onDelete: SetNull)
@@ -1548,8 +1548,8 @@ model AdChangePackageVersion {
   createdById String?
   createdAt   DateTime @default(now())
 
-  package   AdChangePackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
-  createdBy User?           @relation("AdChangeVersionCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  package   AdChangePackage    @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  createdBy User?              @relation("AdChangeVersionCreator", fields: [createdById], references: [id], onDelete: SetNull)
   approvals AdChangeApproval[]
   jobs      AdChangeJob[]
 
@@ -1557,16 +1557,16 @@ model AdChangePackageVersion {
 }
 
 model AdChangeApproval {
-  id         String            @id @default(cuid())
-  packageId  String
-  versionId  String
-  actorId    String?
-  actorEmail String?
-  decision   AdChangeDecision
-  note       String            @default("")
+  id          String           @id @default(cuid())
+  packageId   String
+  versionId   String
+  actorId     String?
+  actorEmail  String?
+  decision    AdChangeDecision
+  note        String           @default("")
   /// Onaylayanın gördüğü önizleme özeti (sürüm + değerler + etki sayıları).
   previewJson Json?
-  createdAt  DateTime          @default(now())
+  createdAt   DateTime         @default(now())
 
   package AdChangePackage        @relation(fields: [packageId], references: [id], onDelete: Cascade)
   version AdChangePackageVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
@@ -1643,7 +1643,8 @@ model AttendancePrompt {
   date        DateTime  @db.Date
   seq         Int
   scheduledAt DateTime
-  /// Zamanlayıcının gerçekten açtığı an; yanıt süresi buradan ölçülür. Null = açılmadı.
+  /// Yalnızca eski kayıtlarda dolu: o zamanlar yoklama herkese aynı anda açılıyordu.
+  /// Artık her kişinin saati AttendanceResponse üzerindedir; bu satır günün N. yoklama sütunudur.
   openedAt    DateTime?
   closesAt    DateTime?
   createdAt   DateTime  @default(now())
@@ -1653,18 +1654,25 @@ model AttendancePrompt {
   @@unique([date, seq])
 }
 
-/// Yoklama açıldığında katılımcı başına bir satır; ackedAt null + süre dolmuş = kaçırdı.
+/// Kişinin günün N. yoklaması: sabah planlanır, kendi saatinde açılır; ackedAt null + süre dolmuş = kaçırdı.
 model AttendanceResponse {
-  id       String    @id @default(cuid())
-  promptId String
-  userId   String
-  ackedAt  DateTime?
+  id          String    @id @default(cuid())
+  promptId    String
+  userId      String
+  /// Kişiye özel rastgele saat. Null = eski (herkese ortak) kayıt; süreler AttendancePrompt'tan okunur.
+  scheduledAt DateTime?
+  openedAt    DateTime?
+  closesAt    DateTime?
+  ackedAt     DateTime?
+  /// Onaylanmadıysa açılıştan birkaç dakika sonra giden WhatsApp hatırlatmasının zamanı.
+  notifiedAt  DateTime?
 
   prompt AttendancePrompt @relation(fields: [promptId], references: [id], onDelete: Cascade)
   user   User             @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([promptId, userId])
   @@index([userId])
+  @@index([scheduledAt])
 }
 
 model AppSetting {

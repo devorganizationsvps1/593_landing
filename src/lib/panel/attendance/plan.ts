@@ -12,6 +12,8 @@ export const ATTENDANCE = {
   minGapMin: 20,
   /** Sunucu o anda kapalıysa bu kadar gecikmeyle hâlâ açılır, sonrası "açılmadı". */
   lateOpenMin: 5,
+  /** Açıldıktan bu kadar sonra hâlâ onaylamayana WhatsApp gider; panelde hemen onaylayana gitmez. */
+  notifyAfterMin: 3,
 } as const;
 
 const MIN = 60_000;
@@ -30,7 +32,7 @@ export function isAttendanceDay(ymd: string): boolean {
 }
 
 /**
- * Günün rastgele saatleri. Son yoklamanın onay süresi de 10:30'dan önce biter.
+ * Bir kişinin günlük rastgele saatleri (her kişi için ayrı çağrılır). Son yoklamanın onay süresi de 10:30'dan önce biter.
  * Plan pencere başladıktan sonra kuruluyorsa (sunucu geç açıldı) yalnızca
  * kalan süreye sığan sayıda yoklama döner.
  */

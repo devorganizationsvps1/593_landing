@@ -15,7 +15,6 @@ import {
   loadAttendanceDay,
   loadAttendanceSummary,
   type AttendanceCell,
-  type AttendanceDay,
 } from "@/lib/panel/attendance/report";
 import { listAttendanceStaff } from "@/lib/panel/attendance/service";
 import { isStaffRole } from "@/lib/panel/host";
@@ -56,7 +55,7 @@ export default async function AttendancePage({
     <>
       <SectionCard
         title={`Yoklama, ${formatYmdTr(day)}`}
-        description={`Hafta içi ${ATTENDANCE.start}–${ATTENDANCE.end} arasında rastgele ${ATTENDANCE.count} kez açılır. Onay süresi ${ATTENDANCE.responseMin} dakikadır.`}
+        description={`Hafta içi ${ATTENDANCE.start}–${ATTENDANCE.end} arasında her kişiye kendi rastgele saatlerinde ${ATTENDANCE.count} kez açılır. Onay süresi ${ATTENDANCE.responseMin} dakikadır; ${ATTENDANCE.notifyAfterMin} dakikada onaylamayana WhatsApp gider.`}
         actions={
           <AttendanceDayNav
             day={day}
@@ -81,7 +80,7 @@ export default async function AttendancePage({
           <DataTable
             headers={[
               "Kişi",
-              ...report.prompts.map((p) => ({ key: p.id, label: promptLabel(p) })),
+              ...report.prompts.map((p) => ({ key: p.id, label: `${p.seq}. yoklama` })),
             ]}
           >
             {report.rows.map((r) => (
@@ -163,11 +162,6 @@ export default async function AttendancePage({
   );
 }
 
-function promptLabel(p: AttendanceDay["prompts"][number]): string {
-  if (p.openedAt) return `${p.seq}. yoklama ${formatClock(p.openedAt)}`;
-  return `${p.seq}. yoklama ${p.state === "waiting" ? "bekliyor" : "açılmadı"}`;
-}
-
 function PersonName({ id, name, avatarUrl }: { id: string; name: string; avatarUrl: string | null }) {
   return (
     <span className="flex items-center gap-3 whitespace-nowrap font-medium">
@@ -182,11 +176,25 @@ function Cell({ cell }: { cell: AttendanceCell }) {
     return (
       <>
         <span className="font-medium">{formatElapsed(cell.seconds)}</span>
-        <span className="ml-2 text-xs text-panel-fg-secondary">{formatClock(cell.at)}</span>
+        <span className="ml-2 text-xs text-panel-fg-secondary">
+          {formatClock(cell.openedAt)} açıldı
+        </span>
       </>
     );
   }
-  if (cell.state === "missed") return <span className="font-semibold text-panel-critical">Onaylamadı</span>;
-  if (cell.state === "pending") return <span className="text-panel-warn">Bekleniyor</span>;
+  if (cell.state === "missed" || cell.state === "pending") {
+    return (
+      <>
+        {cell.state === "missed" ? (
+          <span className="font-semibold text-panel-critical">Onaylamadı</span>
+        ) : (
+          <span className="text-panel-warn">Bekleniyor</span>
+        )}
+        <span className="ml-2 text-xs text-panel-fg-secondary">{formatClock(cell.openedAt)}</span>
+      </>
+    );
+  }
+  if (cell.state === "waiting") return <span className="text-panel-fg-muted">Sırada</span>;
+  if (cell.state === "skipped") return <span className="text-panel-fg-muted">Açılmadı</span>;
   return <span className="text-panel-fg-muted">—</span>;
 }

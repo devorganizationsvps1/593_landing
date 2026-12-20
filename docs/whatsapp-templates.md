@@ -186,8 +186,9 @@ Bu bildirim, 593 Panel durum panosunda atandığınız göreve içerik eklendiğ
 ```
 
 ## `uyari_yoklama` — Sabah yoklaması açıldı
-Kaynak: `src/lib/panel/attendance/service.ts` → `notifyPromptOpened`. Hafta içi 09:00–10:30
-arasında rastgele üç kez, yoklama penceresi panelde açılınca katılımcılara gider.
+Kaynak: `src/lib/panel/attendance/service.ts` → `notifyUnacked`. Hafta içi 09:00–10:30
+arasında her katılımcıya kendi rastgele saatlerinde üç kez yoklama açılır; açılıştan 3 dakika
+sonra hâlâ onaylamamışsa yalnızca o kişiye gider (panelden hemen onaylayana gitmez).
 WhatsApp ana anahtarı geçerli. Kategori: **Utility**, dil **tr**. Onaylı (2026-12-17, id 1720471096321010).
 
 - **Header:** `593 Panel · Yoklama`

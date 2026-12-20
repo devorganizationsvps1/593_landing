@@ -3,15 +3,17 @@ import { addDaysYmd, ymdToUtcDate } from "@/lib/date/tr";
 import { ATTENDANCE } from "./plan";
 import { elapsedSeconds, listAttendanceStaff } from "./service";
 
+/** openedAt: kişinin yoklamasının kendisine açıldığı an. */
 export type AttendanceCell =
-  | { state: "acked"; seconds: number; at: string }
-  | { state: "missed" | "pending" | "none" };
+  | { state: "acked"; seconds: number; at: string; openedAt: string }
+  | { state: "missed" | "pending"; openedAt: string }
+  | { state: "waiting" | "skipped" | "none" };
 
 type Person = { id: string; name: string; avatarUrl: string | null };
 
 export type AttendanceDay = {
-  /** openedAt null: "waiting" saati gelmedi, "skipped" sunucu kapalıydı. */
-  prompts: Array<{ id: string; seq: number; openedAt: string | null; state: "open" | "closed" | "waiting" | "skipped" }>;
+  /** Günün N. yoklama sütunları; saatler kişiye göre değişir, hücrede yazar. */
+  prompts: Array<{ id: string; seq: number }>;
   rows: Array<Person & { cells: AttendanceCell[] }>;
 };
 
@@ -34,7 +36,11 @@ export async function loadAttendanceDay(ymd: string, todayYmd: string, now = new
   const prompts = await prisma.attendancePrompt.findMany({
     where: { date: ymdToUtcDate(ymd) },
     orderBy: { seq: "asc" },
-    include: { responses: { select: { userId: true, ackedAt: true, user: userSelect } } },
+    include: {
+      responses: {
+        select: { userId: true, scheduledAt: true, openedAt: true, closesAt: true, ackedAt: true, user: userSelect },
+      },
+    },
   });
 
   const people = new Map<string, Person>();
@@ -44,23 +50,26 @@ export async function loadAttendanceDay(ymd: string, todayYmd: string, now = new
   }
 
   return {
-    prompts: prompts.map((p) => ({
-      id: p.id,
-      seq: p.seq,
-      openedAt: p.openedAt?.toISOString() ?? null,
-      state: p.openedAt
-        ? p.closesAt && p.closesAt > now ? "open" : "closed"
-        : p.scheduledAt.getTime() + ATTENDANCE.lateOpenMin * 60_000 > now.getTime() ? "waiting" : "skipped",
-    })),
+    prompts: prompts.map((p) => ({ id: p.id, seq: p.seq })),
     rows: [...people.values()].sort(byName).map((u) => ({
       ...u,
       cells: prompts.map((p): AttendanceCell => {
         const r = p.responses.find((x) => x.userId === u.id);
-        if (!r || !p.openedAt) return { state: "none" };
-        if (r.ackedAt) {
-          return { state: "acked", seconds: elapsedSeconds(p.openedAt, r.ackedAt), at: r.ackedAt.toISOString() };
+        if (!r) return { state: "none" };
+        // Eski kayıtlarda saatler herkes için ortaktı ve prompt satırındaydı.
+        const openedAt = r.openedAt ?? (r.scheduledAt ? null : p.openedAt);
+        const closesAt = r.closesAt ?? (r.scheduledAt ? null : p.closesAt);
+        if (!openedAt) {
+          if (!r.scheduledAt) return { state: "none" };
+          return r.scheduledAt.getTime() + ATTENDANCE.lateOpenMin * 60_000 > now.getTime()
+            ? { state: "waiting" }
+            : { state: "skipped" };
         }
-        return { state: p.closesAt && p.closesAt > now ? "pending" : "missed" };
+        const opened = openedAt.toISOString();
+        if (r.ackedAt) {
+          return { state: "acked", seconds: elapsedSeconds(openedAt, r.ackedAt), at: r.ackedAt.toISOString(), openedAt: opened };
+        }
+        return { state: closesAt && closesAt > now ? "pending" : "missed", openedAt: opened };
       }),
     })),
   };
@@ -71,16 +80,28 @@ export async function loadAttendanceSummary(todayYmd: string, days: number, now 
   const responses = await prisma.attendanceResponse.findMany({
     where: {
       prompt: { date: { gte: ymdToUtcDate(addDaysYmd(todayYmd, -(days - 1))) } },
-      OR: [{ ackedAt: { not: null } }, { prompt: { closesAt: { lte: now } } }],
+      OR: [
+        { ackedAt: { not: null } },
+        { closesAt: { lte: now } },
+        // Eski, ortak saatli kayıtlar.
+        { scheduledAt: null, prompt: { closesAt: { lte: now } } },
+      ],
     },
-    select: { userId: true, ackedAt: true, prompt: { select: { openedAt: true } }, user: userSelect },
+    select: {
+      userId: true,
+      openedAt: true,
+      ackedAt: true,
+      prompt: { select: { openedAt: true } },
+      user: userSelect,
+    },
   });
 
   const acc = new Map<string, { who: Person; total: number; times: number[] }>();
   for (const r of responses) {
     const e = acc.get(r.userId) ?? { who: person(r.user), total: 0, times: [] };
     e.total += 1;
-    if (r.ackedAt && r.prompt.openedAt) e.times.push(elapsedSeconds(r.prompt.openedAt, r.ackedAt));
+    const openedAt = r.openedAt ?? r.prompt.openedAt;
+    if (r.ackedAt && openedAt) e.times.push(elapsedSeconds(openedAt, r.ackedAt));
     acc.set(r.userId, e);
   }
   return [...acc.values()]

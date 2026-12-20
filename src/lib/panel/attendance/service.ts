@@ -55,80 +55,155 @@ export async function setAttendanceParticipant(userId: string, included: boolean
   });
 }
 
-/**
- * Zamanlayıcı adımı: günün planını kurar, saati gelen yoklamayı açar.
- * Birden çok süreç aynı anda çalışsa da plan (date, seq) tekilliğiyle,
- * açılış koşullu güncellemeyle tek kez olur.
- */
-export async function runAttendanceTick(now = new Date()): Promise<{ opened: number }> {
-  const ymd = istanbulYmd(now);
-  if (!isAttendanceDay(ymd)) return { opened: 0 };
-  const { start, end } = attendanceWindow(ymd);
-  if (now.getTime() < start.getTime() - 30 * MIN || now > end) return { opened: 0 };
+/** Aynı gün planının iki süreçte farklı rastgele saatlerle kurulmasını önler. */
+const PLAN_LOCK = 593_001;
 
-  const date = ymdToUtcDate(ymd);
-  if ((await prisma.attendancePrompt.count({ where: { date } })) === 0) {
-    await prisma.attendancePrompt.createMany({
-      data: planTimes(ymd, now).map((scheduledAt, i) => ({ date, seq: i + 1, scheduledAt })),
+/**
+ * Zamanlayıcı adımı: kişi başına günün planını kurar, saati gelen yoklamaları açar,
+ * açılıştan `notifyAfterMin` dakika sonra hâlâ onaylamamış olanlara WhatsApp gönderir.
+ */
+export async function runAttendanceTick(now = new Date()): Promise<{ opened: number; notified: number }> {
+  const ymd = istanbulYmd(now);
+  let opened = 0;
+  if (isAttendanceDay(ymd)) {
+    const { start, end } = attendanceWindow(ymd);
+    if (now.getTime() >= start.getTime() - 30 * MIN && now <= end) {
+      const date = ymdToUtcDate(ymd);
+      await planDay(date, ymd, now);
+      opened = await openDue(date, now);
+    }
+  }
+  return { opened, notified: await notifyUnacked(now) };
+}
+
+/**
+ * Dahil olup bugün planı olmayan herkese kendi rastgele saatlerini verir;
+ * listeden çıkarılanların henüz açılmamış yoklamaları silinir.
+ */
+async function planDay(date: Date, ymd: string, now: Date): Promise<void> {
+  const included = (await listAttendanceStaff()).filter((s) => s.included).map((s) => s.id);
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(${PLAN_LOCK})::text`;
+    await tx.attendanceResponse.deleteMany({
+      where: { prompt: { date }, openedAt: null, userId: { notIn: included } },
+    });
+    const planned = new Set(
+      (
+        await tx.attendanceResponse.findMany({
+          where: { prompt: { date }, userId: { in: included } },
+          select: { userId: true },
+          distinct: ["userId"],
+        })
+      ).map((r) => r.userId),
+    );
+    const todo = included.filter((id) => !planned.has(id));
+    if (todo.length === 0) return;
+
+    // Sütunlar: günün 1., 2., 3. yoklaması. Kendi saatleri yanıt satırında durur.
+    await tx.attendancePrompt.createMany({
+      data: Array.from({ length: ATTENDANCE.count }, (_, i) => ({
+        date,
+        seq: i + 1,
+        scheduledAt: attendanceWindow(ymd).start,
+      })),
       skipDuplicates: true,
     });
-  }
+    const slots = await tx.attendancePrompt.findMany({
+      where: { date, seq: { lte: ATTENDANCE.count } },
+      select: { id: true, seq: true },
+    });
+    const slotId = new Map(slots.map((s) => [s.seq, s.id]));
+    await tx.attendanceResponse.createMany({
+      data: todo.flatMap((userId) =>
+        planTimes(ymd, now).map((scheduledAt, i) => ({
+          promptId: slotId.get(i + 1)!,
+          userId,
+          scheduledAt,
+        })),
+      ),
+      skipDuplicates: true,
+    });
+  });
+}
 
-  const due = await prisma.attendancePrompt.findMany({
+/** Saati gelen (en fazla `lateOpenMin` gecikmeyle) kişisel yoklamaları açar. */
+async function openDue(date: Date, now: Date): Promise<number> {
+  const { count } = await prisma.attendanceResponse.updateMany({
     where: {
-      date,
+      prompt: { date },
       openedAt: null,
       scheduledAt: { lte: now, gte: new Date(now.getTime() - ATTENDANCE.lateOpenMin * MIN) },
     },
-    select: { id: true },
+    data: { openedAt: now, closesAt: new Date(now.getTime() + ATTENDANCE.responseMin * MIN) },
   });
-  let opened = 0;
-  for (const p of due) if (await openPrompt(p.id, now)) opened += 1;
-  return { opened };
+  return count;
 }
 
-async function openPrompt(promptId: string, now: Date): Promise<boolean> {
-  const people = (await listAttendanceStaff()).filter((s) => s.included);
-  const closesAt = new Date(now.getTime() + ATTENDANCE.responseMin * MIN);
-  const claimed = await prisma.$transaction(async (tx) => {
-    const { count } = await tx.attendancePrompt.updateMany({
-      where: { id: promptId, openedAt: null },
-      data: { openedAt: now, closesAt },
-    });
-    if (count === 0) return false;
-    await tx.attendanceResponse.createMany({
-      data: people.map((p) => ({ promptId, userId: p.id })),
-    });
-    return true;
+/**
+ * Açılıştan `notifyAfterMin` dakika sonra hâlâ onaylanmamış yoklamalar için
+ * kişiye tek WhatsApp. Panelden hemen onaylayana mesaj gitmez; böylece
+ * "onayınızı bekleyen yoklama var" metni her zaman doğrudur.
+ * Şablon: `uyari_yoklama` (docs/whatsapp-templates.md). Hiçbir zaman fırlatmaz.
+ */
+async function notifyUnacked(now: Date): Promise<number> {
+  const due = await prisma.attendanceResponse.findMany({
+    where: {
+      ackedAt: null,
+      notifiedAt: null,
+      openedAt: { lte: new Date(now.getTime() - ATTENDANCE.notifyAfterMin * MIN) },
+      closesAt: { gt: now },
+    },
+    select: {
+      id: true,
+      openedAt: true,
+      closesAt: true,
+      user: { select: { name: true, email: true, phone: true } },
+    },
   });
-  if (claimed) await notifyPromptOpened(people, now, closesAt);
-  return claimed;
-}
+  if (due.length === 0) return 0;
 
-/** Şablon: `uyari_yoklama` (docs/whatsapp-templates.md). Hiçbir zaman fırlatmaz. */
-async function notifyPromptOpened(people: AttendanceStaff[], openedAt: Date, closesAt: Date) {
+  let send = false;
   try {
-    if (!whatsappConfigured() || !(await whatsappEnabled())) return;
-    await sendToUsers({
-      users: people,
-      template: templateName("yoklama"),
-      params: [formatClock(openedAt), formatClock(closesAt)],
-      tenantId: null,
-      note: `Yoklama ${formatClock(openedAt)}`,
-    });
+    send = whatsappConfigured() && (await whatsappEnabled());
   } catch (err) {
-    console.error("[attendance] whatsapp", err);
+    console.error("[attendance] whatsapp ayarı", err);
   }
+  let notified = 0;
+  for (const r of due) {
+    // Önce sahiplen: birden çok süreç ya da üst üste binen adım aynı mesajı iki kez atmasın.
+    const { count } = await prisma.attendanceResponse.updateMany({
+      where: { id: r.id, notifiedAt: null, ackedAt: null },
+      data: { notifiedAt: now },
+    });
+    if (count === 0 || !send || !r.openedAt || !r.closesAt) continue;
+    try {
+      await sendToUsers({
+        users: [r.user],
+        template: templateName("yoklama"),
+        params: [formatClock(r.openedAt), formatClock(r.closesAt)],
+        tenantId: null,
+        note: `Yoklama ${formatClock(r.openedAt)}`,
+      });
+      notified += 1;
+    } catch (err) {
+      console.error("[attendance] whatsapp", err);
+    }
+  }
+  return notified;
 }
 
-/** Yalnızca yerelde: hemen bir yoklama açar. */
+/** Yalnızca yerelde: dahil olan herkese hemen bir yoklama açar (WhatsApp yine gecikmeli). */
 export async function openTestPrompt(now = new Date()): Promise<void> {
   const date = ymdToUtcDate(istanbulYmd(now));
+  const people = (await listAttendanceStaff()).filter((s) => s.included);
   const last = await prisma.attendancePrompt.aggregate({ where: { date }, _max: { seq: true } });
   const prompt = await prisma.attendancePrompt.create({
     data: { date, seq: (last._max.seq ?? 0) + 1, scheduledAt: now },
   });
-  await openPrompt(prompt.id, now);
+  const closesAt = new Date(now.getTime() + ATTENDANCE.responseMin * MIN);
+  await prisma.attendanceResponse.createMany({
+    data: people.map((p) => ({ promptId: prompt.id, userId: p.id, scheduledAt: now, openedAt: now, closesAt })),
+  });
 }
 
 export type ActivePrompt = { responseId: string; openedAt: string; closesAt: string };
@@ -136,26 +211,26 @@ export type ActivePrompt = { responseId: string; openedAt: string; closesAt: str
 /** Kişinin onay bekleyen açık yoklaması; gelecek saatler istemciye hiç gitmez. */
 export async function activePromptFor(userId: string, now = new Date()): Promise<ActivePrompt | null> {
   const row = await prisma.attendanceResponse.findFirst({
-    where: { userId, ackedAt: null, prompt: { openedAt: { lte: now }, closesAt: { gt: now } } },
-    orderBy: { prompt: { openedAt: "desc" } },
-    select: { id: true, prompt: { select: { openedAt: true, closesAt: true } } },
+    where: { userId, ackedAt: null, openedAt: { lte: now }, closesAt: { gt: now } },
+    orderBy: { openedAt: "desc" },
+    select: { id: true, openedAt: true, closesAt: true },
   });
-  if (!row?.prompt.openedAt || !row.prompt.closesAt) return null;
+  if (!row?.openedAt || !row.closesAt) return null;
   return {
     responseId: row.id,
-    openedAt: row.prompt.openedAt.toISOString(),
-    closesAt: row.prompt.closesAt.toISOString(),
+    openedAt: row.openedAt.toISOString(),
+    closesAt: row.closesAt.toISOString(),
   };
 }
 
-/** Onayı kaydeder; ilk onay geçerlidir. Süresi dolmuş / başkasına ait ise false. */
+/** Onayı kaydeder; ilk onay geçerlidir. Açılmamış, süresi dolmuş ya da başkasına ait ise false. */
 export async function acknowledgePrompt(
   userId: string,
   responseId: string,
   now = new Date(),
 ): Promise<boolean> {
   await prisma.attendanceResponse.updateMany({
-    where: { id: responseId, userId, ackedAt: null, prompt: { closesAt: { gt: now } } },
+    where: { id: responseId, userId, ackedAt: null, openedAt: { lte: now }, closesAt: { gt: now } },
     data: { ackedAt: now },
   });
   const row = await prisma.attendanceResponse.findFirst({
