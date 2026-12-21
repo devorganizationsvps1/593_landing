@@ -103,7 +103,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   "brands.create": "Marka ekleme",
   "brands.delete": "Marka silme",
   "board.deleteCards": "Durum panosunda kart silme",
-  "users.manage": "Kullanıcı ekleme / silme",
+  "users.manage": "Kullanıcı ekleme / silme, şifre sıfırlama",
   "teams.manageMembers": "Ekip üyeliklerini düzenleme",
   "users.viewPasswords": "Staff ve müşteri şifrelerini görme",
   "brands.viewPanelPassword": "Marka panel şifresini görme / kopyalama",

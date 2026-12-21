@@ -2,7 +2,7 @@
 
 import FilterListbox from "@/components/panel/ds/FilterListbox";
 import { confirmDialog, promptDialog } from "@/components/panel/ds/confirm";
-import { Camera, Check, Lock, Plus, Trash2, UserMinus, X } from "lucide-react";
+import { Camera, Check, KeyRound, Lock, Plus, Trash2, UserMinus, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { EmptyState } from "@/components/panel/ds/EmptyState";
 import { TeamPlatformIcon } from "@/components/panel/TeamPlatformIcon";
@@ -225,6 +225,30 @@ export default function TeamManager({
     }
     setOk("Telefon güncellendi");
     await refresh();
+  }
+
+  async function resetPassword(u: StaffUser) {
+    const password = await promptDialog({
+      title: "Şifreyi sıfırla",
+      message: `${label(u)} için yeni şifre (en az 8 karakter). Eski şifre artık çalışmaz; yenisini kişiye siz iletin, sonradan görüntülenemez.`,
+      placeholder: "Yeni şifre",
+      confirmLabel: "Şifreyi sıfırla",
+      tone: "default",
+    });
+    if (password === null) return;
+    setError(null);
+    setOk(null);
+    const res = await fetch(`/api/panel/users/${u.id}/password`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password }),
+    });
+    if (!res.ok) {
+      const j = (await res.json().catch(() => null)) as { error?: string } | null;
+      setError(j?.error || "Şifre sıfırlanamadı");
+      return;
+    }
+    setOk(`${label(u)} şifresi sıfırlandı`);
   }
 
   async function deleteUser(u: StaffUser) {
@@ -579,7 +603,15 @@ export default function TeamManager({
                       </div>
                     </td>
                     {canManageUsers ? (
-                      <td className="px-4 py-3 text-right">
+                      <td className="whitespace-nowrap px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => void resetPassword(u)}
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800"
+                        >
+                          <KeyRound className="size-3.5" aria-hidden />
+                          Şifre sıfırla
+                        </button>
                         {isSelf ? null : (
                           <button
                             type="button"
