@@ -39,20 +39,6 @@ async function main() {
       continue;
     }
 
-    const clash = await prisma.tenant.findFirst({
-      where: {
-        metaAccountId,
-        NOT: { id: t.id },
-      },
-    });
-    if (clash) {
-      console.log(
-        `skip  ${t.slug} → ${metaAccountId} çakışıyor (${clash.slug})`,
-      );
-      skipped++;
-      continue;
-    }
-
     await prisma.tenant.update({
       where: { id: t.id },
       data: { metaAccountId },

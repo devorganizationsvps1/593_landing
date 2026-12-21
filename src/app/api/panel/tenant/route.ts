@@ -217,17 +217,6 @@ export async function PATCH(request: Request) {
       emptyToNull(body.metaAccountId),
       nextSlug,
     );
-    if (nextMeta !== tenant.metaAccountId) {
-      const takenMeta = await prisma.tenant.findUnique({
-        where: { metaAccountId: nextMeta },
-      });
-      if (takenMeta && takenMeta.id !== tenant.id) {
-        return NextResponse.json(
-          { error: "Bu Meta account ID zaten kayıtlı" },
-          { status: 409 },
-        );
-      }
-    }
   }
 
   let nextDisabled = tenant.disabledIntegrations;

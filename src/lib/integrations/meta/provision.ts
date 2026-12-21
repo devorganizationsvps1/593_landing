@@ -52,68 +52,86 @@ export async function provisionTenantsFromMeta(): Promise<ProvisionResult> {
           : `act_${account.account_id}`);
 
       const mappedSlug = slugFromMetaAccountId(metaAccountId);
-      const existingByMeta = await prisma.tenant.findUnique({
+      const existingByMeta = await prisma.tenant.findMany({
         where: { metaAccountId },
       });
+
+      if (existingByMeta.length > 0) {
+        for (const existing of existingByMeta) {
+          const tenant = await prisma.tenant.update({
+            where: { id: existing.id },
+            data: {
+              name: existing.name || account.name || metaAccountId,
+              currency: account.currency || existing.currency || "TRY",
+              timezone:
+                account.timezone_name || existing.timezone || "Europe/Istanbul",
+            },
+          });
+          await prisma.tenantThreshold.upsert({
+            where: { tenantId: tenant.id },
+            update: {},
+            create: { tenantId: tenant.id },
+          });
+          results.push({
+            metaAccountId: tenant.metaAccountId,
+            slug: tenant.slug,
+            name: tenant.name,
+          });
+        }
+        continue;
+      }
+
       // Prefer panel brand with this act_ via code map (avoid duplicate slug tenants).
       const existingBySlug = mappedSlug
         ? await prisma.tenant.findUnique({ where: { slug: mappedSlug } })
         : null;
 
-      let existing = existingByMeta;
+      let tenant = null;
       if (
-        !existing &&
         existingBySlug &&
         isPlaceholderMetaAccountId(existingBySlug.metaAccountId)
       ) {
-        const clash = await prisma.tenant.findFirst({
-          where: {
+        tenant = await prisma.tenant.update({
+          where: { id: existingBySlug.id },
+          data: {
             metaAccountId,
-            NOT: { id: existingBySlug.id },
+            name: existingBySlug.name || account.name || metaAccountId,
+            currency: account.currency || existingBySlug.currency || "TRY",
+            timezone:
+              account.timezone_name ||
+              existingBySlug.timezone ||
+              "Europe/Istanbul",
           },
         });
-        if (!clash) {
-          existing = await prisma.tenant.update({
-            where: { id: existingBySlug.id },
-            data: { metaAccountId },
-          });
-        }
       }
 
-      const desiredSlug =
-        mappedSlug ||
-        uniqueSlug(
-          account.name || metaAccountId,
-          account.account_id || metaAccountId,
-        );
+      if (!tenant) {
+        const desiredSlug =
+          mappedSlug ||
+          uniqueSlug(
+            account.name || metaAccountId,
+            account.account_id || metaAccountId,
+          );
 
-      let slug = existing?.slug ?? desiredSlug;
-      if (!existing) {
+        let slug = desiredSlug;
         const clash = await prisma.tenant.findUnique({ where: { slug } });
         if (clash) {
           slug = uniqueSlug(`${desiredSlug}-x`, metaAccountId);
         }
-      }
 
-      const tenant = await prisma.tenant.upsert({
-        where: { metaAccountId },
-        update: {
-          name: existing?.name || account.name || metaAccountId,
-          currency: account.currency || existing?.currency || "TRY",
-          timezone:
-            account.timezone_name || existing?.timezone || "Europe/Istanbul",
-        },
-        create: {
-          slug,
-          name: account.name || metaAccountId,
-          metaAccountId,
-          currency: account.currency || "TRY",
-          timezone: account.timezone_name || "Europe/Istanbul",
-          visible: true,
-          mapping: { create: {} },
-          thresholds: { create: {} },
-        },
-      });
+        tenant = await prisma.tenant.create({
+          data: {
+            slug,
+            name: account.name || metaAccountId,
+            metaAccountId,
+            currency: account.currency || "TRY",
+            timezone: account.timezone_name || "Europe/Istanbul",
+            visible: true,
+            mapping: { create: {} },
+            thresholds: { create: {} },
+          },
+        });
+      }
 
       await prisma.tenantThreshold.upsert({
         where: { tenantId: tenant.id },

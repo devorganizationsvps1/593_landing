@@ -299,17 +299,12 @@ export async function runAgencySync(opts?: {
     // Placeholder veya bilinen yanlış/kopya act_ → kanonik map (ör. Ercan 6716… → 276871377).
     const healMetaId = shouldHealMetaAccountId(tenant);
     if (healMetaId) {
-      const clash = await prisma.tenant.findFirst({
-        where: { metaAccountId: healMetaId, NOT: { id: tenant.id } },
+      await prisma.tenant.update({
+        where: { id: tenant.id },
+        data: { metaAccountId: healMetaId },
       });
-      if (!clash) {
-        await prisma.tenant.update({
-          where: { id: tenant.id },
-          data: { metaAccountId: healMetaId },
-        });
-        tenant.metaAccountId = healMetaId;
-        metaAccountId = healMetaId;
-      }
+      tenant.metaAccountId = healMetaId;
+      metaAccountId = healMetaId;
     }
 
     // --- Meta yapı: kampanya + set (PAUSED dahil; ARCHIVED/DELETED hariç) ---

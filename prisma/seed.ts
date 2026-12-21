@@ -54,11 +54,11 @@ const SEED_TENANTS: SeedTenant[] = [
 
 async function upsertTenant(t: SeedTenant) {
   const tenant = await prisma.tenant.upsert({
-    where: { metaAccountId: t.metaAccountId },
+    where: { slug: t.slug },
     update: {
-      slug: t.slug,
       name: t.name,
       website: t.website,
+      metaAccountId: t.metaAccountId,
       type: t.type,
       timezone: "Europe/Istanbul",
       currency: "TRY",

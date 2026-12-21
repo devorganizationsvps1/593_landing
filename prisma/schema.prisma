@@ -207,7 +207,7 @@ model Tenant {
   slug                 String          @unique
   name                 String
   website              String?
-  metaAccountId        String          @unique
+  metaAccountId        String
   type                 TenantType      @default(lead)
   timezone             String          @default("Europe/Istanbul")
   currency             String          @default("TRY")
@@ -278,6 +278,7 @@ model Tenant {
   panelCampaigns        PanelCampaign[]
 
   @@index([ownerId])
+  @@index([metaAccountId])
 }
 
 /// Marka aylık / günlük plan (İstanbul takvim ayı). Kampanya satırları ayrı.

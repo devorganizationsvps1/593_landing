@@ -73,15 +73,6 @@ export async function POST(request: Request) {
   if (existingSlug) {
     return NextResponse.json({ error: "Bu slug zaten var" }, { status: 409 });
   }
-  const existingMeta = await prisma.tenant.findUnique({
-    where: { metaAccountId },
-  });
-  if (existingMeta) {
-    return NextResponse.json(
-      { error: "Bu Meta account ID zaten kayıtlı" },
-      { status: 409 },
-    );
-  }
 
   const m = sanitizeMappingForDb(body.mapping ?? {});
   const maxOrder = await prisma.tenant.aggregate({
