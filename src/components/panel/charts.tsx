@@ -430,3 +430,54 @@ export function GscQueryBarChart({
     </div>
   );
 }
+
+export function AiPlatformBarChart({
+  data,
+}: {
+  data: { name: string; sessions: number; conversions: number }[];
+}) {
+  if (!data.length) {
+    return (
+      <p className="flex h-64 items-center justify-center text-sm text-zinc-500">
+        Üretken yapay zeka trafiği yok
+      </p>
+    );
+  }
+  return (
+    <div className="h-64 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 24 }}>
+          <CartesianGrid stroke="rgba(24,24,27,0.08)" vertical={false} />
+          <XAxis
+            dataKey="name"
+            tick={{ fill: "#71717a", fontSize: 11 }}
+            axisLine={false}
+            tickLine={false}
+            interval={0}
+          />
+          <YAxis
+            tickFormatter={compactNumber}
+            tick={{ fill: "#71717a", fontSize: 11 }}
+            axisLine={false}
+            tickLine={false}
+            width={40}
+          />
+          <Tooltip contentStyle={tooltipStyle} />
+          <Legend wrapperStyle={{ fontSize: 12 }} />
+          <Bar
+            dataKey="sessions"
+            name="Oturum"
+            fill="#7c3aed"
+            radius={[4, 4, 0, 0]}
+          />
+          <Bar
+            dataKey="conversions"
+            name="Dönüşüm"
+            fill="#10b981"
+            radius={[4, 4, 0, 0]}
+          />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}

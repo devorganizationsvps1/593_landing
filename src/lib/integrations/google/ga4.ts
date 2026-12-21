@@ -1,4 +1,9 @@
 import { getGoogleAccessToken } from "@/lib/integrations/tokens";
+import {
+  aggregateAiPlatforms,
+  GA4_AI_SOURCE_REGEX,
+  type AiTrafficSummary,
+} from "@/lib/panel/ai-search";
 
 export type Ga4OverviewMetrics = {
   totalUsers: number;
@@ -44,6 +49,7 @@ async function runReport(opts: {
   to: string;
   dimensions?: { name: string }[];
   metrics: { name: string }[];
+  dimensionFilter?: Record<string, unknown>;
   limit?: number;
   offset?: number;
 }): Promise<
@@ -64,6 +70,7 @@ async function runReport(opts: {
         dateRanges: [{ startDate: opts.from, endDate: opts.to }],
         dimensions: opts.dimensions,
         metrics: opts.metrics,
+        ...(opts.dimensionFilter ? { dimensionFilter: opts.dimensionFilter } : {}),
         limit: opts.limit ?? 50,
         ...(opts.offset ? { offset: opts.offset } : {}),
       }),
@@ -334,4 +341,105 @@ export async function fetchGa4Overview(opts: {
     sessions: c.sessions,
     conversions: c.conversions,
   }));
+}
+
+/**
+ * GA4 üzerinden üretken yapay zeka kaynaklı (ChatGPT, Perplexity, Gemini, Claude vb.)
+ * oturum, kullanıcı, dönüşüm ve iniş sayfası kırılımını çeker.
+ */
+export async function fetchGa4AiTraffic(opts: {
+  propertyId: string;
+  from: string;
+  to: string;
+}): Promise<AiTrafficSummary> {
+  const accessToken = await getGoogleAccessToken();
+  const property = propertyPath(opts.propertyId);
+
+  const aiFilter = {
+    filter: {
+      fieldName: "sessionSource",
+      stringFilter: {
+        matchType: "PARTIAL_REGEXP",
+        value: GA4_AI_SOURCE_REGEX,
+        caseSensitive: false,
+      },
+    },
+  };
+
+  const [sourceRows, landingRows, dailyRows] = await Promise.all([
+    runReport({
+      property,
+      accessToken,
+      from: opts.from,
+      to: opts.to,
+      dimensions: [{ name: "sessionSource" }],
+      metrics: [
+        { name: "sessions" },
+        { name: "totalUsers" },
+        { name: "keyEvents" },
+      ],
+      dimensionFilter: aiFilter,
+      limit: 100,
+    }),
+    runReport({
+      property,
+      accessToken,
+      from: opts.from,
+      to: opts.to,
+      dimensions: [{ name: "landingPagePlusQueryString" }],
+      metrics: [
+        { name: "sessions" },
+        { name: "totalUsers" },
+        { name: "keyEvents" },
+      ],
+      dimensionFilter: aiFilter,
+      limit: 15,
+    }),
+    runReport({
+      property,
+      accessToken,
+      from: opts.from,
+      to: opts.to,
+      dimensions: [{ name: "date" }],
+      metrics: [{ name: "sessions" }, { name: "totalUsers" }],
+      dimensionFilter: aiFilter,
+      limit: 500,
+    }),
+  ]);
+
+  const platforms = aggregateAiPlatforms(
+    sourceRows.map((row) => ({
+      source: row.dimensionValues?.[0]?.value ?? "",
+      sessions: Number(row.metricValues?.[0]?.value ?? 0),
+      users: Number(row.metricValues?.[1]?.value ?? 0),
+      conversions: Number(row.metricValues?.[2]?.value ?? 0),
+    })),
+  );
+
+  const landings = landingRows
+    .map((row) => ({
+      path: row.dimensionValues?.[0]?.value || "/",
+      sessions: Number(row.metricValues?.[0]?.value ?? 0),
+      users: Number(row.metricValues?.[1]?.value ?? 0),
+      conversions: Number(row.metricValues?.[2]?.value ?? 0),
+    }))
+    .filter((r) => r.sessions > 0)
+    .sort((a, b) => b.sessions - a.sessions);
+
+  const daily = dailyRows
+    .map((row) => ({
+      date: ga4Ymd(row.dimensionValues?.[0]?.value),
+      sessions: Number(row.metricValues?.[0]?.value ?? 0),
+      users: Number(row.metricValues?.[1]?.value ?? 0),
+    }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  return {
+    totalSessions: platforms.reduce((s, p) => s + p.sessions, 0),
+    totalUsers: platforms.reduce((s, p) => s + p.users, 0),
+    totalConversions: platforms.reduce((s, p) => s + p.conversions, 0),
+    platforms,
+    landings,
+    daily,
+  };
 }

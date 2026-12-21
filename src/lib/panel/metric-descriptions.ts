@@ -140,6 +140,26 @@ export const METRIC_DESCRIPTIONS = {
     title: "Ort. konum",
     description: "Arama sonuçlarındaki ortalama sıralama. Düşük sayı daha iyi.",
   },
+  aiSessions: {
+    title: "AI oturumu",
+    description:
+      "ChatGPT, Perplexity, Gemini, Claude gibi üretken yapay zeka kaynaklarından gelen oturumlar (GA4).",
+  },
+  aiUsers: {
+    title: "AI kullanıcısı",
+    description:
+      "Üretken yapay zeka platformlarından siteye gelen tekil kullanıcı sayısı (GA4).",
+  },
+  aiConversions: {
+    title: "AI dönüşümü",
+    description:
+      "Üretken yapay zeka kaynaklı oturumlarda gerçekleşen anahtar etkinlik sayısı (GA4).",
+  },
+  aiCandidateQueries: {
+    title: "AI adayı sorgu",
+    description:
+      "Soru ve uzun kuyruk yapısıyla AI Overview / üretken arama yanıtlarına yatkın GSC sorgu sayısı.",
+  },
   channelsConnected: {
     title: "Kanallar",
     description: "Bu markada veri alınan reklam / analitik kanalları.",

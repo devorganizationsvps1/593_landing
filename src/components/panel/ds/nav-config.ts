@@ -27,9 +27,9 @@ export const TENANT_NAV_LINKS: PanelNavLink[] = [
   { href: "/meta", label: "Meta reklamları", integration: "meta" },
   { href: "/google", label: "Google reklamları", integration: "google_ads" },
   { href: "/ga4", label: "Web sitesi", integration: "ga4" },
+  { href: "/search-console", label: "SEO - GEO", integration: "gsc" },
   { href: "/gtm", label: "GTM", integration: "gtm" },
   { href: "/budget", label: "Bütçe" },
-  { href: "/search-console", label: "Google arama", integration: "gsc" },
 ];
 
 export const STAFF_NAV_LINKS: PanelNavItem[] = [
@@ -169,7 +169,7 @@ const TENANT_PAGE_TITLES: Record<string, string> = {
   "/ga4": "Web sitesi",
   "/gtm": "GTM",
   "/budget": "Bütçe",
-  "/search-console": "Google arama",
+  "/search-console": "SEO - GEO",
   "/takvim": "Paylaşım takvimi",
 };
 
