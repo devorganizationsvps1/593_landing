@@ -4,7 +4,6 @@
  */
 import { prisma } from "@/lib/db";
 import { addDaysYmd, startOfWeekMondayYmd, ymdToUtcDate } from "@/lib/date/tr";
-import { SHIFT_UI } from "@/components/panel/shift-ui";
 import { fixedTeamOrderBy, fixedTeamWhere } from "@/lib/panel/teams";
 
 export const OFFICE_WEEKDAYS = [
@@ -122,29 +121,9 @@ function firstName(value: string): string {
   return normTr(value).split(/\s+/)[0] ?? "";
 }
 
-export function isOmittedFromShift(person: {
-  name: string;
-  email: string;
-}): boolean {
-  const email = normTr(person.email);
-  if (email === "admin@593emarketing.com") return true;
-  if (SHIFT_UI.omitEmails.some((e) => normTr(e) === email)) return true;
-  const name = normTr(person.name);
-  const local = email.split("@")[0] ?? "";
-  return SHIFT_UI.omitPeople.some((raw) => {
-    const n = normTr(raw);
-    return firstName(person.name) === n || name.includes(n) || local.includes(n);
-  });
-}
-
-/** peopleOrder’daki isimler (adın ilk kelimesi); tüm ekip otomatik gelmez. */
-export function isOnShiftRoster(person: { name: string }): boolean {
-  const first = firstName(person.name);
-  const full = normTr(person.name);
-  return SHIFT_UI.peopleOrder.some((raw) => {
-    const n = normTr(raw);
-    return first === n || full === n;
-  });
+/** Ortak yönetici hesabı bir çalışan değildir; Shift'te satırı olmaz. */
+export function isOmittedFromShift(person: { email: string }): boolean {
+  return normTr(person.email) === "admin@593emarketing.com";
 }
 
 export async function loadOfficeShiftBoard(opts: {
@@ -186,7 +165,7 @@ export async function loadOfficeShiftBoard(opts: {
         color: m.team.color,
       })),
     }))
-    .filter((p) => !isOmittedFromShift(p) && isOnShiftRoster(p));
+    .filter((p) => !isOmittedFromShift(p));
 
   return {
     today: opts.todayYmd,
@@ -198,14 +177,16 @@ export async function loadOfficeShiftBoard(opts: {
   };
 }
 
+/** `order`daki adlar (tam ad ya da ilk ad) önce gelir; kalanlar alfabetik. */
 export function sortShiftPeople<T extends { name: string }>(
   people: T[],
   order: readonly string[],
 ): T[] {
-  const rank = new Map(order.map((n, i) => [n.toLocaleLowerCase("tr"), i]));
+  const rank = new Map(order.map((n, i) => [normTr(n), i]));
+  const rankOf = (name: string) => rank.get(normTr(name)) ?? rank.get(firstName(name));
   return [...people].sort((a, b) => {
-    const ia = rank.get(a.name.toLocaleLowerCase("tr"));
-    const ib = rank.get(b.name.toLocaleLowerCase("tr"));
+    const ia = rankOf(a.name);
+    const ib = rankOf(b.name);
     if (ia != null && ib != null) return ia - ib;
     if (ia != null) return -1;
     if (ib != null) return 1;
