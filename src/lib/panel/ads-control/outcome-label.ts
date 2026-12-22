@@ -10,7 +10,7 @@ import {
   type TenantKind,
   type Totals,
 } from "@/lib/panel/ads-control/core";
-import { formatNumber, formatTry } from "@/lib/panel/format";
+import { formatConv, formatNumber, formatTry } from "@/lib/panel/format";
 
 function costOf(spend: number, count: number): number | null {
   return count > 0 ? spend / count : null;
@@ -99,7 +99,7 @@ export function outcomeLabel(
     const cpa = costOf(t.spend, n);
     return {
       resultLabel: "Mesaj",
-      resultValue: formatNumber(n, 1),
+      resultValue: formatConv(n),
       resultCount: n,
       yieldLabel: "Mesaj maliyeti",
       yieldValue: cpa != null ? money(cpa) : "—",
@@ -111,7 +111,7 @@ export function outcomeLabel(
     const cpa = costOf(t.spend, n);
     return {
       resultLabel: "Form lead",
-      resultValue: formatNumber(n, 1),
+      resultValue: formatConv(n),
       resultCount: n,
       yieldLabel: "Form maliyeti",
       yieldValue: cpa != null ? money(cpa) : "—",
@@ -122,7 +122,7 @@ export function outcomeLabel(
     const roas = t.spend > 0 && t.convValue > 0 ? t.convValue / t.spend : null;
     return {
       resultLabel: "Satış",
-      resultValue: formatNumber(t.conversions, 1),
+      resultValue: formatConv(t.conversions),
       resultCount: t.conversions,
       yieldLabel: "Getiri",
       yieldValue: roas != null ? `${formatNumber(roas, 2)}x` : "—",
@@ -133,7 +133,7 @@ export function outcomeLabel(
   const cpa = costOf(t.spend, n);
   return {
     resultLabel: "Dönüşüm",
-    resultValue: formatNumber(n, 1),
+    resultValue: formatConv(n),
     resultCount: n,
     yieldLabel: "CPA",
     yieldValue: cpa != null ? money(cpa) : "—",

@@ -9,6 +9,15 @@ import {
   fetchAdsKeywords,
   fetchAdsSearchTerms,
 } from "@/lib/integrations/google/ads";
+import {
+  fetchAdAssets,
+  fetchAdContents,
+  fetchAssetGroupAssets,
+  fetchAssetGroups,
+  fetchPmaxNetworks,
+  fetchProducts,
+  fetchVideos,
+} from "@/lib/integrations/google/ads-creatives";
 import { isIntegrationDisabled } from "@/lib/panel/integrations";
 import { isGooglePageVisit } from "@/lib/panel/classify-conversion";
 import { resolveAdsCustomerId } from "@/lib/panel/google-ads-customer-map";
@@ -35,6 +44,14 @@ import {
   type GMetrics,
   type GTotals,
 } from "./google-rules";
+import {
+  buildGoogleCreatives,
+  EMPTY_CREATIVES,
+  formatOf,
+  type GFormat,
+  type GoogleCreatives,
+  type GoogleCreativesRaw,
+} from "./google-creatives";
 import { topActions, type Finding, type Severity } from "./rules";
 
 export { G_DECISION_LABEL };
@@ -177,6 +194,8 @@ export type GoogleControlSnapshot = {
   terms: GRow[];
   keywords: GKeywordRow[];
   ads: GAdRow[];
+  /** Reklam içerikleri, formatına göre (arama metni, öğe grubu, video, ürün). */
+  creatives: GoogleCreatives;
   geos: GGeoRow[];
   auctions: GAuctionRow[];
   generalFindings: Finding[];
@@ -303,6 +322,7 @@ export async function loadGoogleControlSnapshot(opts: {
     terms: [] as GRow[],
     keywords: [] as GKeywordRow[],
     ads: [] as GAdRow[],
+    creatives: EMPTY_CREATIVES,
     geos: [] as GGeoRow[],
     auctions: [] as GAuctionRow[],
     generalFindings: [] as Finding[],
@@ -371,6 +391,7 @@ export async function loadGoogleControlSnapshot(opts: {
   let adRows: Awaited<ReturnType<typeof fetchAdsAds>> = [];
   let adGroupRows: Awaited<ReturnType<typeof fetchAdsAdGroups>> = [];
   let geoRows: Awaited<ReturnType<typeof fetchAdsGeoPerformance>> = [];
+  let creativesRaw: GoogleCreativesRaw | null = null;
   let auctionRows: Awaited<ReturnType<typeof fetchAdsAuctionInsights>>["rows"] = [];
   if (customerId) {
     const [sh, st, kw, adsLive, agLive, geoLive, auctionLive] =
@@ -450,6 +471,35 @@ export async function loadGoogleControlSnapshot(opts: {
     } else {
       classifyLiveFailure("Açık artırma", msg(auctionLive), liveErrors, liveNotes);
     }
+
+    // Yalnızca hesapta bulunan formatların sorgusu atılır; türler okunamadıysa hepsi denenir.
+    const formats = new Set<GFormat>([
+      ...[...shares.values()].map((s) => formatOf(s.channelType)),
+      ...adRows.map((a) => formatOf(a.channelType)),
+    ]);
+    const has = (...list: GFormat[]) => shares.size === 0 || list.some((f) => formats.has(f));
+    const range = { customerId, from: startDate, to: endDate, tenantType: kind };
+    const read = async <T,>(when: boolean, label: string, run: () => Promise<T>, empty: T): Promise<T> => {
+      if (!when) return empty;
+      try {
+        return await run();
+      } catch (e) {
+        classifyLiveFailure(label, e instanceof Error ? e.message : String(e), liveErrors, liveNotes);
+        return empty;
+      }
+    };
+    const withAds = adRows.length > 0;
+    const pmax = has("pmax");
+    const [contents, adAssets, assetGroups, groupAssets, networks, videos, products] = await Promise.all([
+      read(withAds, "Reklam metinleri", () => fetchAdContents(range), []),
+      read(withAds, "Reklam öğeleri", () => fetchAdAssets(range), new Map()),
+      read(pmax, "PMax öğe grupları", () => fetchAssetGroups(range), []),
+      read<GoogleCreativesRaw["groupAssets"]>(pmax, "PMax öğeleri", () => fetchAssetGroupAssets(range), null),
+      read(pmax, "PMax ağ dağılımı", () => fetchPmaxNetworks(range), []),
+      read(has("video", "demand_gen"), "Videolar", () => fetchVideos(range), []),
+      read(has("shopping", "pmax"), "Ürünler", () => fetchProducts(range), []),
+    ]);
+    creativesRaw = { contents, adAssets, assetGroups, groupAssets, networks, videos, products };
   } else {
     liveNotes.push("Google Ads hesabı bağlı değil — özet metrikler sınırlı olabilir");
   }
@@ -638,6 +688,15 @@ export async function loadGoogleControlSnapshot(opts: {
       findings: adFind.get(r.adId) ?? [],
     }))
     .sort(bySpend);
+
+  const creatives = creativesRaw
+    ? buildGoogleCreatives(creativesRaw, {
+        ads,
+        goalOf: (id, name) => goalById.get(id) ?? goalOfName(name),
+        kind,
+        refCpa: targetCpa ?? gMetrics(salesBench).cpa,
+      })
+    : EMPTY_CREATIVES;
 
   const geoInputs = geoRows.map((r) => ({
     id: `${r.campaignId}~${r.locationId}`,
@@ -864,6 +923,7 @@ export async function loadGoogleControlSnapshot(opts: {
     terms,
     keywords,
     ads,
+    creatives,
     geos,
     auctions,
     generalFindings,

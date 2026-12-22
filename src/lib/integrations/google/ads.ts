@@ -303,7 +303,7 @@ async function fetchConversionsByCampaignDay(opts: {
  * kuralı: aksiyon segmentli ikinci sorgu → anahtar başına sayılan conv/value.
  * Segment desteklenmezse null döner (çağıran ham metrics.conversions'ı korur).
  */
-async function countedConversionsByKey(opts: {
+export async function countedConversionsByKey(opts: {
   customerId: string;
   from: string;
   to: string;
@@ -361,7 +361,7 @@ async function countedConversionsByKey(opts: {
   }
 }
 
-function applyCounted<T extends { conv: number; convValue: number }>(
+export function applyCounted<T extends { conv: number; convValue: number }>(
   rows: T[],
   counted: Map<string, { conv: number; convValue: number }> | null,
   keyOf: (row: T) => string,
@@ -414,7 +414,7 @@ export type AdsSearchTermRow = {
   convValue: number;
 };
 
-type MetricsFields = {
+export type MetricsFields = {
   costMicros?: string;
   impressions?: string;
   clicks?: string;
@@ -422,7 +422,7 @@ type MetricsFields = {
   conversionsValue?: number;
 };
 
-function metricsFromRow(m?: MetricsFields) {
+export function metricsFromRow(m?: MetricsFields) {
   return {
     spend: microsToCurrency(m?.costMicros ?? 0),
     impr: Number(m?.impressions ?? 0),
@@ -432,7 +432,7 @@ function metricsFromRow(m?: MetricsFields) {
   };
 }
 
-const METRIC_SELECT = `
+export const METRIC_SELECT = `
   metrics.cost_micros,
   metrics.impressions,
   metrics.clicks,
@@ -444,7 +444,7 @@ const METRIC_SELECT = `
  * Dönem harcaması için: REMOVED hariç tüm kampanyalar (PAUSED dahil).
  * Yalnızca ENABLED alınırsa dönem içi harcama eksik kalır.
  */
-const CAMPAIGN_IN_PERIOD = `campaign.status != 'REMOVED'`;
+export const CAMPAIGN_IN_PERIOD = `campaign.status != 'REMOVED'`;
 
 /** Reklam grupları — dönem harcamasına göre (PAUSED kampanya dahil). */
 export async function fetchAdsAdGroups(opts: {

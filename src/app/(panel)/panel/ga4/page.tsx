@@ -1,13 +1,11 @@
-import { Suspense } from "react";
 import { headers } from "next/headers";
-import PeriodFilterBar from "@/components/panel/PeriodFilterBar";
 import {
+  BarList,
   CompareTrendChart,
-  DonutChart,
-  LabeledBarChart,
-  StatTile,
+  ShareChart,
   type ComparePoint,
 } from "@/components/panel/ds/viz";
+import { MetricsCard, Notice, PageToolbar, type Metric } from "@/components/panel/brand/BrandUi";
 import { deltaPct } from "@/components/panel/ds/chart-theme";
 import { requireBundle } from "@/lib/panel/data";
 import { resolveGa4PropertyId } from "@/lib/panel/ga4-property-map";
@@ -19,7 +17,7 @@ import {
   type Ga4KeyEventRow,
 } from "@/lib/integrations/google/ga4";
 import { useMockPanelData } from "@/lib/integrations/tokens";
-import { formatNumber, formatTry } from "@/lib/panel/format";
+import { formatNumber, formatRate, formatTry } from "@/lib/panel/format";
 import { ga4ChannelLabel, ga4LandingLabel } from "@/lib/i18n/ga4-channels";
 import { EmptyState } from "@/components/panel/ds/EmptyState";
 import { rangeEndsToday } from "@/lib/panel/period";
@@ -172,165 +170,94 @@ export default async function Ga4Page({
   }));
   const hasKeyEvents = keyEventRows.some((r) => r.value > 0);
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-panel-fg">
-            Web sitesi
-          </h1>
-          <p className="mt-1 text-sm text-panel-fg-secondary">
-            {range.label} · Kullanıcı, oturum, kanal ve açılış sayfaları
-          </p>
-        </div>
-      </div>
+  const rest: Metric[] = [
+    { label: "Çıkma oranı", value: formatRate(bounce, 1) },
+    { label: "Sayfa / oturum", value: formatNumber(ga4.screenPageViewsPerSession, 1) },
+  ];
+  if (hasKeyEvents) rest.unshift({ label: "Dönüşüm oranı", value: formatRate(convRate) });
+  if (ecommerce && ga4.purchaseRevenue != null) {
+    rest.push({
+      label: "Satın alma geliri",
+      value: formatTry(ga4.purchaseRevenue, tenant.currency),
+      delta: compareOn && prev?.purchaseRevenue != null ? deltaPct(ga4.purchaseRevenue, prev.purchaseRevenue) : null,
+    });
+    if (ga4.transactions != null) {
+      rest.push({
+        label: "Sipariş sayısı",
+        value: formatNumber(ga4.transactions),
+        delta: compareOn && prev?.transactions != null ? deltaPct(ga4.transactions, prev.transactions) : null,
+      });
+    }
+  }
 
-      <Suspense fallback={null}>
-        <PeriodFilterBar label={range.label} />
-      </Suspense>
+  return (
+    <div className="space-y-5">
+      <PageToolbar label={range.label} />
 
       {unknown ? (
-        <div className="rounded-lg border border-panel-border bg-panel-surface-muted px-4 py-3 text-sm text-panel-fg-secondary">
-          Web sitesi verileri şu an alınamıyor. Bağlantı tamamlanınca burada
-          görünecek.
-        </div>
+        <Notice>Web sitesi verileri şu an alınamıyor. Bağlantı tamamlanınca burada görünecek.</Notice>
       ) : (
         <>
-          <div className="grid gap-4 lg:grid-cols-5">
-            <div className="lg:col-span-3">
-              <CompareTrendChart
-                title="Web trafik kullanıcı trendi"
-                data={compare(daily, compareOn ? prevDaily : [], "users")}
-                total={ga4.totalUsers}
-                delta={pctDelta(ga4.totalUsers, prev, "totalUsers", compareOn)}
-                lastIsPartial={partialToday}
-                variant="light"
-              />
-            </div>
-            <div className="lg:col-span-2">
-              <DonutChart
-                title="Kanallara göre oturum"
-                data={channelRows}
-                centerLabel="Oturum"
-                centerTotal={ga4.sessions}
-                variant="light"
-                delta={pctDelta(ga4.sessions, prev, "sessions", compareOn)}
-              />
-            </div>
-          </div>
+          <MetricsCard
+            main={[
+              {
+                label: "Kullanıcı",
+                value: formatNumber(ga4.totalUsers),
+                delta: pctDelta(ga4.totalUsers, prev, "totalUsers", compareOn),
+              },
+              {
+                label: "Oturum",
+                value: formatNumber(ga4.sessions),
+                delta: pctDelta(ga4.sessions, prev, "sessions", compareOn),
+              },
+              {
+                label: "Ort. oturum süresi",
+                value: formatDuration(ga4.averageSessionDuration),
+                delta: pctDelta(ga4.averageSessionDuration, prev, "averageSessionDuration", compareOn),
+                hint: "dakika:saniye",
+              },
+            ]}
+            rest={rest}
+          />
 
-          <div className="grid gap-4 sm:grid-cols-3">
-            <StatTile
-              size="lg"
-              label="Kullanıcı"
-              value={formatNumber(ga4.totalUsers)}
+          <div className="grid items-start gap-4 lg:grid-cols-2">
+            <CompareTrendChart
+              title="Günlük kullanıcı"
+              data={compare(daily, compareOn ? prevDaily : [], "users")}
+              total={ga4.totalUsers}
               delta={pctDelta(ga4.totalUsers, prev, "totalUsers", compareOn)}
+              lastIsPartial={partialToday}
+              variant="light"
             />
-            <StatTile
-              size="lg"
-              label="Oturum"
-              value={formatNumber(ga4.sessions)}
+            <ShareChart
+              title="Ziyaretçiler nereden geldi? (oturum)"
+              data={channelRows}
+              total={ga4.sessions}
               delta={pctDelta(ga4.sessions, prev, "sessions", compareOn)}
             />
-            <StatTile
-              size="lg"
-              label="Ort. oturum süresi"
-              value={formatDuration(ga4.averageSessionDuration)}
-              delta={pctDelta(
-                ga4.averageSessionDuration,
-                prev,
-                "averageSessionDuration",
-                compareOn,
-              )}
-            />
           </div>
-          <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-panel-md border border-panel-border bg-panel-border sm:grid-cols-3">
-            {(
-              [
-                ...(hasKeyEvents
-                  ? [["Dönüşüm oranı", `${formatNumber(convRate, 2)}%`] as const]
-                  : []),
-                ["Çıkma oranı", `${formatNumber(bounce, 1)}%`] as const,
-                [
-                  "Sayfa / oturum",
-                  formatNumber(ga4.screenPageViewsPerSession, 1),
-                ] as const,
-              ] as const
-            ).map(([k, v]) => (
-              <div key={k} className="bg-panel-surface px-4 py-3">
-                <dt className="text-xs text-panel-fg-secondary">{k}</dt>
-                <dd className="mt-1 text-lg font-semibold tabular-nums text-panel-fg">
-                  {v}
-                </dd>
-              </div>
-            ))}
-          </dl>
-          {ecommerce && ga4.purchaseRevenue != null ? (
-            <div className="grid gap-4 sm:grid-cols-2">
-              <StatTile
-                label="Satın alma geliri"
-                value={formatTry(ga4.purchaseRevenue, tenant.currency)}
-                delta={
-                  compareOn && prev?.purchaseRevenue != null
-                    ? deltaPct(ga4.purchaseRevenue, prev.purchaseRevenue)
-                    : null
-                }
-              />
-              {ga4.transactions != null ? (
-                <StatTile
-                  label="Sipariş sayısı"
-                  value={formatNumber(ga4.transactions)}
-                  delta={
-                    compareOn && prev?.transactions != null
-                      ? deltaPct(ga4.transactions, prev.transactions)
-                      : null
-                  }
-                />
-              ) : null}
-            </div>
-          ) : null}
 
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="gap-4 md:columns-2 [&>*]:mb-4 [&>*]:break-inside-avoid">
+            {landingRows.some((r) => r.value > 0) ? (
+              <BarList title="En çok ziyaret edilen açılış sayfaları" data={landingRows} color="var(--panel-ga4)" max={8} />
+            ) : null}
             {hasKeyEvents ? (
-              <LabeledBarChart
-                title="Kanallara göre anahtar etkinlik"
-                data={channelRows.map((c) => ({
-                  name: c.name,
-                  value: Math.round(c.conversions),
-                }))}
-                layout="horizontal"
-                variant="light"
-                color="var(--panel-ga4)"
-                max={8}
-              />
+              <>
+                <BarList title="Anahtar etkinlikler" data={keyEventRows} color="var(--panel-ga4)" />
+                <BarList
+                  title="Kanallara göre anahtar etkinlik"
+                  data={channelRows.map((c) => ({ name: c.name, value: Math.round(c.conversions) }))}
+                  color="var(--panel-ga4)"
+                  max={8}
+                />
+              </>
             ) : (
               <EmptyState
                 title="Dönüşüm ölçümü yok"
                 description="Web sitesinde henüz dönüşüm ölçülmüyor. Ölçüm kurulumu tamamlanınca burada görünecek."
               />
             )}
-            {landingRows.some((r) => r.value > 0) ? (
-              <LabeledBarChart
-                title="En çok ziyaret edilen açılış sayfaları"
-                data={landingRows}
-                layout="horizontal"
-                variant="light"
-                color="var(--panel-ga4)"
-                max={8}
-              />
-            ) : null}
           </div>
-
-          {hasKeyEvents ? (
-            <LabeledBarChart
-              title="Anahtar etkinlikler"
-              data={keyEventRows}
-              layout="horizontal"
-              variant="light"
-              color="var(--panel-ga4)"
-              max={10}
-            />
-          ) : null}
         </>
       )}
     </div>

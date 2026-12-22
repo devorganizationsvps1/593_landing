@@ -1,15 +1,12 @@
-import { Suspense } from "react";
 import { headers } from "next/headers";
-import PeriodFilterBar from "@/components/panel/PeriodFilterBar";
 import { EmptyState } from "@/components/panel/ds/EmptyState";
-import {
-  AiPlatformBarChart,
-  GscQueryBarChart,
-  GscTrendChart,
-} from "@/components/panel/charts";
-import { KPICard, DataTable } from "@/components/panel/ds";
+import { MetricsCard, PageSection, PageToolbar, PanelCard } from "@/components/panel/brand/BrandUi";
+import ExpandableTable from "@/components/panel/brand/ExpandableTable";
+import { GscTrendChart } from "@/components/panel/charts";
+import { DataTable } from "@/components/panel/ds";
+import { ShareChart } from "@/components/panel/ds/viz";
 import { resolvePanelTenant } from "@/lib/panel/data";
-import { formatNumber } from "@/lib/panel/format";
+import { formatNumber, formatRate } from "@/lib/panel/format";
 import { resolvePanelDateRange } from "@/lib/panel/period";
 import {
   fetchSearchConsoleQuery,
@@ -74,10 +71,6 @@ function mockDailyForRange(fromYmd: string, toYmd: string): GscRow[] {
     i++;
   }
   return rows;
-}
-
-function shortQuery(q: string, max = 18): string {
-  return q.length > max ? `${q.slice(0, max - 1)}…` : q;
 }
 
 function formatDayLabel(ymd: string): string {
@@ -214,38 +207,12 @@ export default async function SearchConsolePage({
     impressions: r.impressions,
   }));
 
-  const topQueries = [...queryRows]
-    .sort((a, b) => b.clicks - a.clicks)
-    .slice(0, 10)
-    .map((r) => ({
-      name: shortQuery(r.keys[0] ?? "(boş)"),
-      clicks: r.clicks,
-      impressions: r.impressions,
-    }));
-
   const hasData = queryRows.length > 0 || dailyRows.length > 0;
   const aiCandidateQueries = extractAiCandidateQueries(queryRows, 25);
 
-  const aiPlatformChartData = (aiTraffic?.platforms ?? []).map((p) => ({
-    name: p.label,
-    sessions: p.sessions,
-    conversions: p.conversions,
-  }));
-
   return (
-    <div className="space-y-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight text-panel-fg">
-          SEO - GEO
-        </h1>
-        <p className="mt-1 text-sm text-panel-fg-secondary">
-          {range.label} · Google arama (SEO) ve üretken yapay zeka aramaları (GEO)
-        </p>
-      </header>
-
-      <Suspense fallback={null}>
-        <PeriodFilterBar label={range.label} />
-      </Suspense>
+    <div className="space-y-5">
+      <PageToolbar label={range.label} showCompare={false} />
 
       {!ready ? (
         <EmptyState
@@ -258,71 +225,20 @@ export default async function SearchConsolePage({
           description="Seçilen tarih aralığında Google arama verisi bulunamadı."
         />
       ) : (
-        <section className="space-y-5">
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            <KPICard
-              tier={1}
-              metricKey="gscClicks"
-              kind="count"
-              accent="var(--panel-google)"
-              value={formatNumber(periodClicks)}
-              hint={
-                <span className="text-xs text-panel-fg-secondary">
-                  {queryRows.length} sorgu satırı
-                </span>
-              }
-              goodDirection="up"
-            />
-            <KPICard
-              tier={1}
-              metricKey="gscImpressions"
-              kind="count"
-              accent="var(--panel-google)"
-              value={formatNumber(periodImpr)}
-              goodDirection="neutral"
-            />
-            <KPICard
-              tier={1}
-              metricKey="gscCtr"
-              kind="rate"
-              accent="var(--panel-google)"
-              value={`${formatNumber(avgCtr * 100, 2)}%`}
-              goodDirection="up"
-            />
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <KPICard
-              tier={2}
-              metricKey="gscPosition"
-              kind="count"
-              value={formatNumber(avgPos, 1)}
-              hint={
-                <span className="text-xs text-panel-fg-secondary">
-                  Gösterim ağırlıklı
-                </span>
-              }
-              goodDirection="down"
-            />
-          </div>
-
-          <div className="grid gap-4 lg:grid-cols-2">
-            <div className="rounded-panel-lg border border-panel-border bg-panel-surface p-4">
-              <p className="mb-3 text-sm font-semibold text-panel-fg">
-                Günlük tıklama · gösterim
-              </p>
-              <GscTrendChart data={trendData} />
-            </div>
-            <div className="rounded-panel-lg border border-panel-border bg-panel-surface p-4">
-              <p className="mb-3 text-sm font-semibold text-panel-fg">
-                En çok tıklanan sorgular
-              </p>
-              <GscQueryBarChart data={topQueries} />
-            </div>
-          </div>
-
+        <PageSection title="Google arama (SEO)">
+          <MetricsCard
+            main={[
+              { label: "Tıklama", metricKey: "gscClicks", value: formatNumber(periodClicks), hint: `${queryRows.length} sorgu` },
+              { label: "Gösterim", metricKey: "gscImpressions", value: formatNumber(periodImpr) },
+              { label: "Ort. CTR", metricKey: "gscCtr", value: formatRate(avgCtr * 100) },
+              { label: "Ort. konum", metricKey: "gscPosition", value: formatNumber(avgPos, 1), hint: "Düşük sayı daha iyi" },
+            ]}
+          />
+          <PanelCard title="Günlük tıklama ve gösterim">
+            <GscTrendChart data={trendData} />
+          </PanelCard>
           {queryRows.length > 0 ? (
-            <DataTable
+            <ExpandableTable
               headers={[
                 "Sorgu",
                 {
@@ -343,80 +259,51 @@ export default async function SearchConsolePage({
                 },
               ]}
               numericCols={[1, 2, 3, 4]}
-            >
-              {queryRows.slice(0, 40).map((r) => (
+              rows={queryRows.slice(0, 40).map((r) => (
                 <tr key={r.keys.join("|")}>
                   <td className="font-medium text-panel-fg">{r.keys[0]}</td>
                   <td className="num">{formatNumber(r.clicks)}</td>
                   <td className="num">{formatNumber(r.impressions)}</td>
-                  <td className="num">{formatNumber(r.ctr * 100, 2)}%</td>
+                  <td className="num">{formatRate(r.ctr * 100)}</td>
                   <td className="num">{formatNumber(r.position, 1)}</td>
                 </tr>
               ))}
-            </DataTable>
+            />
           ) : null}
-        </section>
+        </PageSection>
       )}
 
       {/* Üretken Yapay Zeka Aramaları (GEO) */}
-      <section className="space-y-5 border-t border-panel-border pt-6">
-        <header>
-          <h2 className="text-lg font-semibold tracking-tight text-panel-fg">
-            Üretken yapay zeka aramaları (GEO)
-          </h2>
-          <p className="mt-1 text-sm text-panel-fg-secondary">
-            ChatGPT, Perplexity, Gemini, Claude ve diğer yapay zeka kaynaklarından gelen trafik ile AI Overview adayı sorgular
-          </p>
-        </header>
-
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <KPICard
-            tier={1}
-            metricKey="aiSessions"
-            kind="count"
-            accent="#7c3aed"
-            value={aiTraffic ? formatNumber(aiTraffic.totalSessions) : "—"}
-            hint={
-              <span className="text-xs text-panel-fg-secondary">
-                {aiTraffic
-                  ? `${aiTraffic.platforms.length} aktif platform`
-                  : aiMode === "no_ga4"
-                    ? "GA4 bağlantısı bekleniyor"
-                    : "Veri alınamadı"}
-              </span>
-            }
-            goodDirection="up"
-          />
-          <KPICard
-            tier={1}
-            metricKey="aiUsers"
-            kind="count"
-            accent="#7c3aed"
-            value={aiTraffic ? formatNumber(aiTraffic.totalUsers) : "—"}
-            goodDirection="up"
-          />
-          <KPICard
-            tier={1}
-            metricKey="aiConversions"
-            kind="count"
-            accent="#10b981"
-            value={aiTraffic ? formatNumber(aiTraffic.totalConversions) : "—"}
-            goodDirection="up"
-          />
-          <KPICard
-            tier={1}
-            metricKey="aiCandidateQueries"
-            kind="count"
-            accent="#7c3aed"
-            value={formatNumber(aiCandidateQueries.length)}
-            hint={
-              <span className="text-xs text-panel-fg-secondary">
-                Soru &amp; uzun kuyruk sorgular
-              </span>
-            }
-            goodDirection="up"
-          />
-        </div>
+      <PageSection
+        title="Yapay zeka aramaları (GEO)"
+        note="ChatGPT, Perplexity, Gemini, Claude ve diğer yapay zeka kaynaklarından gelen ziyaretler."
+      >
+        <MetricsCard
+          main={[
+            {
+              label: "Yapay zeka oturumu",
+              metricKey: "aiSessions",
+              value: aiTraffic ? formatNumber(aiTraffic.totalSessions) : null,
+              hint: aiTraffic
+                ? `${aiTraffic.platforms.length} aktif platform`
+                : aiMode === "no_ga4"
+                  ? "GA4 bağlantısı bekleniyor"
+                  : "Veri alınamadı",
+            },
+            { label: "Kullanıcı", metricKey: "aiUsers", value: aiTraffic ? formatNumber(aiTraffic.totalUsers) : null },
+            {
+              label: "Dönüşüm",
+              metricKey: "aiConversions",
+              value: aiTraffic ? formatNumber(aiTraffic.totalConversions) : null,
+            },
+            {
+              label: "AI Overview adayı sorgu",
+              metricKey: "aiCandidateQueries",
+              value: formatNumber(aiCandidateQueries.length),
+              hint: "Soru ve uzun kuyruk sorgular",
+            },
+          ]}
+        />
 
         {aiMode === "no_ga4" ? (
           <EmptyState
@@ -429,14 +316,12 @@ export default async function SearchConsolePage({
             description="GA4 bağlantısından üretken yapay zeka oturumları çekilirken bir hata oluştu."
           />
         ) : aiTraffic && aiTraffic.platforms.length > 0 ? (
-          <div className="grid gap-4 lg:grid-cols-2">
-            <div className="rounded-panel-lg border border-panel-border bg-panel-surface p-4">
-              <p className="mb-3 text-sm font-semibold text-panel-fg">
-                Platform bazlı yapay zeka oturumları
-              </p>
-              <AiPlatformBarChart data={aiPlatformChartData} />
-            </div>
-
+          <div className="grid items-start gap-4 lg:grid-cols-2">
+            <ShareChart
+              title="Platformlara göre oturum"
+              data={aiTraffic.platforms.map((p) => ({ name: p.label, value: p.sessions }))}
+              maxSlices={aiTraffic.platforms.length}
+            />
             <DataTable
               headers={["Yapay zeka platformu", "Oturum", "Kullanıcı", "Dönüşüm"]}
               numericCols={[1, 2, 3]}
@@ -459,15 +344,14 @@ export default async function SearchConsolePage({
         )}
 
         {aiTraffic && aiTraffic.landings.length > 0 ? (
-          <div className="space-y-2">
+          <div className="space-y-2 pt-2">
             <h3 className="text-sm font-semibold text-panel-fg">
               Yapay zekadan en çok ziyaret edilen sayfalar
             </h3>
-            <DataTable
+            <ExpandableTable
               headers={["İniş sayfası", "Oturum", "Kullanıcı", "Dönüşüm"]}
               numericCols={[1, 2, 3]}
-            >
-              {aiTraffic.landings.map((l) => (
+              rows={aiTraffic.landings.map((l) => (
                 <tr key={l.path}>
                   <td className="font-medium text-panel-fg">{l.path}</td>
                   <td className="num">{formatNumber(l.sessions)}</td>
@@ -475,16 +359,16 @@ export default async function SearchConsolePage({
                   <td className="num">{formatNumber(l.conversions)}</td>
                 </tr>
               ))}
-            </DataTable>
+            />
           </div>
         ) : null}
 
         {aiCandidateQueries.length > 0 ? (
-          <div className="space-y-2">
+          <div className="space-y-2 pt-2">
             <h3 className="text-sm font-semibold text-panel-fg">
               AI Overview adayı sorgular (soru &amp; uzun kuyruk)
             </h3>
-            <DataTable
+            <ExpandableTable
               headers={[
                 "Sorgu",
                 "Tip",
@@ -494,25 +378,24 @@ export default async function SearchConsolePage({
                 { key: "pos", label: "Konum", metricKey: "gscPosition" },
               ]}
               numericCols={[2, 3, 4, 5]}
-            >
-              {aiCandidateQueries.map((q) => (
+              rows={aiCandidateQueries.map((q) => (
                 <tr key={q.query}>
                   <td className="font-medium text-panel-fg">{q.query}</td>
                   <td>
-                    <span className="inline-flex rounded-full bg-violet-500/10 px-2 py-0.5 text-xs font-medium text-violet-700 dark:text-violet-300">
+                    <span className="inline-flex rounded-full bg-violet-500/10 px-2 py-0.5 text-xs font-medium text-violet-700">
                       {q.kind}
                     </span>
                   </td>
                   <td className="num">{formatNumber(q.clicks)}</td>
                   <td className="num">{formatNumber(q.impressions)}</td>
-                  <td className="num">{formatNumber(q.ctr * 100, 2)}%</td>
+                  <td className="num">{formatRate(q.ctr * 100)}</td>
                   <td className="num">{formatNumber(q.position, 1)}</td>
                 </tr>
               ))}
-            </DataTable>
+            />
           </div>
         ) : null}
-      </section>
+      </PageSection>
     </div>
   );
 }

@@ -1,26 +1,61 @@
 "use client";
 
-import { useMemo, useState } from "react";
+/**
+ * Meta kontrol satırları: kampanya → set → reklam. Üç seviye aynı satır düzenini
+ * kullanır; satır açılınca teşhis, metrikler, kitle ve alt seviye gelir.
+ */
+import { useMemo, useState, type ReactNode } from "react";
+import { ChevronDown, ExternalLink } from "lucide-react";
+import { Card, dash, Delta, pct, ShareMeter, unitMoney } from "@/components/panel/ads-control/ControlParts";
 import {
+  DECISION_CLASS,
+  FindingBlock,
+  SeverityLabel,
+  dashOr,
+  metaAdsUrl,
+} from "@/components/panel/ads-control/ControlUi";
+import { toolChip } from "@/components/panel/ds/buttons";
+import { formatYmdTr } from "@/lib/date/tr";
+import {
+  CREATIVE_FORMAT_LABEL,
   DESTINATION_LABEL,
+  destinationTypeLabel,
+  objectiveLabel,
+  optimizationLabel,
   readsAsPurchase,
+  VERDICT_LABEL,
+  type AdDestination,
+  type AdGoal,
+  type Metrics,
   type PurchaseRow,
   type TenantKind,
+  type Verdict,
 } from "@/lib/panel/ads-control/core";
-import type {
-  ControlCampaign,
-  ControlCreative,
-  ControlRow,
-} from "@/lib/panel/ads-control/load";
-import { outcomeLabel } from "@/lib/panel/ads-control/outcome-label";
-import { formatNumber, formatTry } from "@/lib/panel/format";
-import { DECISION_LABEL } from "@/lib/panel/ads-control/rules";
+import type { ControlCreative, ControlRow, ControlTopAudience } from "@/lib/panel/ads-control/load";
+import type { MetaTree } from "@/lib/panel/ads-control/meta-tree";
+import { outcomeLabel, type OutcomeLabel } from "@/lib/panel/ads-control/outcome-label";
+import { DECISION_LABEL, type CampaignDecision } from "@/lib/panel/ads-control/rules";
+import { formatConv, formatNumber, formatTry } from "@/lib/panel/format";
+
+export type MetaLevel = "campaign" | "adset" | "ad";
+type Row = ControlRow & {
+  decision?: CampaignDecision;
+  decisionReason?: string;
+  thumbnailUrl?: string | null;
+};
+
+const VERDICT_CLASS: Record<Verdict, string> = {
+  good: "bg-emerald-50 text-emerald-800 ring-emerald-200",
+  watch: "bg-amber-50 text-amber-900 ring-amber-200",
+  bad: "bg-red-50 text-red-700 ring-red-200",
+  insufficient: "bg-zinc-100 text-zinc-600 ring-zinc-200",
+};
+
+const isWarning = (f: { severity: string }) => f.severity === "critical" || f.severity === "warning";
+export const warningCount = (r: ControlRow) => r.findings.filter(isWarning).length;
 
 /** Meta effective_status → kısa TR etiket; ACTIVE/boş → null. */
-function deliveryBadge(
-  status: string | undefined,
-): { label: string; warn?: boolean } | null {
-  if (!status || status === "ACTIVE") return null;
+function deliveryBadge(status: string | undefined): { label: string; warn?: boolean } | null {
   switch (status) {
     case "PAUSED":
       return { label: "Kapalı" };
@@ -40,7 +75,7 @@ function deliveryBadge(
   }
 }
 
-function toPurchaseRow(r: ControlRow): PurchaseRow {
+export function asPurchaseRow(r: ControlRow): PurchaseRow {
   return {
     id: r.id,
     campaignId: r.campaignId,
@@ -54,403 +89,462 @@ function toPurchaseRow(r: ControlRow): PurchaseRow {
   };
 }
 
-function readKind(row: ControlRow, parents: readonly PurchaseRow[], tenantKind: TenantKind): TenantKind {
-  if (tenantKind === "ecommerce" || row.goal !== "sales") return tenantKind;
-  return readsAsPurchase(toPurchaseRow(row), parents) ? "ecommerce" : "lead";
+function structureText(r: ControlRow): string {
+  const parts = [
+    objectiveLabel(r.structure.objective),
+    optimizationLabel(r.structure.optimizationGoal),
+    r.structure.destinationType
+      ? destinationTypeLabel(r.structure.destinationType)
+      : r.destination !== "unknown"
+        ? DESTINATION_LABEL[r.destination]
+        : "–",
+  ].filter((p) => p !== "–");
+  const tail = `${r.structure.inferred ? " (tahmin)" : ""}${r.structure.mixed ? " · karma yapı" : ""}`;
+  return parts.length ? `${parts.join(" → ")}${tail}` : `Yapı bilinmiyor${tail}`;
 }
 
-function MetricStrip({
-  row,
-  kind,
-  currency,
-}: {
-  row: ControlRow;
-  kind: TenantKind;
-  currency: string;
-}) {
-  const t = row.totals;
-  const out = outcomeLabel(kind, row.destination, t, currency, row.goal, row.structure.mixed);
-  const items = [
-    { label: "Harcama", value: formatTry(t.spend, currency) },
-    { label: "Tıklama", value: formatNumber(t.clicks) },
-    ...(t.reach > 0
-      ? [{ label: "Erişim", value: formatNumber(t.reach) }]
-      : []),
-    { label: out.resultLabel, value: out.resultValue },
-    { label: out.yieldLabel, value: out.yieldValue },
-  ];
-  return (
-    <dl className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-lg bg-zinc-50 px-2.5 py-1.5">
-      {items.map((it) => (
-        <div key={it.label} className="flex items-baseline gap-1.5">
-          <dt className="text-[10px] font-medium uppercase tracking-wide text-zinc-400">
-            {it.label}
-          </dt>
-          <dd className="text-[12px] font-semibold tabular-nums text-zinc-900">
-            {it.value}
-          </dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
+/** Trafikte ziyaret maliyeti: LPV varsa LPV, yoksa bağlantı tıklaması. */
+export const visitCost = (m: Metrics) => m.cpLpv ?? m.linkCpc;
 
-function AdCard({
-  ad,
-  kind,
-  currency,
-}: {
-  ad: ControlCreative;
-  kind: TenantKind;
-  currency: string;
-}) {
-  const t = ad.totals;
-  const out = outcomeLabel(kind, ad.destination, t, currency, ad.goal);
-  const off = deliveryBadge(ad.effectiveStatus);
-  return (
-    <article
-      className={[
-        "w-[11.5rem] shrink-0 overflow-hidden rounded-xl border bg-white sm:w-[13rem]",
-        off ? "border-zinc-300 opacity-80" : "border-zinc-200",
-      ].join(" ")}
-    >
-      <div className="relative aspect-[4/5] bg-zinc-100">
-        {ad.thumbnailUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={ad.thumbnailUrl}
-            alt=""
-            loading="lazy"
-            className={[
-              "h-full w-full object-cover",
-              off ? "grayscale" : "",
-            ].join(" ")}
-          />
-        ) : (
-          <div className="flex h-full items-center justify-center text-xs text-zinc-400">
-            Kreatif
-          </div>
-        )}
-        {off ? (
-          <span
-            className={[
-              "absolute left-2 top-2 rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-white",
-              off.warn ? "bg-amber-600" : "bg-zinc-800",
-            ].join(" ")}
-          >
-            {off.label}
-          </span>
-        ) : (
-          <span className="absolute left-2 top-2 rounded-md bg-emerald-600 px-1.5 py-0.5 text-[10px] font-medium text-white">
-            {DESTINATION_LABEL[ad.destination]}
-          </span>
-        )}
-      </div>
-      <div className="space-y-1 p-2.5">
-        <p
-          className="line-clamp-2 text-xs font-semibold leading-snug text-zinc-900"
-          title={ad.name}
-        >
-          {ad.name}
-        </p>
-        {off ? (
-          <p className="text-[10px] font-medium text-zinc-500">
-            {DESTINATION_LABEL[ad.destination]} · yayında değil
-          </p>
-        ) : null}
-        <p className="text-[11px] text-zinc-500">
-          {out.resultLabel}: {out.resultValue} · {out.yieldValue}
-        </p>
-        <p className="text-[11px] font-medium tabular-nums text-zinc-900">
-          {formatTry(t.spend, currency)}
-        </p>
-      </div>
-    </article>
-  );
-}
+type Col = { head: string; cell: (r: ControlRow) => ReactNode };
 
-type TreeSet = ControlRow & { ads: ControlCreative[] };
-type TreeCampaign = ControlCampaign & { adsets: TreeSet[] };
-
-function buildTree(
-  campaigns: ControlCampaign[],
-  adsets: ControlRow[],
-  ads: ControlCreative[],
-): TreeCampaign[] {
-  const adsByAdsetId = new Map<string, ControlCreative[]>();
-  const adsByAdsetName = new Map<string, ControlCreative[]>();
-  for (const ad of ads) {
-    const id = ad.adsetId;
-    if (id) {
-      const list = adsByAdsetId.get(id) ?? [];
-      list.push(ad);
-      adsByAdsetId.set(id, list);
-    }
-    const byName = adsByAdsetName.get(ad.parent) ?? [];
-    byName.push(ad);
-    adsByAdsetName.set(ad.parent, byName);
-  }
-
-  const setsByCampaignName = new Map<string, ControlRow[]>();
-  const setsByCampaignId = new Map<string, ControlRow[]>();
-  for (const s of adsets) {
-    const byName = setsByCampaignName.get(s.parent) ?? [];
-    byName.push(s);
-    setsByCampaignName.set(s.parent, byName);
-    if (s.campaignId) {
-      const byId = setsByCampaignId.get(s.campaignId) ?? [];
-      byId.push(s);
-      setsByCampaignId.set(s.campaignId, byId);
-    }
-  }
-
-  return campaigns
-    .map((c) => {
-      const rawSets =
-        (c.id ? setsByCampaignId.get(c.id) : undefined) ??
-        setsByCampaignName.get(c.name) ??
-        [];
-      const seen = new Set<string>();
-      const adsetsForCamp: TreeSet[] = rawSets
-        .filter((s) => {
-          if (seen.has(s.id)) return false;
-          seen.add(s.id);
-          return true;
-        })
-        .map((s) => {
-          const list =
-            (s.id ? adsByAdsetId.get(s.id) : undefined) ??
-            adsByAdsetName.get(s.name) ??
-            [];
-          const uniq = new Map<string, ControlCreative>();
-          for (const a of list) uniq.set(a.id, a);
-          return {
-            ...s,
-            ads: [...uniq.values()].sort(
-              (a, b) => b.totals.spend - a.totals.spend,
-            ),
-          };
-        })
-        .sort((a, b) => b.totals.spend - a.totals.spend);
-      return { ...c, adsets: adsetsForCamp };
-    })
-    .sort((a, b) => b.totals.spend - a.totals.spend);
-}
-
-/** Meta kontrol: kampanya → set → reklam hiyerarşisi (marka panel B kısmı). */
-export function ControlHierarchy({
-  campaigns,
-  adsets,
-  ads,
-  kind,
-  currency,
-}: {
-  campaigns: ControlCampaign[];
-  adsets: ControlRow[];
-  ads: ControlCreative[];
-  kind: TenantKind;
-  currency: string;
-}) {
-  const tree = useMemo(
-    () => buildTree(campaigns, adsets, ads),
-    [campaigns, adsets, ads],
-  );
-  const purchaseParents = useMemo(() => campaigns.map(toPurchaseRow), [campaigns]);
-  const kindOf = (row: ControlRow) => readKind(row, purchaseParents, kind);
-  const [open, setOpen] = useState<Set<string>>(
-    () => new Set(tree.map((c) => c.id)),
-  );
-
-  if (tree.length === 0) {
-    return (
-      <p className="rounded-lg border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm text-zinc-600">
-        Bu dönemde hiyerarşi için kampanya yok.
-      </p>
-    );
-  }
-
-  const toggle = (id: string) => {
-    setOpen((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+/** Tablo sütunları hedefe göre: satış satırına ROAS/CPA, trafik satırına ziyaret maliyeti. */
+function goalColumns(goal: AdGoal, kind: TenantKind, cur: string, destination: AdDestination): Col[] {
+  const money = (n: number) => unitMoney(n, cur);
+  const freq: Col = {
+    head: "Sıklık",
+    cell: (r) => (
+      <>
+        {dash(r.metrics.frequency, (n) => formatNumber(n, 2))}
+        <Delta cur={r.metrics.frequency} prev={r.prevMetrics?.frequency ?? null} inverse />
+      </>
+    ),
   };
+  if (goal === "sales") {
+    const cpa: Col = {
+      head: "CPA",
+      cell: (r) => (
+        <>
+          {dash(r.metrics.cpa, money)}
+          <Delta cur={r.metrics.cpa} prev={r.prevMetrics?.cpa ?? null} inverse />
+        </>
+      ),
+    };
+    const conv: Col = {
+      head:
+        destination === "messaging"
+          ? "Mesaj"
+          : destination === "form"
+            ? "Form lead"
+            : kind === "ecommerce"
+              ? "Satın alma"
+              : "Mesaj / Form",
+      cell: (r) => {
+        if (r.destination === "messaging")
+          return formatConv(r.totals.messagingStarts || r.totals.conversions);
+        if (r.destination === "form")
+          return formatConv(r.totals.formLeads || r.totals.conversions);
+        const msg = r.totals.messagingStarts;
+        const form = r.totals.formLeads;
+        if (msg > 0 || form > 0) {
+          return `${msg > 0 ? `${formatConv(msg)} mesaj` : ""}${msg > 0 && form > 0 ? " · " : ""}${form > 0 ? `${formatConv(form)} form` : ""}`;
+        }
+        return formatConv(r.totals.conversions);
+      },
+    };
+    const cvr: Col = { head: "Dönüşüm oranı", cell: (r) => pct(r.metrics.cvr) };
+    // Site e-ticaret ROAS; mesaj/form her zaman CPA (satın alma hunisi yok).
+    return kind === "ecommerce" && destination !== "messaging" && destination !== "form"
+      ? [
+          {
+            head: "ROAS",
+            cell: (r) => (
+              <>
+                {dash(r.metrics.roas, (n) => `${formatNumber(n, 2)}x`)}
+                <Delta cur={r.metrics.roas} prev={r.prevMetrics?.roas ?? null} />
+              </>
+            ),
+          },
+          conv,
+          cpa,
+          cvr,
+          freq,
+        ]
+      : [cpa, conv, cvr, freq];
+  }
+  if (goal === "traffic") {
+    return [
+      { head: "Web ziyaret mal.", cell: (r) => <>{dash(visitCost(r.metrics), money)}<Delta cur={visitCost(r.metrics)} prev={r.prevMetrics ? visitCost(r.prevMetrics) : null} inverse /></> },
+      { head: "Ziyaret (LPV)", cell: (r) => formatNumber(r.totals.lpv) },
+      { head: "Sayfaya ulaşma", cell: (r) => pct(r.metrics.lpvRate, 0) },
+      { head: "Bağl. tıklama mal.", cell: (r) => dash(r.metrics.linkCpc, money) },
+      freq,
+    ];
+  }
+  if (goal === "profile") {
+    return [
+      { head: "IG ziyaret mal.", cell: (r) => <>{dash(r.metrics.linkCpc, money)}<Delta cur={r.metrics.linkCpc} prev={r.prevMetrics?.linkCpc ?? null} inverse /></> },
+      { head: "IG ziyareti", cell: (r) => formatNumber(r.totals.linkClicks) },
+      { head: "Bağlantı CTR", cell: (r) => pct(r.metrics.linkCtr) },
+      { head: "Etkileşim", cell: (r) => pct(r.metrics.engagementRate) },
+      freq,
+    ];
+  }
+  return [
+    { head: "CPM", cell: (r) => <>{dash(r.metrics.cpm, money)}<Delta cur={r.metrics.cpm} prev={r.prevMetrics?.cpm ?? null} inverse /></> },
+    { head: "Gösterim", cell: (r) => formatNumber(r.totals.impressions) },
+    freq,
+  ];
+}
+
+function audienceShareLine(
+  items: Array<{ label: string; share: number }>,
+  n = 3,
+): string {
+  return items
+    .filter((s) => s.share >= 0.5)
+    .slice(0, n)
+    .map((s) => `${s.label} %${formatNumber(s.share, 0)}`)
+    .join(" · ");
+}
+
+
+/** Satış satırı satın alma mı lead mi okunur (lead markada da satış kampanyası olabilir). */
+export function rowKind(row: ControlRow, campaigns: readonly PurchaseRow[], tenantKind: TenantKind): TenantKind {
+  if (tenantKind === "ecommerce" || row.goal !== "sales") return tenantKind;
+  return readsAsPurchase(asPurchaseRow(row), campaigns) ? "ecommerce" : "lead";
+}
+
+/**
+ * Sonuç maliyetinin önceki döneme farkı. Yalnızca gösterilen değerle aynı ölçüt
+ * varsa yazılır; farklı tabandan hesaplanan değişim gösterilmez.
+ */
+function YieldDelta({ row, out }: { row: ControlRow; out: OutcomeLabel }) {
+  const { metrics: m, prevMetrics: p } = row;
+  if (!p || out.yieldSort == null) return null;
+  const shown = Math.abs(out.yieldSort);
+  const keys: Array<"roas" | "cpa" | "cpLpv" | "linkCpc" | "cpm"> =
+    out.yieldSort < 0 ? ["roas"] : row.goal === "sales" ? ["cpa"] : row.goal === "other" ? ["cpm"] : ["cpLpv", "linkCpc"];
+  const key = keys.find((k) => m[k] != null && Math.abs(m[k] - shown) <= shown * 0.005);
+  return key ? <Delta cur={m[key]} prev={p[key]} inverse={key !== "roas"} /> : null;
+}
+
+function Labelled({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <dt className="text-[11px] text-zinc-500">{label}</dt>
+      <dd className="mt-0.5 text-sm font-medium tabular-nums text-zinc-900">{children}</dd>
+    </div>
+  );
+}
+
+function Audience({ audience }: { audience: ControlTopAudience }) {
+  const { age, gender, placement, device } = audience.segments;
+  const rows = [
+    { label: "Yaş", text: audienceShareLine(age) },
+    { label: "Cinsiyet", text: audienceShareLine(gender) },
+    { label: "Yerleşim", text: audienceShareLine(placement, 2) },
+    { label: "Cihaz", text: audienceShareLine(device, 2) },
+  ].filter((r) => r.text);
+  const shown = rows.length > 0 ? rows : audience.summary ? [{ label: "Kitle", text: audience.summary }] : [];
+  if (shown.length === 0) return null;
+  return (
+    <div>
+      <p className="text-xs font-semibold text-zinc-900">Harcamanın gittiği kitle</p>
+      <dl className="mt-2 grid gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-4">
+        {shown.map((r) => (
+          <Labelled key={r.label} label={r.label}>{r.text}</Labelled>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+type Shared = {
+  campaigns: readonly PurchaseRow[];
+  kind: TenantKind;
+  currency: string;
+  metaAccountId: string | null;
+  tree: MetaTree;
+  /** Pay çubuğunun rengi; özet şeridindeki renkle aynı. */
+  color: string;
+};
+
+const CHANGE_LABEL = { creative: "Kreatif", structure: "Yapı", meta: "Güncelleme" } as const;
+
+/** Açılan bölüm: teşhisler, hedefe özel metrikler, yapı, kitle ve son değişiklik. */
+function RowDetail({ row: r, level, shared }: { row: Row; level: MetaLevel; shared: Shared }) {
+  const kind = rowKind(r, shared.campaigns, shared.kind);
+  const url = metaAdsUrl({ accountId: shared.metaAccountId, level, entityId: r.id });
+  const w = r.changeWindow;
+  return (
+    <div className="space-y-5">
+      {warningCount(r) > 0 ? (
+        <FindingBlock
+          findings={r.findings}
+          extrasOpts={{
+            ctr: r.metrics.ctrEff,
+            prevCtr: r.prevMetrics?.ctrEff ?? null,
+            frequency: r.metrics.frequency,
+            prevFrequency: r.prevMetrics?.frequency ?? null,
+            cpm: r.metrics.cpm,
+            prevCpm: r.prevMetrics?.cpm ?? null,
+            remarketing: false,
+          }}
+        />
+      ) : (
+        <p className="text-sm text-zinc-600">
+          {r.assessment.reasons.length > 0 ? r.assessment.reasons.join(" · ") : "Kritik teşhis yok."}
+        </p>
+      )}
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-[repeat(auto-fit,minmax(7rem,1fr))]">
+        {goalColumns(r.goal, kind, shared.currency, r.destination).map((c) => (
+          <Labelled key={c.head} label={c.head}>{c.cell(r)}</Labelled>
+        ))}
+        <Labelled label="Tıklama">{formatNumber(r.totals.clicks)}</Labelled>
+        {r.totals.reach > 0 ? <Labelled label="Erişim">{formatNumber(r.totals.reach)}</Labelled> : null}
+      </dl>
+      {r.topAudience ? <Audience audience={r.topAudience} /> : null}
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-xs text-zinc-600">
+        <p>
+          {structureText(r)}
+          {w
+            ? ` · Son değişiklik ${formatYmdTr(w.at)}${w.since ? "+" : ""} (${CHANGE_LABEL[w.kind]})`
+            : " · Değişiklik tarihi yok"}
+        </p>
+        {url ? (
+          <a
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 font-semibold text-[#0866FF] hover:underline"
+          >
+            Meta&apos;da aç
+            <ExternalLink className="size-3.5" aria-hidden />
+          </a>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function Thumb({ row }: { row: Row }) {
+  return row.thumbnailUrl ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={row.thumbnailUrl} alt="" loading="lazy" className="h-20 w-16 shrink-0 rounded-lg bg-zinc-100 object-cover" />
+  ) : (
+    <span className="flex h-20 w-16 shrink-0 items-center justify-center rounded-lg bg-zinc-100 px-1 text-center text-[11px] text-zinc-500">
+      {CREATIVE_FORMAT_LABEL[row.format]}
+    </span>
+  );
+}
+
+function EntityRow({
+  row: r,
+  level,
+  spendTotal,
+  showParent,
+  shared,
+}: {
+  row: Row;
+  level: MetaLevel;
+  /** Pay hesabının paydası: üst seviyenin harcaması. */
+  spendTotal: number;
+  showParent: boolean;
+  shared: Shared;
+}) {
+  const [open, setOpen] = useState(false);
+  const { tree, currency } = shared;
+  const kind = rowKind(r, shared.campaigns, shared.kind);
+  const out = outcomeLabel(kind, r.destination, r.totals, currency, r.goal, r.structure.mixed);
+  const off = deliveryBadge(r.effectiveStatus);
+  const detailId = `meta-${level}-${r.id}`;
+  const warnings = r.findings.filter(isWarning);
+  const top = warnings.find((f) => f.severity === "critical") ?? warnings[0];
+
+  const sets = level === "campaign" ? (tree.setsOf.get(r.id) ?? []) : [];
+  const ads: ControlCreative[] =
+    level === "adset" ? (tree.adsOf.get(r.id) ?? []) : sets.flatMap((s) => tree.adsOf.get(s.id) ?? []);
+  const below = [...sets, ...ads].filter((x) => warningCount(x) > 0).length;
+  const contents =
+    level === "campaign" ? `${sets.length} set, ${ads.length} reklam` : level === "adset" ? `${ads.length} reklam` : null;
 
   return (
-    <div id="control-hierarchy" className="space-y-4">
-      <div>
-        <h3 className="text-sm font-semibold text-zinc-900">
-          Kampanya → set → reklam
-        </h3>
-        <p className="mt-0.5 text-[11px] text-zinc-500">
-          Hangi kampanya, hangi set, hangi kreatif — harcama ve getiri net
-        </p>
-      </div>
-      {tree.map((c) => {
-        const isOpen = open.has(c.id);
-        const adCount = c.adsets.reduce((s, a) => s + a.ads.length, 0);
-        const out = outcomeLabel(kindOf(c), c.destination, c.totals, currency, c.goal, c.structure.mixed);
-        const campOff = deliveryBadge(c.effectiveStatus);
-        return (
-          <section
-            key={c.id}
-            className={[
-              "overflow-hidden rounded-2xl border bg-white",
-              campOff ? "border-zinc-300" : "border-zinc-200",
-            ].join(" ")}
-          >
+    <li>
+      <div className="relative grid gap-3 px-4 py-4 pr-12 transition-colors hover:bg-zinc-50 sm:px-5 sm:pr-14 lg:grid-cols-[minmax(0,1fr)_31rem] lg:gap-6">
+        <div className="flex gap-3">
+          {level === "ad" ? <Thumb row={r} /> : null}
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span
+                className={`rounded-md px-2 py-0.5 text-xs font-semibold ring-1 ${r.decision ? DECISION_CLASS[r.decision] : VERDICT_CLASS[r.assessment.verdict]}`}
+              >
+                {r.decision ? DECISION_LABEL[r.decision] : VERDICT_LABEL[r.assessment.verdict]}
+              </span>
+              {off ? (
+                <span
+                  className={`rounded-md px-2 py-0.5 text-xs font-medium ring-1 ${off.warn ? "bg-amber-50 text-amber-900 ring-amber-200" : "bg-white text-zinc-600 ring-zinc-300"}`}
+                >
+                  {off.label}
+                </span>
+              ) : null}
+              <span className="text-xs text-zinc-500">
+                {[
+                  DESTINATION_LABEL[r.destination],
+                  level === "ad" ? CREATIVE_FORMAT_LABEL[r.format] : null,
+                  contents,
+                  r.learning ? "Öğreniyor" : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            </div>
             <button
               type="button"
-              onClick={() => toggle(c.id)}
-              className="flex w-full items-start gap-2.5 border-b border-zinc-100 bg-zinc-50/80 px-3 py-2.5 text-left hover:bg-zinc-50"
+              onClick={() => setOpen((v) => !v)}
+              aria-expanded={open}
+              aria-controls={detailId}
+              className="mt-1.5 block w-full text-left text-sm font-semibold text-zinc-900 [overflow-wrap:anywhere] after:absolute after:inset-0"
             >
-              <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-white text-xs font-semibold text-zinc-600 ring-1 ring-zinc-200">
-                {isOpen ? "−" : "+"}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
-                    Kampanya
-                  </span>
-                  {campOff ? (
-                    <span
-                      className={[
-                        "rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-white",
-                        campOff.warn ? "bg-amber-600" : "bg-zinc-800",
-                      ].join(" ")}
-                    >
-                      {campOff.label}
-                    </span>
-                  ) : null}
-                  {c.decision ? (
-                    <span className="rounded-md bg-zinc-800 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                      {DECISION_LABEL[c.decision]}
-                    </span>
-                  ) : null}
-                  <span className="rounded-full bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600">
-                    {DESTINATION_LABEL[c.destination]}
-                  </span>
-                </span>
-                <span className="mt-0.5 block text-sm font-semibold text-zinc-900">
-                  {c.name}
-                </span>
-                <span className="mt-0.5 block text-[11px] text-zinc-500">
-                  {c.adsets.length} set · {adCount} reklam · {out.resultLabel}:{" "}
-                  {out.resultValue} · {out.yieldLabel}: {out.yieldValue}
-                </span>
-              </span>
+              {dashOr(r.name)}
             </button>
-            <div className="space-y-2.5 px-3 py-2.5">
-              <MetricStrip row={c} kind={kindOf(c)} currency={currency} />
-              {isOpen ? (
-                c.adsets.length === 0 ? (
-                  <p className="text-sm text-zinc-500">Bu kampanyada set yok.</p>
-                ) : (
-                  <div>
-                    <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
-                      Bu kampanyanın setleri
-                    </p>
-                    <div className="flex gap-3 overflow-x-auto pb-1">
-                      {c.adsets.map((s) => {
-                        const sOut = outcomeLabel(kindOf(s), s.destination, s.totals, currency, s.goal);
-                        const setOff = deliveryBadge(s.effectiveStatus);
-                        return (
-                          <div
-                            key={s.id}
-                            className={[
-                              "w-[min(100%,22rem)] shrink-0 rounded-xl border sm:w-[min(100%,28rem)] lg:w-[32rem]",
-                              setOff
-                                ? "border-zinc-400 border-dashed bg-zinc-100/80"
-                                : "border-zinc-200 bg-zinc-50/50",
-                            ].join(" ")}
-                          >
-                            <div
-                              className={[
-                                "space-y-1.5 border-b px-2.5 py-2",
-                                setOff ? "border-zinc-300" : "border-zinc-200",
-                              ].join(" ")}
-                            >
-                              <div>
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <p className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
-                                    Reklam seti
-                                  </p>
-                                  {setOff ? (
-                                    <span
-                                      className={[
-                                        "rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-white",
-                                        setOff.warn
-                                          ? "bg-amber-600"
-                                          : "bg-zinc-800",
-                                      ].join(" ")}
-                                    >
-                                      {setOff.label}
-                                    </span>
-                                  ) : null}
-                                </div>
-                                <p className="mt-0.5 text-sm font-semibold text-zinc-900">
-                                  {s.name}
-                                </p>
-                                <p className="mt-0.5 text-[11px] text-zinc-500">
-                                  {s.ads.length} reklam · set toplamı:{" "}
-                                  {sOut.resultLabel} {sOut.resultValue} ·{" "}
-                                  {formatTry(s.totals.spend, currency)}
-                                </p>
-                                {setOff && s.ads.length > 0 ? (
-                                  <p className="mt-1 text-[11px] font-medium text-zinc-700">
-                                    Set kapalı — {s.ads.length} reklam listede
-                                    (dönem harcaması; yayında değil)
-                                  </p>
-                                ) : null}
-                              </div>
-                              <MetricStrip
-                                row={s}
-                                kind={kindOf(s)}
-                                currency={currency}
-                              />
-                            </div>
-                            <div className="px-2.5 py-2.5">
-                              {s.ads.length === 0 ? (
-                                <p className="text-xs text-zinc-500">
-                                  Bu sette reklam yok.
-                                </p>
-                              ) : (
-                                <>
-                                  <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
-                                    {setOff
-                                      ? "Bu setteki reklamlar (kapalı)"
-                                      : "Bu setteki reklamlar"}
-                                  </p>
-                                  <div className="flex gap-2.5 overflow-x-auto pb-1">
-                                    {s.ads.map((ad) => (
-                                      <AdCard
-                                        key={ad.id}
-                                        ad={ad}
-                                        kind={kindOf(ad)}
-                                        currency={currency}
-                                      />
-                                    ))}
-                                  </div>
-                                </>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )
-              ) : (
-                <p className="text-sm text-zinc-400">
-                  Setleri ve kreatifleri görmek için kampanyayı açın.
-                </p>
-              )}
-            </div>
-          </section>
-        );
-      })}
-    </div>
+            {showParent && r.parent ? (
+              <p className="mt-0.5 text-xs text-zinc-500 [overflow-wrap:anywhere]">{r.parent}</p>
+            ) : null}
+            {r.decisionReason ? <p className="mt-0.5 text-xs text-zinc-600">{r.decisionReason}</p> : null}
+            {!open && top ? (
+              <p className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-zinc-700">
+                <SeverityLabel severity={top.severity} />
+                {top.title}
+                {warnings.length > 1 ? <span className="text-zinc-500">+{warnings.length - 1} teşhis</span> : null}
+              </p>
+            ) : null}
+            {!open && below > 0 ? (
+              <p className="mt-1.5 text-xs text-amber-800">
+                {level === "campaign" ? `İçindeki ${below} set/reklamda uyarı var` : `İçindeki ${below} reklamda uyarı var`}
+              </p>
+            ) : null}
+          </div>
+        </div>
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4 lg:text-right">
+          <div>
+            <dt className="text-[11px] text-zinc-500">Harcama</dt>
+            <dd className="mt-0.5 text-sm font-semibold tabular-nums text-zinc-900">
+              {formatTry(r.totals.spend, currency)}
+              <span className="flex lg:justify-end">
+                <ShareMeter share={spendTotal > 0 ? (r.totals.spend / spendTotal) * 100 : 0} color={shared.color} />
+              </span>
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[11px] text-zinc-500">{out.resultLabel}</dt>
+            <dd className="mt-0.5 text-sm font-semibold tabular-nums text-zinc-900">{out.resultValue}</dd>
+          </div>
+          <div>
+            <dt className="text-[11px] text-zinc-500">{out.yieldLabel}</dt>
+            <dd className="mt-0.5 text-sm font-semibold tabular-nums text-zinc-900">
+              {out.yieldValue}
+              <YieldDelta row={r} out={out} />
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[11px] text-zinc-500">CTR</dt>
+            <dd className="mt-0.5 text-sm font-semibold tabular-nums text-zinc-900">
+              {pct(r.metrics.ctrEff)}
+              <Delta cur={r.metrics.ctrEff} prev={r.prevMetrics?.ctrEff ?? null} />
+            </dd>
+          </div>
+        </dl>
+        <ChevronDown
+          aria-hidden
+          strokeWidth={2}
+          className={`absolute right-4 top-4 size-5 text-zinc-400 transition-transform motion-reduce:transition-none sm:right-5 ${open ? "rotate-180" : ""}`}
+        />
+      </div>
+      <div id={detailId} hidden={!open}>
+        {open ? (
+          <div className="space-y-5 border-t border-zinc-100 bg-zinc-50/70 px-3 py-4 sm:px-5">
+            <RowDetail row={r} level={level} shared={shared} />
+            {level === "campaign" ? (
+              <Children title="Reklam setleri" empty="Bu kampanyada set verisi yok." rows={sets} level="adset" shared={shared} />
+            ) : level === "adset" ? (
+              <Children title="Reklamlar" empty="Bu sette reklam verisi yok." rows={ads} level="ad" shared={shared} />
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
+function Children({
+  title,
+  empty,
+  rows,
+  level,
+  shared,
+}: {
+  title: string;
+  empty: string;
+  rows: Row[];
+  level: MetaLevel;
+  shared: Shared;
+}) {
+  if (rows.length === 0) return <p className="text-sm text-zinc-500">{empty}</p>;
+  const total = rows.reduce((s, r) => s + r.totals.spend, 0);
+  return (
+    <section>
+      <h4 className="text-sm font-semibold text-zinc-900">
+        {title} <span className="text-xs font-normal tabular-nums text-zinc-500">{rows.length}</span>
+      </h4>
+      <ul className="mt-2 divide-y divide-zinc-100 overflow-hidden rounded-xl border border-zinc-200 bg-white">
+        {rows.map((r) => (
+          <EntityRow key={r.id} row={r} level={level} spendTotal={total} showParent={false} shared={shared} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+const PAGE_ROWS = 20;
+
+/** Bir hedefin satırları. Kampanyada setler, sette reklamlar satırın içinde açılır. */
+export function ControlRowsCard({
+  title,
+  rows,
+  level,
+  spendTotal,
+  ...rest
+}: Shared & {
+  title: string;
+  rows: Row[];
+  level: MetaLevel;
+  /** Filtreden bağımsız hedef harcaması. */
+  spendTotal: number;
+}) {
+  const [all, setAll] = useState(false);
+  const { campaigns, kind, currency, metaAccountId, tree, color } = rest;
+  const shared = useMemo(
+    () => ({ campaigns, kind, currency, metaAccountId, tree, color }),
+    [campaigns, kind, currency, metaAccountId, tree, color],
+  );
+  const spend = rows.reduce((s, r) => s + r.totals.spend, 0);
+  const shown = all ? rows : rows.slice(0, PAGE_ROWS);
+  const noun = level === "campaign" ? "kampanya" : level === "adset" ? "reklam seti" : "reklam";
+  return (
+    <Card title={title} note={`${rows.length} ${noun} · ${formatTry(spend, currency)}`} flush>
+      <ul className="divide-y divide-zinc-100">
+        {shown.map((r) => (
+          <EntityRow key={r.id} row={r} level={level} spendTotal={spendTotal} showParent={level !== "campaign"} shared={shared} />
+        ))}
+      </ul>
+      {shown.length < rows.length ? (
+        <div className="border-t border-zinc-100 px-5 py-3 text-center">
+          <button type="button" onClick={() => setAll(true)} className={toolChip()}>
+            Kalan {rows.length - shown.length} satırı göster
+          </button>
+        </div>
+      ) : null}
+    </Card>
   );
 }

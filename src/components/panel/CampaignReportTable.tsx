@@ -47,7 +47,7 @@ function median(nums: number[]): number | null {
 }
 
 /** Lead markada mesaj + form = talep; ikisi yoksa conv yedek. */
-function leadOutcomes(c: MockCampaignMetric): {
+export function leadOutcomes(c: Pick<MockCampaignMetric, "messages" | "formLeads" | "conv">): {
   messages: number;
   form: number;
   primary: number;
@@ -58,7 +58,17 @@ function leadOutcomes(c: MockCampaignMetric): {
   return { messages, form, primary };
 }
 
-function warnFlags(
+/** Sayfa ortalaması maliyet — "Yüksek maliyet" rozetinin eşiği (2×). */
+export function pageAverageCost(rows: MockCampaignMetric[], ecommerce: boolean): number | null {
+  if (ecommerce) {
+    return median(rows.filter((r) => r.conv > 0).map((r) => r.spend / r.conv));
+  }
+  const spend = rows.reduce((s, r) => s + r.spend, 0);
+  const leads = rows.reduce((s, r) => s + leadOutcomes(r).primary, 0);
+  return costPerLead(spend, leads);
+}
+
+export function warnFlags(
   c: MockCampaignMetric,
   pageAvgCpl: number | null,
   ecommerce: boolean,
@@ -99,18 +109,7 @@ export function CampaignReportTable({
     !ecommerce &&
     rows.some((r) => r.formLeads != null || r.messages != null);
 
-  /** Sayfa ortalaması CPL — rozet eşiği (2×). */
-  const pageAvgCpl = useMemo(() => {
-    if (ecommerce) {
-      const costs = rows
-        .map((r) => (r.conv > 0 ? r.spend / r.conv : null))
-        .filter((n): n is number => n != null);
-      return median(costs);
-    }
-    const spend = rows.reduce((s, r) => s + r.spend, 0);
-    const leads = rows.reduce((s, r) => s + leadOutcomes(r).primary, 0);
-    return costPerLead(spend, leads);
-  }, [rows, ecommerce]);
+  const pageAvgCpl = useMemo(() => pageAverageCost(rows, ecommerce), [rows, ecommerce]);
 
   const sorted = useMemo(() => {
     const dir = sortDir === "asc" ? 1 : -1;
@@ -274,7 +273,7 @@ export function CampaignReportTable({
               <DeltaCell
                 value={formatTry(c.spend, currency)}
                 delta={p ? deltaPct(c.spend, p.spend) : null}
-                invert
+                neutral
               />
             </td>
             <td className="num">

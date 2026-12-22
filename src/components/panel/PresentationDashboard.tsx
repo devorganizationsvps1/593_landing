@@ -1,13 +1,12 @@
-import type { ReactNode } from "react";
 import { ChannelCard } from "@/components/panel/ds";
+import { MetricsCard, Notice, PanelCard, type Metric } from "@/components/panel/brand/BrandUi";
 import {
   CompareBarChart,
   CompareTrendChart,
-  StatTile,
+  ShareChart,
   type ComparePoint,
 } from "@/components/panel/ds/viz";
 import { GOOGLE_COLOR, META_COLOR, deltaPct } from "@/components/panel/ds/chart-theme";
-import { PeriodSummary } from "@/components/panel/PeriodSummary";
 import type { PresentationModel, SeriesPoint } from "@/lib/panel/presentation";
 import { formatLead, formatNumber, formatRate, formatTry } from "@/lib/panel/format";
 import {
@@ -30,24 +29,15 @@ export function comparePoints(
   }));
 }
 
-export function seriesValues(
-  points: SeriesPoint[],
-  key: keyof Omit<SeriesPoint, "label">,
-): number[] {
-  return points.map((p) => p[key]);
-}
-
 /**
- * Marka genel bakış — açık tema, dönem özeti, kanal kartları.
+ * Marka genel bakış: ana rakamlar → günlük grafikler → dağılım → kanallar → kampanyalar.
  */
 export default function PresentationDashboard({
   model,
-  budget,
   compare = true,
   periodEndYmd,
 }: {
   model: PresentationModel;
-  budget?: ReactNode;
   /** false → önceki dönem sparkline / delta gizlenir */
   compare?: boolean;
   /** Yarım gün çizimi için aralık bitişi (YYYY-MM-DD). */
@@ -136,241 +126,96 @@ export default function PresentationDashboard({
       color: GOOGLE_COLOR,
     },
   ].filter((c) => c.value > 0);
-  const channelTotal = channelSpend.reduce((s, c) => s + c.value, 0);
+  const best = campaignTable[0];
+  const main: Metric[] = [
+    { label: "Toplam harcama", value: bothUnknown ? null : formatTry(model.totalSpend, cur), delta: spendDelta, neutral: true },
+    {
+      label: `Toplam ${resultLabel.toLowerCase()}`,
+      value: bothUnknown ? null : isLead ? formatLead(model.totalConv) : formatNumber(model.totalConv, 0),
+      delta: convDelta,
+      hint: model.leadParts
+        ? `${formatLead(model.leadParts.metaLead)} Meta, ${formatLead(model.leadParts.googleQualified)} Google nitelikli`
+        : undefined,
+    },
+    {
+      label: isLead ? "Meta lead maliyeti" : "Satış maliyeti",
+      value: bothUnknown || cpl == null ? null : formatTry(cpl, cur),
+      delta: cplDelta,
+      invert: true,
+      hint: isLead ? "Mesaj + form. Google maliyeti ayrı sayılır." : undefined,
+    },
+  ];
+  const rest: Metric[] = [
+    { label: "Tıklama", value: bothUnknown ? null : formatNumber(model.totalClicks) },
+    { label: "Gösterim", value: bothUnknown ? null : formatNumber(model.totalImpr) },
+    isLead || model.totalRevenue == null
+      ? { label: "Tıklama oranı", value: bothUnknown ? null : formatRate(ctr) }
+      : { label: "Toplam gelir", value: formatTry(model.totalRevenue, cur) },
+  ];
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-panel-fg sm:text-3xl">
-            {model.brand}
-          </h1>
-          <p className="mt-1 text-sm text-panel-fg-secondary">
-            {model.periodLabel}
-          </p>
-        </div>
-      </div>
+    <div className="space-y-5">
+      {bothUnknown ? <Notice>Kanallar henüz bağlanamadı; rakamlar boş bırakıldı.</Notice> : null}
+      {model.healthReasons.length > 0 && model.health !== "ok" ? (
+        <Notice tone="warn">
+          <ul className="space-y-1">
+            {model.healthReasons.map((r) => (
+              <li key={r}>{r}</li>
+            ))}
+          </ul>
+        </Notice>
+      ) : null}
 
-      <PeriodSummary
-        periodLabel={model.periodLabel}
-        currency={cur}
-        spend={model.totalSpend}
-        spendDelta={spendDelta}
-        results={model.totalConv}
-        resultsDelta={convDelta}
-        resultLabel={resultLabel}
-        costPerResult={cpl}
-        costDelta={cplDelta}
-        leadMode={isLead}
-        unknown={bothUnknown}
-        detail={
-          isLead && model.leadParts
-            ? `${formatLead(model.leadParts.metaLead)} Meta + ${formatLead(model.leadParts.googleQualified)} Google nitelikli.`
-            : null
-        }
-        bestCampaign={
-          campaignTable[0]
-            ? { name: campaignTable[0].display, leads: campaignTable[0].leads }
-            : undefined
+      <MetricsCard
+        main={main}
+        rest={rest}
+        note={
+          !bothUnknown && best && best.leads > 0 ? (
+            <>
+              En çok {resultLabel.toLowerCase()} getiren kampanya:{" "}
+              <strong className="font-semibold text-panel-fg">{best.display}</strong> ({formatLead(best.leads)})
+            </>
+          ) : undefined
         }
       />
 
-      {model.healthReasons.length > 0 && model.health !== "ok" ? (
-        <ul className="space-y-1 rounded-panel-md border border-panel-warn/30 bg-panel-warn-bg px-4 py-3 text-sm text-panel-fg">
-          {model.healthReasons.map((r) => (
-            <li key={r}>• {r}</li>
-          ))}
-        </ul>
-      ) : null}
-
-      <div className="grid items-stretch gap-4 lg:grid-cols-5">
-        <div className="h-full lg:col-span-3">
-          <CompareTrendChart
-            title="Toplam harcama trendi"
-            data={comparePoints(s, ps, "spend")}
-            format="money"
-            currency={cur}
-            total={bothUnknown ? null : model.totalSpend}
-            delta={spendDelta}
-            neutral
-            lastIsPartial={partialToday}
-            variant="light"
-          />
-        </div>
-        <div className="h-full lg:col-span-2">
-          <section className="flex h-full min-h-[12rem] flex-col rounded-panel-lg border border-panel-border bg-panel-surface p-4 shadow-panel sm:p-5">
-            <h3 className="text-sm font-semibold text-panel-fg">
-              Bütçe dağılımı
-            </h3>
-            {channelSpend.length === 0 ? (
-              <p className="mt-6 text-sm text-panel-fg-secondary">
-                Bu dönem için harcama yok.
-              </p>
-            ) : (
-              <>
-                <div className="mt-4 flex h-2.5 overflow-hidden rounded-full bg-panel-surface-muted">
-                  {channelSpend.map((c) => (
-                    <div
-                      key={c.key}
-                      style={{
-                        width: `${channelTotal > 0 ? (c.value / channelTotal) * 100 : 0}%`,
-                        minWidth: 4,
-                        background: c.color,
-                      }}
-                    />
-                  ))}
-                </div>
-                <ul className="mt-3 space-y-1.5 text-sm tabular-nums">
-                  {channelSpend.map((c) => (
-                    <li
-                      key={c.key}
-                      className="flex items-center justify-between gap-3"
-                    >
-                      <span className="inline-flex items-center gap-2 text-panel-fg-secondary">
-                        <span
-                          className="size-2.5 rounded-full"
-                          style={{ background: c.color }}
-                        />
-                        {c.name}
-                      </span>
-                      <span className="font-semibold text-panel-fg">
-                        {formatTry(c.value, cur)}
-                        <span className="ml-2 font-normal text-panel-fg-secondary">
-                          %
-                          {channelTotal > 0
-                            ? formatNumber((c.value / channelTotal) * 100, 1)
-                            : "0"}
-                        </span>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-          </section>
-        </div>
-      </div>
-
-      <div className="grid items-stretch gap-4 sm:grid-cols-3">
-        <StatTile
-          size="lg"
-          label="Toplam harcama"
-          value={bothUnknown ? null : formatTry(model.totalSpend, cur)}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <CompareTrendChart
+          title="Günlük harcama"
+          data={comparePoints(s, ps, "spend")}
+          format="money"
+          currency={cur}
+          total={bothUnknown ? null : model.totalSpend}
           delta={spendDelta}
           neutral
+          lastIsPartial={partialToday}
+          variant="light"
         />
-        <StatTile
-          size="lg"
-          label={`Toplam ${resultLabel.toLowerCase()}`}
-          value={
-            bothUnknown
-              ? null
-              : isLead
-                ? formatLead(model.totalConv)
-                : formatNumber(model.totalConv, 0)
-          }
+        <CompareBarChart
+          title={`Günlük ${resultLabel.toLowerCase()}`}
+          data={comparePoints(s, ps, "conv")}
+          format="count"
+          total={bothUnknown || (isLead && !model.convComparable) ? null : model.totalConv}
           delta={convDelta}
-        />
-        <StatTile
-          size="lg"
-          label={isLead ? "Meta lead maliyeti" : "Satış maliyeti"}
-          value={bothUnknown ? null : cpl != null ? formatTry(cpl, cur) : "—"}
-          delta={cplDelta}
-          invert
-          hint={
-            isLead
-              ? "Meta lead’e göre (mesaj + form). Google birim maliyeti ayrı sayılır."
-              : undefined
-          }
+          lastIsPartial={partialToday}
+          variant="light"
+          height={230}
         />
       </div>
-      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-panel-md border border-panel-border bg-panel-border sm:grid-cols-3">
-        {(
-          [
-            [
-              "Tıklama",
-              bothUnknown ? "—" : formatNumber(model.totalClicks),
-            ],
-            [
-              "Gösterim",
-              bothUnknown ? "—" : formatNumber(model.totalImpr),
-            ],
-            isLead || model.totalRevenue == null
-              ? ["Tıklama oranı", bothUnknown ? "—" : formatRate(ctr)]
-              : ["Toplam gelir", formatTry(model.totalRevenue, cur)],
-          ] as const
-        ).map(([k, v]) => (
-          <div key={k} className="bg-panel-surface px-4 py-3">
-            <dt className="text-xs text-panel-fg-secondary">{k}</dt>
-            <dd className="mt-1 text-lg font-semibold tabular-nums text-panel-fg">
-              {v}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      {isLead && model.googlePageVisits > 0 ? (
+        <p className="text-xs text-panel-fg-secondary">
+          Sayfa ziyareti lead sayılmaz ve toplama dahil değildir ({formatLead(model.googlePageVisits)} ziyaret). Günlük
+          çubuklar platform kaydındaki dönüşümdür.
+        </p>
+      ) : null}
 
-      <div className="grid items-stretch gap-4 lg:grid-cols-5">
-        <div className="h-full lg:col-span-3">
-          <CompareBarChart
-            title={`Günlük ${resultLabel.toLowerCase()}`}
-            data={comparePoints(s, ps, "conv")}
-            format="count"
-            total={
-              bothUnknown || (isLead && !model.convComparable)
-                ? null
-                : model.totalConv
-            }
-            delta={convDelta}
-            lastIsPartial={partialToday}
-            variant="light"
-            height={240}
-          />
-          {isLead && model.googlePageVisits > 0 ? (
-            <p className="mt-2 text-xs text-panel-fg-secondary">
-              Toplam lead sayfa ziyaretini içermez (
-              {formatLead(model.googlePageVisits)} ziyaret). Günlük çubuklar
-              platform kaydındaki dönüşümdür.
-            </p>
-          ) : null}
-        </div>
-        <div className="h-full lg:col-span-2">
-          <section className="flex h-full min-h-[12rem] flex-col rounded-panel-lg border border-panel-border bg-panel-surface p-4 shadow-panel sm:p-5">
-            <h3 className="text-sm font-semibold text-panel-fg">
-              {isLead ? "Dönüşüm türleri" : "Satış kaynağı"}
-            </h3>
-            {model.conversionMix.length === 0 ? (
-              <p className="mt-6 text-sm text-panel-fg-secondary">
-                Bu dönem için kırılım yok.
-              </p>
-            ) : (
-              <ul className="mt-4 space-y-2 text-sm">
-                {isLead && model.googlePageVisits > 0 ? (
-                  <li className="text-xs text-panel-fg-secondary">
-                    Sayfa ziyareti ({formatLead(model.googlePageVisits)}) lead
-                    değildir.
-                  </li>
-                ) : null}
-                {model.conversionMix.map((m) => (
-                  <li
-                    key={m.name}
-                    className="flex items-center justify-between gap-3"
-                  >
-                    <span className="inline-flex items-center gap-2 text-panel-fg-secondary">
-                      <span
-                        className="size-2.5 rounded-full"
-                        style={{ background: m.fill }}
-                      />
-                      {m.name}
-                    </span>
-                    <span className="font-semibold tabular-nums text-panel-fg">
-                      {formatLead(m.value)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        </div>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <ShareChart title="Bütçe dağılımı" data={channelSpend} format="money" currency={cur} />
+        <ShareChart
+          title={isLead ? "Dönüşüm türleri" : "Satış kaynağı"}
+          data={model.conversionMix.map((m) => ({ name: m.name, value: m.value, color: m.fill }))}
+          maxSlices={model.conversionMix.length}
+        />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -388,19 +233,10 @@ export default function PresentationDashboard({
         />
       </div>
 
-      <div
-        className={`grid gap-4 ${budget && campaignTable.length > 0 ? "lg:grid-cols-2" : ""}`}
-      >
-        {campaignTable.length > 0 ? (
-          <section className="rounded-panel-lg border border-panel-border bg-panel-surface p-4 shadow-panel sm:p-5">
-            <h3 className="text-sm font-semibold text-panel-fg">
-              Kampanyalar
-            </h3>
-            <p className="mt-1 text-xs text-panel-fg-secondary">
-              Harcama, talep ve birim maliyet birlikte
-            </p>
-            <div className="mt-3 overflow-x-auto">
-              <table className="w-full min-w-[28rem] text-left text-sm">
+      {campaignTable.length > 0 ? (
+        <PanelCard title="En çok harcanan kampanyalar">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="border-b border-panel-border text-xs text-panel-fg-secondary">
                     <th className="py-2 pr-3 font-medium">Kampanya</th>
@@ -414,7 +250,7 @@ export default function PresentationDashboard({
                 <tbody>
                   {campaignTable.map((r) => (
                     <tr key={r.key} className="border-t border-panel-border/70">
-                      <td className="max-w-[14rem] truncate py-2 pr-3 font-medium text-panel-fg">
+                      <td className="py-2.5 pr-3 font-medium text-panel-fg [overflow-wrap:anywhere]">
                         <span title={r.name}>{r.display || r.name}</span>
                         <span className="ml-1.5 text-xs font-normal text-panel-fg-secondary">
                           {r.channel}
@@ -438,10 +274,8 @@ export default function PresentationDashboard({
                 </tbody>
               </table>
             </div>
-          </section>
-        ) : null}
-        {budget}
-      </div>
+        </PanelCard>
+      ) : null}
     </div>
   );
 }

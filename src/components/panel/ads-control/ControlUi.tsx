@@ -5,11 +5,11 @@
  */
 import { useMemo, useState, type ReactNode } from "react";
 import { Lock } from "lucide-react";
-import type { AdGoal } from "@/lib/panel/ads-control/core";
+import { toolChip } from "@/components/panel/ds/buttons";
 import type { Finding, Severity } from "@/lib/panel/ads-control/rules";
 import { RULE_THRESHOLDS } from "@/lib/panel/ads-control/rules";
 import { formatNumber, formatTry } from "@/lib/panel/format";
-import { GOAL_COLOR, inkOn, type Segment } from "./ControlParts";
+import { inkOn, type Segment } from "./ControlParts";
 
 export const SEVERITY_LABEL: Record<Severity, string> = {
   critical: "Kritik",
@@ -629,76 +629,137 @@ export function SpendDistributionBar({
   );
 }
 
-/** Amaç özet kartı — kompakt: hedef + KPI + harcama tek blokta. */
-export function GoalSummaryCard({
-  goal,
-  label,
-  primaryLabel,
-  primaryValue,
-  primaryDelta,
-  spend,
-  currency,
-  status,
-  warnCount,
-  onWarnClick,
-  compareNote: _compareNote,
+/** Karar rozetleri ve karar filtresi — Meta ve Google aynı tonları kullanır. */
+export const DECISION_CLASS: Record<"scale" | "keep" | "fix" | "close" | "wait", string> = {
+  scale: "bg-emerald-50 text-emerald-800 ring-emerald-200",
+  keep: "bg-sky-50 text-sky-800 ring-sky-200",
+  fix: "bg-amber-50 text-amber-900 ring-amber-200",
+  close: "bg-red-50 text-red-700 ring-red-200",
+  wait: "bg-zinc-100 text-zinc-600 ring-zinc-200",
+};
+
+/** Karar düğmeleri: adet + harcama; seçili karara tekrar basmak filtreyi kaldırır. */
+export function DecisionFilter<D extends keyof typeof DECISION_CLASS>({
+  items,
+  labels,
+  active,
+  onChange,
+  format,
 }: {
-  goal: AdGoal;
-  label: string;
-  primaryLabel: string;
-  primaryValue: ReactNode;
-  primaryDelta?: ReactNode;
-  spend: number;
-  currency: string;
-  status: { label: string; className: string };
-  warnCount: number;
-  onWarnClick?: () => void;
-  /** Üst bölümde zaten gösterildiği için kartta kullanılmaz. */
-  compareNote?: string;
+  items: Array<{ id: D; count: number; cost: number }>;
+  labels: Record<D, string>;
+  active: D | "all";
+  onChange: (id: D | "all") => void;
+  format: (n: number) => string;
 }) {
-  void _compareNote;
+  if (items.length < 2) return null;
   return (
-    <article
-      className="rounded-xl border border-zinc-200 bg-white px-3 py-2.5"
-      style={{ borderLeftWidth: 3, borderLeftColor: GOAL_COLOR[goal] }}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <p className="truncate text-[11px] font-semibold uppercase tracking-wide text-zinc-600">
-          {label}
-        </p>
-        <span
-          className={`shrink-0 inline-flex rounded-md px-1.5 py-0.5 text-[10px] font-medium ring-1 ${status.className}`}
+    <div role="group" aria-label="Karar filtresi" className="flex flex-wrap gap-2">
+      {items.map((d) => (
+        <button
+          key={d.id}
+          type="button"
+          aria-pressed={active === d.id}
+          onClick={() => onChange(active === d.id ? "all" : d.id)}
+          className={`rounded-xl px-3.5 py-2 text-left ring-1 transition-opacity ${DECISION_CLASS[d.id]} ${active === d.id ? "ring-2 ring-current" : active === "all" ? "" : "opacity-60 hover:opacity-100"}`}
         >
-          {status.label}
-        </span>
-      </div>
-      <p className="mt-1.5 text-[10px] font-medium uppercase tracking-wide text-zinc-400">
-        {primaryLabel}
-      </p>
-      <div className="mt-0.5 text-lg font-semibold tracking-tight tabular-nums text-zinc-900 sm:text-xl">
-        {primaryValue}
-        {primaryDelta}
-      </div>
-      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px]">
-        <p className="tabular-nums text-zinc-500">
-          Harcama{" "}
-          <span className="font-medium text-zinc-700">
-            {formatTry(spend, currency)}
+          <span className="block text-sm font-semibold">
+            {labels[d.id]} <span className="tabular-nums">{d.count}</span>
           </span>
+          <span className="block text-xs tabular-nums">{format(d.cost)}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Satır sayılı sekme çubuğu; dar ekranda yana kayar. Panel kimliği `${idPrefix}-panel`. */
+export function CountTabs<T extends string>({
+  tabs,
+  active,
+  onChange,
+  idPrefix,
+}: {
+  tabs: ReadonlyArray<{ id: T; label: string; count?: number }>;
+  active: T;
+  onChange: (id: T) => void;
+  idPrefix: string;
+}) {
+  return (
+    <div role="tablist" aria-label="Analiz seviyesi" className="flex overflow-x-auto border-b border-zinc-200">
+      {tabs.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          role="tab"
+          id={`${idPrefix}-tab-${t.id}`}
+          aria-selected={active === t.id}
+          aria-controls={`${idPrefix}-panel`}
+          onClick={() => onChange(t.id)}
+          className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm ${active === t.id ? "border-zinc-900 font-semibold text-zinc-900" : "border-transparent text-zinc-600 hover:text-zinc-900"}`}
+        >
+          {t.label}
+          {t.count != null ? (
+            <span className="ml-1.5 text-xs font-normal tabular-nums text-zinc-500">{t.count}</span>
+          ) : null}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export type KpiItem = { label: string; value: string; delta?: ReactNode; hint?: string };
+
+/** Hedef başına KPI şeridi: ilk iki değer (harcama + ana KPI) öne çıkar. */
+export function KpiPanel({
+  label,
+  sub,
+  color,
+  items,
+  warnLabel,
+  emptyLabel,
+  onWarnClick,
+}: {
+  label: string;
+  sub: string;
+  color: string;
+  items: KpiItem[];
+  /** Uyarı düğmesi metni; yoksa `emptyLabel` yazılır. */
+  warnLabel: string | null;
+  emptyLabel: string;
+  onWarnClick: () => void;
+}) {
+  return (
+    <div className="px-4 py-4 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="flex flex-wrap items-center gap-x-2 text-sm font-semibold text-zinc-900">
+          <span className="size-2.5 rounded-full" style={{ background: color }} aria-hidden />
+          {label}
+          <span className="text-xs font-normal text-zinc-500">{sub}</span>
         </p>
-        {warnCount > 0 && onWarnClick ? (
-          <button
-            type="button"
-            onClick={onWarnClick}
-            className="font-semibold text-zinc-700 underline-offset-2 hover:underline"
-          >
-            {warnCount} uyarı →
+        {warnLabel ? (
+          <button type="button" onClick={onWarnClick} className={toolChip(true, "amber")}>
+            {warnLabel}
           </button>
         ) : (
-          <span className="text-zinc-400">Uyarı yok</span>
+          <span className="text-xs text-zinc-500">{emptyLabel}</span>
         )}
       </div>
-    </article>
+      <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-[repeat(auto-fit,minmax(7.5rem,1fr))]">
+        {items.map((k, i) => (
+          <div key={k.label}>
+            <dt className="text-xs text-zinc-500">{k.label}</dt>
+            <dd
+              className={`mt-0.5 font-semibold tracking-tight tabular-nums text-zinc-900 ${i < 2 ? "text-xl sm:text-2xl" : "text-base sm:pt-1.5 sm:text-lg"}`}
+            >
+              <span className="whitespace-nowrap">{k.value}</span>
+              {k.delta}
+            </dd>
+            {k.hint ? <dd className="mt-0.5 text-[11px] text-zinc-500">{k.hint}</dd> : null}
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
 

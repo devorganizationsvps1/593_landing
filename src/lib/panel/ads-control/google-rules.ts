@@ -667,7 +667,23 @@ export type AdEvalRow = {
   goal: AdGoal;
 };
 
-/** Reklam düzeyi: zayıf CTR / pahalı EBM (Search RSA + diğer). */
+/** Formatın kendi diliyle ne değiştirileceği. */
+function adFixAction(channelType: string | null): string {
+  switch ((channelType ?? "").toUpperCase()) {
+    case "VIDEO":
+      return "Videonun ilk 5 saniyesi, hedef kitle ve yerleşimler gözden geçirilir.";
+    case "DISPLAY":
+      return "Görseller yenilenir; yerleşim ve hedef kitle hariç tutmaları kontrol edilir.";
+    case "DEMAND_GEN":
+      return "Görsel/video ve hedef kitle eşleşmesi yenilenir.";
+    case "SHOPPING":
+      return "Ürün başlığı, görseli ve fiyatı feed'de kontrol edilir; verimsiz ürün ayrılır.";
+    default:
+      return "Başlıklar arama niyetine göre yenilenir; terim eşleşmesi ve açılış sayfası kontrol edilir.";
+  }
+}
+
+/** Reklam düzeyi: her reklam yalnızca kendi kanalı ve hedefiyle kıyaslanır. */
 export function evaluateAds(opts: {
   rows: AdEvalRow[];
   targetCpa: number | null;
@@ -675,12 +691,22 @@ export function evaluateAds(opts: {
 }): Map<string, Finding[]> {
   const T = G_THRESHOLDS;
   const out = new Map<string, Finding[]>();
-  const avg = gMetrics(opts.benchmark);
-  const refCpa = opts.targetCpa ?? avg.cpa;
+  const refCpa = opts.targetCpa ?? gMetrics(opts.benchmark).cpa;
   const add = (k: string, f: Finding) => out.set(k, [...(out.get(k) ?? []), f]);
+  const peerKey = (r: AdEvalRow) => `${(r.channelType ?? "").toUpperCase()}~${r.goal}`;
+  const peers = new Map<string, { totals: GTotals; count: number }>();
+  for (const r of opts.rows) {
+    const p = peers.get(peerKey(r)) ?? { totals: emptyG(), count: 0 };
+    addG(p.totals, r.totals);
+    p.count += 1;
+    peers.set(peerKey(r), p);
+  }
 
   for (const r of opts.rows) {
     const m = gMetrics(r.totals);
+    const peer = peers.get(peerKey(r))!;
+    // Tek reklamın akranı yoktur; kendi ortalamasıyla yargılanmaz.
+    const avg = peer.count > 1 ? gMetrics(peer.totals) : gMetrics(emptyG());
     const search =
       (r.channelType ?? "").toUpperCase() === "SEARCH" ||
       (!r.channelType && !isPmaxCampaign(r.campaign) && !isNonSearchCampaign(r.campaign));
@@ -689,8 +715,8 @@ export function evaluateAds(opts: {
       add(r.adId, {
         code: "g-ad-ctr-weak",
         severity: "warning",
-        title: `Reklam CTR’ı (%${f1(m.ctr)}) hesap ortalamasının yarısının altında`,
-        action: "RSA başlık/açıklama yenilenir; zayıf varlıklar duraklatılır.",
+        title: `Reklam CTR’ı (%${f1(m.ctr)}) arama reklamları ortalamasının yarısının altında`,
+        action: adFixAction(r.channelType),
       });
     }
     if (
@@ -703,7 +729,7 @@ export function evaluateAds(opts: {
         code: "g-ad-no-conv",
         severity: "critical",
         title: `Reklam maliyeti EBM eşiğinin ${T.closeCpaMultiple} katını geçti, dönüşüm yok`,
-        action: "Duraklatılır veya RSA varyasyonu değiştirilir (önce dönüşüm takibi kontrol edilir).",
+        action: `Önce dönüşüm takibi kontrol edilir. ${adFixAction(r.channelType)}`,
       });
     }
     if (
@@ -717,8 +743,8 @@ export function evaluateAds(opts: {
       add(r.adId, {
         code: "g-ad-ebm-high",
         severity: "warning",
-        title: `Reklam EBM ortalamanın ${f1(m.cpa / avg.cpa)} katı`,
-        action: "Kazanan reklam korunur; pahalı varyasyon duraklatılır.",
+        title: `Reklam EBM aynı türdeki reklamların ${f1(m.cpa / avg.cpa)} katı`,
+        action: adFixAction(r.channelType),
       });
     }
   }

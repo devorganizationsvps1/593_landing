@@ -1,15 +1,11 @@
 import { headers } from "next/headers";
-import { Suspense } from "react";
-import PeriodFilterBar from "@/components/panel/PeriodFilterBar";
-import { PeriodSummary } from "@/components/panel/PeriodSummary";
-import { CampaignReportTable } from "@/components/panel/CampaignReportTable";
+import { MetricsCard, Notice, PageSection, PageToolbar, PanelCard } from "@/components/panel/brand/BrandUi";
 import { TimezoneNotice } from "@/components/panel/TimezoneNotice";
 import {
+  BarList,
   CompareBarChart,
   CompareTrendChart,
-  DonutChart,
-  LabeledBarChart,
-  StatTile,
+  ShareChart,
   type ComparePoint,
 } from "@/components/panel/ds/viz";
 import { META_COLOR, deltaPct } from "@/components/panel/ds/chart-theme";
@@ -392,11 +388,7 @@ export default async function MetaPage({
     0,
     12,
   );
-  const geoSpendTitle =
-    countryRows.length > 0 ? "Ülkeye göre harcama" : "Bölgeye göre harcama";
-
   const resultLabel = ecommerce ? "Satış" : "Lead";
-  const costLabel = ecommerce ? "Satış maliyeti" : "Lead maliyeti";
   const reasons = ch.reasons;
   const partialToday = rangeEndsToday(range.endDate);
   const lastSyncLabel = bundle.lastCheckAt
@@ -421,238 +413,131 @@ export default async function MetaPage({
   const ps = compareOn ? prevSeries : [];
   const dSpend = compareOn ? deltaPct(cur.spend, prev.spend) : null;
   const dConv = compareOn ? deltaPct(cur.conv, prev.conv) : null;
-  const dClicks = compareOn ? deltaPct(cur.clicks, prev.clicks) : null;
-  const dImpr = compareOn ? deltaPct(cur.impr, prev.impr) : null;
-  const dCtr = compareOn ? deltaPct(d.ctr, dPrev.ctr) : null;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-panel-fg">
-            Meta reklamları
-          </h1>
-          <p className="mt-1 text-sm text-panel-fg-secondary">
-            {range.label}
-            {lastSyncLabel ? ` · Son güncelleme ${lastSyncLabel}` : ""}
-          </p>
-        </div>
-      </div>
-
-      <Suspense fallback={null}>
-        <PeriodFilterBar label={range.label} />
-      </Suspense>
+    <div className="space-y-5">
+      <PageToolbar label={`${range.label}${lastSyncLabel ? ` · Son güncelleme ${lastSyncLabel}` : ""}`} />
 
       {unknown ? (
-        <aside className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-600">
-          <p className="font-medium text-zinc-800">
-            Meta verisi alınamıyor · {range.label}
+        <Notice>
+          <p className="font-medium text-panel-fg">Meta verisi alınamıyor</p>
+          <p className="mt-0.5">
+            {reasons.length > 0 ? reasons.join(" · ") : "Rakamlar kasıtlı olarak boş bırakıldı."}
           </p>
-          <p className="mt-0.5 text-zinc-500">
-            {reasons.length > 0
-              ? reasons.join(" · ")
-              : "Rakamlar kasıtlı olarak boş bırakıldı."}
-          </p>
-        </aside>
+        </Notice>
       ) : (
         <>
-          <PeriodSummary
-            periodLabel={range.label}
-            currency={currency}
-            spend={cur.spend}
-            spendDelta={dSpend}
-            results={ecommerce ? cur.conv : totalMetaLeads}
-            resultsDelta={ecommerce ? dConv : leadDelta}
-            resultLabel={resultLabel}
-            costPerResult={ecommerce ? (cur.conv > 0 ? d.cpa : null) : metaCpl}
-            costDelta={ecommerce ? (cur.conv > 0 && prev.conv > 0 ? deltaPct(d.cpa, dPrev.cpa) : null) : cplDelta}
-            leadMode={!ecommerce}
-          />
-
           <TimezoneNotice
             platform="Meta reklam"
             timeZone={bundle.tenant.timezone}
           />
 
-          {reasons.length > 0 && ch.status !== "ok" ? (
-            <p className="rounded-lg border border-amber-200/80 bg-amber-50 px-3 py-1.5 text-xs text-amber-950">
-              {reasons.join(" · ")}
-            </p>
-          ) : null}
-        </>
-      )}
+          {reasons.length > 0 && ch.status !== "ok" ? <Notice tone="warn">{reasons.join(" · ")}</Notice> : null}
 
-      {!unknown ? (
-        <>
-          <div className="grid gap-4 lg:grid-cols-5">
-            <div className="lg:col-span-3">
-              <CompareTrendChart
-                title="Harcama trendi"
-                data={cmp(series, ps, "spend")}
-                format="money"
-                currency={currency}
-                total={cur.spend}
-                delta={dSpend}
-                neutral
-                lastIsPartial={partialToday}
-                variant="light"
-              />
-            </div>
-            <div className="lg:col-span-2">
-              <DonutChart
-                title="Yerleşime göre harcama"
-                data={breakdownRows(bundle.metaBreakdowns, "placement")}
-                centerLabel="Harcama"
-                centerTotal={cur.spend}
-                format="money"
-                currency={currency}
-                variant="light"
-              />
-            </div>
-          </div>
+          <MetricsCard
+            main={[
+              { label: "Harcama", value: formatTry(cur.spend, currency), delta: dSpend, neutral: true },
+              {
+                label: resultLabel,
+                value: ecommerce ? formatNumber(cur.conv, 0) : formatLead(totalMetaLeads),
+                delta: ecommerce ? dConv : leadDelta,
+                hint: ecommerce
+                  ? undefined
+                  : `${formatLead(cur.messages ?? 0)} mesaj, ${formatLead(cur.formLeads ?? 0)} form`,
+              },
+              ecommerce
+                ? {
+                    label: "Getiri (ROAS)",
+                    value: cur.spend > 0 ? `${formatNumber(d.roas, 2)}x` : null,
+                    delta: compareOn && cur.spend > 0 && prev.spend > 0 ? deltaPct(d.roas, dPrev.roas) : null,
+                  }
+                : {
+                    label: "Lead maliyeti",
+                    value: metaCpl != null ? formatTry(metaCpl, currency) : null,
+                    delta: cplDelta,
+                    invert: true,
+                  },
+            ]}
+            rest={[
+              { label: "Gösterim", value: formatNumber(cur.impr) },
+              { label: "Erişim", value: cur.reach != null ? formatNumber(cur.reach) : null },
+              { label: "Tıklama", value: formatNumber(cur.clicks) },
+              { label: "Tıklama oranı", value: formatRate(d.ctr) },
+            ]}
+          />
 
-          <div className="grid items-stretch gap-4 sm:grid-cols-3">
-            <StatTile
-              size="lg"
-              label="Harcama"
-              value={formatTry(cur.spend, currency)}
-              delta={dSpend}
-              neutral
-            />
-            <StatTile
-              size="lg"
-              label={resultLabel}
-              value={
-                ecommerce
-                  ? formatNumber(cur.conv, 0)
-                  : formatLead(totalMetaLeads)
-              }
-              delta={ecommerce ? dConv : leadDelta}
-              hint={
-                !ecommerce
-                  ? `${formatLead(cur.messages ?? 0)} mesaj · ${formatLead(cur.formLeads ?? 0)} form`
-                  : undefined
-              }
-            />
-            {ecommerce ? (
-              <StatTile
-                size="lg"
-                label="Getiri (ROAS)"
-                value={cur.spend > 0 ? `${formatNumber(d.roas, 2)}x` : "—"}
-                delta={
-                  compareOn && cur.spend > 0 && prev.spend > 0
-                    ? deltaPct(d.roas, dPrev.roas)
-                    : null
-                }
-              />
-            ) : (
-              <StatTile
-                size="lg"
-                label={costLabel}
-                value={metaCpl != null ? formatTry(metaCpl, currency) : "—"}
-                delta={cplDelta}
-                invert
-              />
-            )}
-          </div>
-          <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-panel-md border border-panel-border bg-panel-border sm:grid-cols-4">
-            {(
-              [
-                ["Gösterim", formatNumber(cur.impr)],
-                [
-                  "Erişim",
-                  cur.reach != null ? formatNumber(cur.reach) : "—",
-                ],
-                ["Tıklama", formatNumber(cur.clicks)],
-                ["Tıklama oranı", formatRate(d.ctr)],
-              ] as const
-            ).map(([k, v]) => (
-              <div key={k} className="bg-panel-surface px-4 py-3">
-                <dt className="text-xs text-panel-fg-secondary">{k}</dt>
-                <dd className="mt-1 text-lg font-semibold tabular-nums text-panel-fg">
-                  {v}
-                </dd>
-              </div>
-            ))}
-          </dl>
-
-          <div className="grid items-stretch gap-4 lg:grid-cols-5">
-            <div className="h-full lg:col-span-3">
-              <CompareBarChart
-                title={`Günlük ${resultLabel.toLowerCase()}`}
-                data={cmp(series, ps, "conv")}
-                format="count"
-                total={ecommerce ? cur.conv : totalMetaLeads}
-                delta={ecommerce ? dConv : leadDelta}
-                lastIsPartial={partialToday}
-                variant="light"
-                color="var(--panel-meta)"
-                height={240}
-              />
-            </div>
-            <div className="h-full lg:col-span-2">
-              {geoSpendRows.length > 0 ? (
-                <LabeledBarChart
-                  title={geoSpendTitle}
-                  data={geoSpendRows}
-                  format="money"
-                  currency={currency}
-                  variant="light"
-                  color="#1c2057"
-                  layout="horizontal"
-                  max={10}
-                  height={240}
-                />
-              ) : (
-                <div className="flex h-full min-h-[20rem] flex-col justify-center rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-6">
-                  <p className="text-sm font-semibold text-zinc-800">
-                    {geoSpendTitle}
-                  </p>
-                  <p className="mt-2 text-sm text-zinc-500">
-                    Ülke verisi henüz yok. Bir sonraki Meta senkronundan sonra
-                    dolacaktır.
-                  </p>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="grid items-stretch gap-4 lg:grid-cols-2">
-            <LabeledBarChart
-              title="Yaş gruplarına göre harcama"
-              data={sortAgeRows(breakdownRows(bundle.metaBreakdowns, "age"))}
+          <div className="grid gap-4 lg:grid-cols-2">
+            <CompareTrendChart
+              title="Günlük harcama"
+              data={cmp(series, ps, "spend")}
               format="money"
               currency={currency}
+              total={cur.spend}
+              delta={dSpend}
+              neutral
+              lastIsPartial={partialToday}
+              variant="light"
+            />
+            <CompareBarChart
+              title={`Günlük ${resultLabel.toLowerCase()}`}
+              data={cmp(series, ps, "conv")}
+              format="count"
+              total={ecommerce ? cur.conv : totalMetaLeads}
+              delta={ecommerce ? dConv : leadDelta}
+              lastIsPartial={partialToday}
               variant="light"
               color="var(--panel-meta)"
-              max={null}
+              height={230}
             />
-            {campaigns.length > 0 ? (
-              <LabeledBarChart
-                title="Kampanyalara göre harcama"
-                data={campaigns.map((c) => ({
-                  name: c.campaign,
-                  value: Math.round(c.spend),
-                }))}
-                format="money"
-                currency={currency}
-                variant="light"
-                color="var(--panel-meta)"
-                layout="horizontal"
-                max={null}
-              />
-            ) : null}
           </div>
 
+          <PageSection
+            title="Kampanyalar"
+            note={`${campaignsWithOutcomes.length} kampanya. Setleri ve reklamları görmek için satıra tıklayın.`}
+          >
+            <MetaCampaignHierarchy
+              campaigns={campaignsWithOutcomes.map((c) => ({
+                ...c,
+                live: underActiveCampaign({ campaignId: c.campaignId, campaignName: c.campaign }),
+                prev: compareOn ? (prevByName.get(c.campaignId ?? c.campaign) ?? null) : null,
+              }))}
+              adsets={adsets}
+              ads={activeAds}
+              currency={currency}
+              ecommerce={ecommerce}
+            />
+          </PageSection>
+
+          <PageSection title="Harcama nereye gitti?">
+            <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
+              <ShareChart
+                title="Yerleşim"
+                data={breakdownRows(bundle.metaBreakdowns, "placement")}
+                total={cur.spend}
+                format="money"
+                currency={currency}
+              />
+              <BarList
+                title={countryRows.length > 0 ? "Ülke" : "Bölge"}
+                data={geoSpendRows}
+                format="money"
+                currency={currency}
+                color="var(--panel-meta)"
+              />
+              <BarList
+                title="Yaş"
+                data={sortAgeRows(breakdownRows(bundle.metaBreakdowns, "age"))}
+                format="money"
+                currency={currency}
+                color="var(--panel-meta)"
+                keepOrder
+              />
+            </div>
+          </PageSection>
+
           {hasFunnel ? (
-            <div className="rounded-xl border border-zinc-200 bg-white p-4">
-              <h3 className="text-sm font-semibold text-zinc-800">
-                Satın alma hunisi
-              </h3>
-              <p className="mt-1 text-[11px] text-zinc-500">
-                Görüntüleme → sepet → ödeme → satış
-              </p>
-              <div className="mt-4 grid gap-3 sm:grid-cols-4">
+            <PanelCard title="Satın alma hunisi">
+              <div className="grid gap-3 sm:grid-cols-4">
                 {(
                   [
                     ["Ürün görüntüleme", funnel.viewContent],
@@ -695,166 +580,9 @@ export default async function MetaPage({
                   </span>
                 </p>
               ) : null}
-            </div>
+            </PanelCard>
           ) : null}
-
-          <div className="space-y-2">
-            <div>
-              <h3 className="text-sm font-semibold text-zinc-800">
-                Kampanyalar
-              </h3>
-              <p className="mt-1 text-[11px] text-zinc-500">
-                {campaignsWithOutcomes.length} kampanya · lead = mesaj + form ·
-                sıralanabilir
-              </p>
-            </div>
-            <CampaignReportTable
-              rows={campaignsWithOutcomes.map((c) => ({
-                ...c,
-                prev: prevByName.get(c.campaignId ?? c.campaign) ?? null,
-              }))}
-              currency={currency}
-              ecommerce={ecommerce}
-              compare={compareOn}
-              resultLabel={resultLabel}
-              costLabel={costLabel}
-              empty="Bu dönemde kampanya yok."
-            />
-          </div>
-
-          {/* Aktif reklam setleri */}
-          <LevelTable
-            title="Aktif reklam setleri"
-            note={`${adsets.length} set`}
-            empty="Bu dönemde reklam seti yok."
-            headers={
-              ecommerce
-                ? ["Set", "Kampanya", "Harcama", "Tıklama", "Satış"]
-                : ["Set", "Kampanya", "Harcama", "Mesaj", "Form lead", "Maliyet"]
-            }
-            rows={adsets.map((s) => {
-              const form = s.formLeads ?? 0;
-              const msg = s.messages ?? 0;
-              const leads = metaLeads({
-                messages: msg,
-                formLeads: form,
-                conv: s.conv,
-              });
-              const cpl = costPerLead(s.spend, leads);
-              return {
-                key: s.adsetId,
-                cells: ecommerce
-                  ? [
-                      s.adsetName,
-                      s.campaignName,
-                      formatTry(s.spend, currency),
-                      formatNumber(s.clicks),
-                      formatNumber(s.conv, 0),
-                    ]
-                  : [
-                      s.adsetName,
-                      s.campaignName,
-                      formatTry(s.spend, currency),
-                      formatLead(msg),
-                      formatLead(form),
-                      cpl != null ? formatTry(cpl, currency) : "—",
-                    ],
-              };
-            })}
-          />
-
-          {/* Aktif reklamlar + hiyerarşi kreatif */}
-          <div className="space-y-2">
-            <div>
-              <h3 className="text-sm font-semibold text-zinc-800">
-                Aktif reklamlar
-              </h3>
-              <p className="mt-1 text-[11px] text-zinc-500">
-                {activeAds.length} aktif reklam · aynı kampanyanın setleri ve
-                aynı setin reklamları yan yana
-                {!ecommerce
-                  ? " · mesaj / form lead set toplamıyla"
-                  : ""}
-              </p>
-            </div>
-            {activeAds.length === 0 ? (
-              <p className="rounded-lg border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm text-zinc-600">
-                Şu an yayında reklam yok.
-              </p>
-            ) : (
-              <MetaCampaignHierarchy
-                campaigns={campaigns}
-                adsets={adsets}
-                ads={activeAds}
-                currency={currency}
-                ecommerce={ecommerce}
-              />
-            )}
-          </div>
         </>
-      ) : null}
-    </div>
-  );
-}
-
-function LevelTable({
-  title,
-  note,
-  empty,
-  headers,
-  rows,
-}: {
-  title: string;
-  note: string;
-  empty: string;
-  headers: string[];
-  rows: Array<{ key: string; cells: string[] }>;
-}) {
-  return (
-    <div className="space-y-2">
-      <div>
-        <h3 className="text-sm font-semibold text-zinc-800">{title}</h3>
-        <p className="mt-1 text-[11px] text-zinc-500">{note}</p>
-      </div>
-      {rows.length === 0 ? (
-        <p className="rounded-lg border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm text-zinc-600">
-          {empty}
-        </p>
-      ) : (
-        <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white">
-          <table className="w-full min-w-[36rem] text-left text-sm">
-            <thead>
-              <tr className="border-b border-zinc-100 bg-zinc-50 text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
-                {headers.map((h, i) => (
-                  <th
-                    key={h}
-                    className={`px-3 py-2.5 ${i === 0 ? "" : "text-right"}`}
-                  >
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.key} className="border-t border-zinc-100">
-                  {r.cells.map((cell, i) => (
-                    <td
-                      key={`${r.key}-${i}`}
-                      className={`px-3 py-2.5 ${
-                        i === 0
-                          ? "max-w-[18rem] font-medium text-zinc-900"
-                          : "text-right tabular-nums text-zinc-800"
-                      }`}
-                    >
-                      {cell}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
       )}
     </div>
   );

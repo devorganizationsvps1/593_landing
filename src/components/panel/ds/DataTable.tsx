@@ -103,18 +103,17 @@ export function DataTable({
                   ].join(" ")}
                 >
                   {sortable ? (
-                    <button
-                      type="button"
-                      onClick={typeof h !== "string" ? h.onSort : undefined}
-                      className="inline-flex items-center gap-1 hover:text-panel-fg"
-                    >
-                      <MetricHeaderLabel metricKey={metricKey}>
+                    <span className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={h.onSort}
+                        className="inline-flex items-center gap-1 hover:text-panel-fg"
+                      >
                         {label}
-                      </MetricHeaderLabel>
-                      <SortIcon
-                        dir={typeof h !== "string" ? (h.sortDir ?? null) : null}
-                      />
-                    </button>
+                        <SortIcon dir={h.sortDir ?? null} />
+                      </button>
+                      <MetricHeaderLabel metricKey={metricKey}>{null}</MetricHeaderLabel>
+                    </span>
                   ) : (
                     <MetricHeaderLabel metricKey={metricKey}>
                       {label}

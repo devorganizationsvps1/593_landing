@@ -1,396 +1,289 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
+import {
+  dash,
+  Findings,
+  GOAL_COLOR,
+  SERIES_A,
+  SERIES_B,
+  ShareMeter,
+  Td,
+  Th,
+  ThinSegments,
+  unitMoney,
+} from "@/components/panel/ads-control/ControlParts";
+import { DECISION_CLASS, SeverityLabel } from "@/components/panel/ads-control/ControlUi";
+import type { AdGoal, TenantKind } from "@/lib/panel/ads-control/core";
 import type {
   GAdGroupRow,
   GAdRow,
   GCampaignRow,
 } from "@/lib/panel/ads-control/google-load";
 import {
+  biddingLabel,
+  channelLabel,
   EBM_LABEL,
   G_DECISION_LABEL,
-  channelLabel,
-  type GDecision,
+  gMetrics,
+  TBM_LABEL,
+  type GTotals,
 } from "@/lib/panel/ads-control/google-rules";
-import type { TenantKind } from "@/lib/panel/ads-control/core";
-import { formatNumber, formatTry } from "@/lib/panel/format";
+import type { GAssetGroupCreative } from "@/lib/panel/ads-control/google-creatives";
+import { buildAdGroupTree, type GTreeAdGroup } from "@/lib/panel/ads-control/google-tree";
+import type { Severity } from "@/lib/panel/ads-control/rules";
+import { formatConv, formatNumber, formatTry } from "@/lib/panel/format";
 
-type TreeAdGroup = {
-  key: string;
-  name: string;
-  cost: number;
-  clicks: number;
-  impr: number;
-  conv: number;
-  convValue: number;
-  ads: GAdRow[];
-};
+const SEVERITY_RANK: Record<Severity, number> = { critical: 0, warning: 1, positive: 2, info: 3 };
 
-type TreeCampaign = GCampaignRow & { adGroups: TreeAdGroup[] };
+export type CampaignColumn = { head: string; cell: (r: GCampaignRow) => ReactNode };
 
-function yieldOf(
-  kind: TenantKind,
-  cost: number,
-  conv: number,
-  convValue: number,
-): { resultLabel: string; resultValue: string; yieldLabel: string; yieldValue: string } {
-  if (kind === "ecommerce") {
-    const roas = cost > 0 && convValue > 0 ? convValue / cost : null;
-    return {
-      resultLabel: "Dönüşüm",
-      resultValue: formatNumber(conv, 1),
-      yieldLabel: "Getiri",
-      yieldValue: roas != null ? `${formatNumber(roas, 2)}x` : "—",
-    };
-  }
-  const cpa = conv > 0 ? cost / conv : null;
-  return {
-    resultLabel: "Dönüşüm",
-    resultValue: formatNumber(conv, 1),
-    yieldLabel: EBM_LABEL,
-    yieldValue: cpa != null ? formatTry(cpa) : "—",
-  };
-}
-
-function MetricStrip({
-  cost,
-  clicks,
-  impr,
-  conv,
-  convValue,
-  kind,
-  currency,
-}: {
-  cost: number;
-  clicks: number;
-  impr: number;
-  conv: number;
-  convValue: number;
-  kind: TenantKind;
-  currency: string;
-}) {
-  const out = yieldOf(kind, cost, conv, convValue);
-  const items = [
-    { label: "Maliyet", value: formatTry(cost, currency) },
-    { label: "Gösterim", value: formatNumber(impr) },
-    { label: "Tıklama", value: formatNumber(clicks) },
-    { label: out.resultLabel, value: out.resultValue },
-    { label: out.yieldLabel, value: out.yieldValue },
-  ];
+/** Arama gösterim payı: kazanılan + bütçeden kayıp + sıralamadan kayıp = %100. */
+function LostShare({ budget, rank }: { budget: number | null; rank: number | null }) {
+  if (budget == null && rank == null) return <span className="text-sm text-zinc-400">Veri yok</span>;
+  const b = Math.max(0, (budget ?? 0) * 100);
+  const r = Math.max(0, (rank ?? 0) * 100);
+  const won = Math.max(0, 100 - b - r);
   return (
-    <dl className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-lg bg-zinc-50 px-2.5 py-1.5">
-      {items.map((it) => (
-        <div key={it.label} className="flex items-baseline gap-1.5">
-          <dt className="text-[10px] font-medium uppercase tracking-wide text-zinc-400">
-            {it.label}
-          </dt>
-          <dd className="text-[12px] font-semibold tabular-nums text-zinc-900">
-            {it.value}
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <div className="w-full max-w-xs">
+      <ThinSegments
+        ariaLabel="Arama gösterim payı"
+        segments={[
+          { key: "won", label: "Kazanılan", share: won, color: "#d4d4d8" },
+          { key: "budget", label: "Bütçeden kayıp", share: b, color: SERIES_B },
+          { key: "rank", label: "Sıralamadan kayıp", share: r, color: SERIES_A },
+        ]}
+      />
+      <p className="mt-1.5 flex flex-wrap gap-x-3 text-[11px] tabular-nums text-zinc-600">
+        <span>Kazanılan %{formatNumber(won, 0)}</span>
+        <span className="inline-flex items-center gap-1">
+          <span className="size-1.5 rounded-full" style={{ background: SERIES_B }} aria-hidden />
+          Bütçe kaybı %{formatNumber(b, 0)}
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="size-1.5 rounded-full" style={{ background: SERIES_A }} aria-hidden />
+          Sıralama kaybı %{formatNumber(r, 0)}
+        </span>
+      </p>
+    </div>
   );
 }
 
-function parseParent(parent: string): { campaign: string; adGroup: string } {
-  const sep = " › ";
-  const i = parent.indexOf(sep);
-  if (i < 0) return { campaign: parent, adGroup: "(grup yok)" };
-  return {
-    campaign: parent.slice(0, i),
-    adGroup: parent.slice(i + sep.length) || "(grup yok)",
+function Labelled({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <p className="text-[11px] text-zinc-500">{label}</p>
+      <div className="mt-0.5 text-sm font-medium tabular-nums text-zinc-900">{children}</div>
+    </div>
+  );
+}
+
+function AdGroupsTable({
+  groups,
+  pmax,
+  goal,
+  kind,
+  currency,
+}: {
+  groups: GTreeAdGroup[];
+  /** PMax'ta reklam grubu yoktur; satırlar öğe grubudur. */
+  pmax: boolean;
+  goal: AdGoal;
+  kind: TenantKind;
+  currency: string;
+}) {
+  if (groups.length === 0) {
+    return <p className="text-sm text-zinc-500">Bu kampanya için {pmax ? "öğe grubu" : "reklam grubu"} verisi yok.</p>;
+  }
+  const cells = (t: GTotals) => {
+    const m = gMetrics(t);
+    return (
+      <>
+        <Td right>{formatTry(t.cost, currency)}</Td>
+        <Td right>{formatNumber(t.clicks)}</Td>
+        <Td right>{dash(m.cpc, (n) => unitMoney(n, currency))}</Td>
+        {goal === "sales" ? (
+          <>
+            <Td right>{formatConv(t.conv)}</Td>
+            <Td right>
+              {kind === "ecommerce"
+                ? dash(m.roas, (n) => `${formatNumber(n, 2)}x`)
+                : dash(m.cpa, (n) => unitMoney(n, currency))}
+            </Td>
+          </>
+        ) : null}
+      </>
+    );
   };
+  return (
+    <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white">
+      <table className="w-full text-sm">
+        <thead className="border-b border-zinc-200">
+          <tr>
+            <Th>{pmax ? "Öğe grubu" : "Reklam grubu / reklam"}</Th>
+            <Th right>Maliyet</Th>
+            <Th right>Tıklama</Th>
+            <Th right>{TBM_LABEL}</Th>
+            {goal === "sales" ? (
+              <>
+                <Th right>Dönüşüm</Th>
+                <Th right>{kind === "ecommerce" ? "ROAS" : EBM_LABEL}</Th>
+              </>
+            ) : null}
+          </tr>
+        </thead>
+        {groups.map((g) => (
+          <tbody key={g.key} className="border-t border-zinc-200 first-of-type:border-t-0">
+            <tr className="font-semibold text-zinc-900">
+              <Td>
+                <span className="block w-[14rem] truncate sm:w-[20rem]" title={g.name}>{g.name}</span>
+              </Td>
+              {cells(g.totals)}
+            </tr>
+            {g.ads.map((ad) => (
+              <tr key={ad.id} className="text-zinc-600">
+                <Td>
+                  <span className="block w-[14rem] truncate pl-4 sm:w-[20rem]" title={ad.name}>{ad.name}</span>
+                </Td>
+                {cells(ad.totals)}
+              </tr>
+            ))}
+          </tbody>
+        ))}
+      </table>
+    </div>
+  );
 }
 
-function buildTree(
-  campaigns: GCampaignRow[],
-  ads: GAdRow[],
-  adGroups: GAdGroupRow[] = [],
-): TreeCampaign[] {
-  const byCampaign = new Map<string, Map<string, TreeAdGroup>>();
-
-  // Önce canlı reklam grubu metrikleri (reklamsız gruplar da gelsin).
-  for (const ag of adGroups) {
-    const campaign = ag.parent;
-    let groups = byCampaign.get(campaign);
-    if (!groups) {
-      groups = new Map();
-      byCampaign.set(campaign, groups);
-    }
-    groups.set(ag.name, {
-      key: ag.adGroupId || `${campaign}›${ag.name}`,
-      name: ag.name,
-      cost: ag.totals.cost,
-      clicks: ag.totals.clicks,
-      impr: ag.totals.impr,
-      conv: ag.totals.conv,
-      convValue: ag.totals.convValue,
-      ads: [],
-    });
-  }
-
-  for (const ad of ads) {
-    const { campaign, adGroup } = parseParent(ad.parent);
-    let groups = byCampaign.get(campaign);
-    if (!groups) {
-      groups = new Map();
-      byCampaign.set(campaign, groups);
-    }
-    let g = groups.get(adGroup);
-    if (!g) {
-      g = {
-        key: ad.adGroupId || `${campaign}›${adGroup}`,
-        name: adGroup,
-        cost: 0,
-        clicks: 0,
-        impr: 0,
-        conv: 0,
-        convValue: 0,
-        ads: [],
-      };
-      groups.set(adGroup, g);
-    }
-    // Grup toplamı API’den geldiyse bozma; yoksa reklamlardan topla.
-    if (g.cost <= 0) {
-      g.cost += ad.totals.cost;
-      g.clicks += ad.totals.clicks;
-      g.impr += ad.totals.impr;
-      g.conv += ad.totals.conv;
-      g.convValue += ad.totals.convValue;
-    }
-    g.ads.push(ad);
-  }
-
-  return campaigns
-    .map((c) => {
-      const groups = [...(byCampaign.get(c.name)?.values() ?? [])]
-        .map((g) => ({
-          ...g,
-          ads: [...g.ads].sort((a, b) => b.totals.cost - a.totals.cost),
-        }))
-        .sort((a, b) => b.cost - a.cost);
-      return { ...c, adGroups: groups };
-    })
-    .sort((a, b) => b.totals.cost - a.totals.cost);
-}
-
-const DECISION_CLASS: Record<GDecision, string> = {
-  scale: "bg-emerald-600 text-white",
-  keep: "bg-sky-600 text-white",
-  fix: "bg-amber-500 text-white",
-  close: "bg-red-600 text-white",
-  wait: "bg-zinc-500 text-white",
-};
-
-/** Google kontrol: kampanya → reklam grubu → reklam. */
+/** Google kontrol: karar listesi. Satır açılınca teşhis, gösterim payı, grup ve reklamlar. */
 export function GoogleControlHierarchy({
   campaigns,
   ads,
-  adGroups = [],
+  adGroups,
+  assetGroups,
+  goal,
   kind,
   currency,
+  columns,
+  spendTotal,
 }: {
   campaigns: GCampaignRow[];
   ads: GAdRow[];
-  adGroups?: GAdGroupRow[];
+  adGroups: GAdGroupRow[];
+  assetGroups: GAssetGroupCreative[];
+  goal: AdGoal;
   kind: TenantKind;
   currency: string;
+  /** İlk üçü satırda, kalanı açılan bölümde. */
+  columns: CampaignColumn[];
+  /** Pay hesabının paydası: filtreden bağımsız hedef maliyeti. */
+  spendTotal: number;
 }) {
-  const tree = useMemo(
-    () => buildTree(campaigns, ads, adGroups),
-    [campaigns, ads, adGroups],
-  );
-  const [open, setOpen] = useState<Set<string>>(
-    () => new Set(tree.map((c) => c.id)),
-  );
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const tree = useMemo(() => buildAdGroupTree(campaigns, adGroups, ads), [campaigns, adGroups, ads]);
+  const inRow = columns.slice(0, 3);
+  const inDetail = columns.slice(3);
 
-  if (tree.length === 0) {
-    return (
-      <p className="rounded-lg border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm text-zinc-600">
-        Bu dönemde hiyerarşi için kampanya yok.
-      </p>
-    );
-  }
-
-  const toggle = (id: string) => {
+  const toggle = (id: string) =>
     setOpen((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      if (!next.delete(id)) next.add(id);
       return next;
     });
-  };
 
   return (
-    <div id="control-hierarchy" className="space-y-4">
-      <div>
-        <h3 className="text-sm font-semibold text-zinc-900">
-          Kampanya → grup → reklam
-        </h3>
-        <p className="mt-0.5 text-[11px] text-zinc-500">
-          Hangi kampanya, hangi reklam grubu, hangi reklam — maliyet ve getiri
-          net
-        </p>
-      </div>
-      {tree.map((c) => {
+    <ul className="divide-y divide-zinc-100">
+      {campaigns.map((c) => {
         const isOpen = open.has(c.id);
-        const adCount = c.adGroups.reduce((s, g) => s + g.ads.length, 0);
-        const out = yieldOf(
-          kind,
-          c.totals.cost,
-          c.totals.conv,
-          c.totals.convValue,
-        );
+        const detailId = `google-campaign-${c.id}`;
+        const findings = [...c.findings].sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
+        const top = findings[0];
+        const pmax = c.channelType === "PERFORMANCE_MAX";
+        const groups = pmax
+          ? assetGroups
+              .filter((g) => g.campaignId === c.id || g.campaign === c.name)
+              .map((g) => ({ key: g.id, name: g.name, totals: g.totals, ads: [] }))
+          : (tree.get(c.id) ?? []);
         return (
-          <section
-            key={c.id}
-            className="overflow-hidden rounded-2xl border border-zinc-200 bg-white"
-          >
-            <button
-              type="button"
-              onClick={() => toggle(c.id)}
-              className="flex w-full items-start gap-2.5 border-b border-zinc-100 bg-zinc-50/80 px-3 py-2.5 text-left hover:bg-zinc-50"
-            >
-              <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-white text-xs font-semibold text-zinc-600 ring-1 ring-zinc-200">
-                {isOpen ? "−" : "+"}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
-                    Kampanya
-                  </span>
-                  <span
-                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${DECISION_CLASS[c.decision]}`}
-                  >
+          <li key={c.id}>
+            <div className="relative grid gap-3 px-4 py-4 pr-12 transition-colors hover:bg-zinc-50 sm:px-5 sm:pr-14 lg:grid-cols-[minmax(0,1fr)_33rem] lg:gap-6">
+              <div>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ring-1 ${DECISION_CLASS[c.decision]}`}>
                     {G_DECISION_LABEL[c.decision]}
                   </span>
-                  {c.channelType ? (
-                    <span className="rounded-full bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600">
-                      {channelLabel(c.channelType)}
-                    </span>
-                  ) : null}
-                </span>
-                <span className="mt-0.5 block text-sm font-semibold text-zinc-900">
+                  <span className="text-xs text-zinc-500">
+                    {c.channelType ? channelLabel(c.channelType) : "Kanal okunamadı"}
+                    {c.brand ? " · Marka" : ""}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => toggle(c.id)}
+                  aria-expanded={isOpen}
+                  aria-controls={detailId}
+                  className="mt-1.5 block w-full text-left text-sm font-semibold text-zinc-900 [overflow-wrap:anywhere] after:absolute after:inset-0"
+                >
                   {c.name}
-                </span>
-                <span className="mt-0.5 block text-[11px] text-zinc-500">
-                  {c.adGroups.length} grup · {adCount} reklam · {out.resultLabel}:{" "}
-                  {out.resultValue} · {out.yieldLabel}: {out.yieldValue}
-                </span>
-              </span>
-            </button>
-            <div className="space-y-2.5 px-3 py-2.5">
-              <MetricStrip
-                cost={c.totals.cost}
-                clicks={c.totals.clicks}
-                impr={c.totals.impr}
-                conv={c.totals.conv}
-                convValue={c.totals.convValue}
-                kind={kind}
-                currency={currency}
-              />
-              {isOpen ? (
-                c.adGroups.length === 0 ? (
-                  <p className="text-sm text-zinc-500">
-                    Bu kampanyada reklam grubu / reklam yok.
+                </button>
+                <p className="mt-0.5 text-xs text-zinc-600">{c.decisionReason}</p>
+                {top && !isOpen ? (
+                  <p className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-zinc-700">
+                    <SeverityLabel severity={top.severity} />
+                    {top.title}
+                    {findings.length > 1 ? <span className="text-zinc-500">+{findings.length - 1} teşhis</span> : null}
                   </p>
-                ) : (
-                  <div>
-                    <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
-                      Bu kampanyanın reklam grupları
-                    </p>
-                    <div className="flex gap-3 overflow-x-auto pb-1">
-                      {c.adGroups.map((g) => {
-                        const gOut = yieldOf(
-                          kind,
-                          g.cost,
-                          g.conv,
-                          g.convValue,
-                        );
-                        return (
-                          <div
-                            key={g.key}
-                            className="w-[min(100%,22rem)] shrink-0 rounded-xl border border-zinc-200 bg-zinc-50/50 sm:w-[min(100%,28rem)] lg:w-[32rem]"
-                          >
-                            <div className="space-y-1.5 border-b border-zinc-200 px-2.5 py-2">
-                              <div>
-                                <p className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
-                                  Reklam grubu
-                                </p>
-                                <p className="mt-0.5 text-sm font-semibold text-zinc-900">
-                                  {g.name}
-                                </p>
-                                <p className="mt-0.5 text-[11px] text-zinc-500">
-                                  {g.ads.length} reklam · {gOut.resultLabel}{" "}
-                                  {gOut.resultValue} · {formatTry(g.cost, currency)}
-                                </p>
-                              </div>
-                              <MetricStrip
-                                cost={g.cost}
-                                clicks={g.clicks}
-                                impr={g.impr}
-                                conv={g.conv}
-                                convValue={g.convValue}
-                                kind={kind}
-                                currency={currency}
-                              />
-                            </div>
-                            <div className="px-2.5 py-2.5">
-                              <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
-                                Bu gruptaki reklamlar
-                              </p>
-                              <div className="flex gap-2.5 overflow-x-auto pb-1">
-                                {g.ads.map((ad) => {
-                                  const aOut = yieldOf(
-                                    kind,
-                                    ad.totals.cost,
-                                    ad.totals.conv,
-                                    ad.totals.convValue,
-                                  );
-                                  return (
-                                    <article
-                                      key={ad.id}
-                                      className="w-[12rem] shrink-0 rounded-xl border border-zinc-200 bg-white p-2.5"
-                                    >
-                                      <p
-                                        className="line-clamp-2 text-xs font-semibold leading-snug text-zinc-900"
-                                        title={ad.name}
-                                      >
-                                        {ad.name}
-                                      </p>
-                                      {ad.adType ? (
-                                        <p className="mt-1 text-[10px] text-zinc-500">
-                                          {ad.adType}
-                                        </p>
-                                      ) : null}
-                                      <p className="mt-1.5 text-[11px] text-zinc-500">
-                                        {aOut.resultLabel}: {aOut.resultValue} ·{" "}
-                                        {aOut.yieldValue}
-                                      </p>
-                                      <p className="mt-1 text-[11px] font-medium tabular-nums text-zinc-900">
-                                        {formatTry(ad.totals.cost, currency)}
-                                      </p>
-                                    </article>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                ) : null}
+              </div>
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4 lg:text-right">
+                <div>
+                  <dt className="text-[11px] text-zinc-500">Maliyet</dt>
+                  <dd className="mt-0.5 text-sm font-semibold tabular-nums text-zinc-900">
+                    {formatTry(c.totals.cost, currency)}
+                    <span className="flex lg:justify-end">
+                      <ShareMeter
+                        share={spendTotal > 0 ? (c.totals.cost / spendTotal) * 100 : 0}
+                        color={GOAL_COLOR[goal]}
+                      />
+                    </span>
+                  </dd>
+                </div>
+                {inRow.map((col) => (
+                  <div key={col.head}>
+                    <dt className="text-[11px] text-zinc-500">{col.head}</dt>
+                    <dd className="mt-0.5 text-sm font-semibold tabular-nums text-zinc-900">{col.cell(c)}</dd>
                   </div>
-                )
-              ) : (
-                <p className="text-sm text-zinc-400">
-                  Grupları ve reklamları görmek için kampanyayı açın.
-                </p>
-              )}
+                ))}
+              </dl>
+              <ChevronDown
+                aria-hidden
+                strokeWidth={2}
+                className={`absolute right-4 top-4 size-5 text-zinc-400 transition-transform motion-reduce:transition-none sm:right-5 ${isOpen ? "rotate-180" : ""}`}
+              />
             </div>
-          </section>
+            <div id={detailId} hidden={!isOpen}>
+              {isOpen ? (
+                <div className="space-y-5 border-t border-zinc-100 bg-zinc-50/70 px-4 py-4 sm:px-5">
+                  {findings.length > 0 ? <Findings items={findings} fluid /> : null}
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <Labelled label="Teklif stratejisi">
+                      {c.biddingStrategyType ? biddingLabel(c.biddingStrategyType) : "Okunamadı, hedef addan tahmin edildi"}
+                    </Labelled>
+                    {inDetail.map((col) => (
+                      <Labelled key={col.head} label={col.head}>{col.cell(c)}</Labelled>
+                    ))}
+                    <Labelled label="Arama gösterim payı">
+                      <LostShare budget={c.budgetLost} rank={c.rankLost} />
+                    </Labelled>
+                  </div>
+                  <AdGroupsTable groups={groups} pmax={pmax} goal={goal} kind={kind} currency={currency} />
+                </div>
+              ) : null}
+            </div>
+          </li>
         );
       })}
-    </div>
+    </ul>
   );
 }

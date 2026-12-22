@@ -1,9 +1,8 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { Suspense } from "react";
 import { auth } from "@/auth";
 import PresentationDashboard from "@/components/panel/PresentationDashboard";
-import PeriodFilterBar from "@/components/panel/PeriodFilterBar";
+import { PageToolbar } from "@/components/panel/brand/BrandUi";
 import { loadBrandBudgetPlan } from "@/lib/panel/brand-budget";
 import { requireBundle } from "@/lib/panel/data";
 import { withMetaPeriodReach } from "@/lib/panel/meta-reach";
@@ -52,10 +51,8 @@ export default async function PanelHomePage({
   const model = buildPresentation(bundle, range.label, status);
 
   return (
-    <div className="space-y-6">
-      <Suspense fallback={null}>
-        <PeriodFilterBar label={range.label} />
-      </Suspense>
+    <div className="space-y-5">
+      <PageToolbar label={range.label} />
 
       <PresentationDashboard
         model={model}

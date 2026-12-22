@@ -1,8 +1,7 @@
 import { headers } from "next/headers";
-import { Suspense } from "react";
-import PeriodFilterBar from "@/components/panel/PeriodFilterBar";
-import { ChartCard } from "@/components/panel/ds";
-import { StatTile } from "@/components/panel/ds/viz";
+import { MetricsCard, Notice, PageToolbar, PanelCard } from "@/components/panel/brand/BrandUi";
+import { GOOGLE_COLOR, META_COLOR } from "@/components/panel/ds/chart-theme";
+import { ShareChart } from "@/components/panel/ds/viz";
 import { SpendTrendChart } from "@/components/panel/charts";
 import { loadBrandBudgetPlan } from "@/lib/panel/brand-budget";
 import { requireBundle } from "@/lib/panel/data";
@@ -42,58 +41,35 @@ export default async function BudgetPage({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-panel-fg">
-            Bütçe
-          </h1>
-          <p className="mt-1 text-sm text-panel-fg-secondary">
-            {range.label} · Meta ve Google harcaması
-          </p>
-        </div>
-      </div>
-
-      <Suspense fallback={null}>
-        <PeriodFilterBar label={range.label} />
-      </Suspense>
+      <PageToolbar label={range.label} showCompare={false} />
 
       {spent === null ? (
-        <div className="rounded-lg border border-panel-border bg-panel-surface-muted px-4 py-3 text-sm text-panel-fg-secondary">
-          Harcama verisi henüz hazır değil. Bağlantı tamamlanınca burada
-          görünecek.
-        </div>
-      ) : null}
-
-      <div className="grid gap-4 sm:grid-cols-3">
-        <StatTile
-          label="Harcanan"
-          value={spent === null ? null : formatTry(spent, tenant.currency)}
-          hint={range.label}
-          variant="light"
-        />
-        <StatTile
-          label="Google Ads"
-          value={spent === null ? null : formatTry(googleSpend, tenant.currency)}
-          color="#E37400"
-          values={gSeries.map((p) => p.spend)}
-        />
-        <StatTile
-          label="Meta Ads"
-          value={spent === null ? null : formatTry(metaSpend, tenant.currency)}
-          color="#0866FF"
-          values={mSeries.map((p) => p.spend)}
-        />
-      </div>
-
-      {spent !== null ? (
-        <ChartCard
-          title="Günlük harcama · Meta ve Google"
-          description={range.label}
-          empty={daily.length === 0}
-        >
-          <SpendTrendChart data={daily} />
-        </ChartCard>
-      ) : null}
+        <Notice>Harcama verisi henüz hazır değil. Bağlantı tamamlanınca burada görünecek.</Notice>
+      ) : (
+        <>
+          <MetricsCard
+            main={[
+              { label: "Toplam harcama", value: formatTry(spent, tenant.currency) },
+              { label: "Meta", value: formatTry(metaSpend, tenant.currency) },
+              { label: "Google", value: formatTry(googleSpend, tenant.currency) },
+            ]}
+          />
+          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+            <PanelCard title="Günlük harcama">
+              <SpendTrendChart data={daily} currency={tenant.currency} />
+            </PanelCard>
+            <ShareChart
+              title="Kanal payı"
+              data={[
+                { name: "Meta", value: metaSpend, color: META_COLOR },
+                { name: "Google", value: googleSpend, color: GOOGLE_COLOR },
+              ]}
+              format="money"
+              currency={tenant.currency}
+            />
+          </div>
+        </>
+      )}
     </div>
   );
 }

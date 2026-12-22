@@ -104,6 +104,15 @@ function groupIcon(id: string): LucideIcon {
   return GROUP_ICONS[id] ?? LayoutDashboard;
 }
 
+function brandInitials(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toLocaleUpperCase("tr-TR"))
+    .join("");
+}
+
 type ShellProps = {
   variant: "staff" | "tenant";
   nav: PanelNavItem[];
@@ -293,8 +302,14 @@ function SidebarChrome({
             </p>
           </div>
         ) : (
-          <div className="min-w-0">
-            <p className="line-clamp-2 text-base font-semibold leading-snug text-panel-fg">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span
+              aria-hidden
+              className="flex size-8 shrink-0 items-center justify-center rounded-panel-btn bg-panel-surface-muted text-[11px] font-semibold text-panel-fg-secondary"
+            >
+              {brandInitials(brandName ?? "")}
+            </span>
+            <p className="line-clamp-2 text-[13px] font-semibold leading-tight text-panel-fg" title={brandName}>
               {brandName}
             </p>
           </div>

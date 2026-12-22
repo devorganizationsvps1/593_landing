@@ -2,8 +2,8 @@
 
 /**
  * Firma paneli grafik seti — "rakam yerine grafik" sunum dili.
- * StatTile (değer + delta + sparkline), CompareTrendChart (bu dönem vs önceki),
- * DonutChart (dağılım + merkez toplam + legend), LabeledBarChart (etiketli bar).
+ * CompareTrendChart / CompareBarChart (bu dönem vs önceki), ShareChart (dağılım),
+ * BarList (sıralı liste).
  *
  * Renk: kategorik slotlar validate_palette ile doğrulandı (5 slot, light);
  * kuyruk "Diğer" gridir. Metin hiçbir zaman seri renginde yazılmaz.
@@ -16,11 +16,8 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
-  LabelList,
   Line,
   LineChart,
-  Pie,
-  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -228,78 +225,6 @@ export function Sparkline({
   );
 }
 
-/* ───────────────── StatTile ───────────────── */
-
-/**
- * KPI kutusu: başlık + delta rozeti, büyük değer.
- * value null → "—" (asla 0 uydurulmaz). Sparkline kaldırıldı (trend ayrı grafik).
- */
-export function StatTile({
-  label,
-  value,
-  delta,
-  invert,
-  neutral,
-  variant = "light",
-  hint,
-  size = "md",
-  /** @deprecated Sparkline kaldırıldı; API uyumu için tutuluyor. */
-  values: _values,
-  prevValues: _prevValues,
-  color: _color,
-  tipFormat: _tipFormat,
-}: {
-  label: string;
-  value: string | null;
-  delta?: number | null;
-  /** true → artış kötü (maliyet, çıkma oranı). */
-  invert?: boolean;
-  /** Yönsüz metrik (harcama, gösterim). */
-  neutral?: boolean;
-  values?: number[];
-  prevValues?: number[];
-  color?: string;
-  variant?: VizVariant;
-  hint?: ReactNode;
-  size?: "md" | "lg";
-  tipFormat?: VizFormat;
-}) {
-  void _values;
-  void _prevValues;
-  void _color;
-  void _tipFormat;
-  const v = VARIANT[resolveVariant(variant)];
-  return (
-    <section
-      className="flex h-full flex-col rounded-panel-lg border border-panel-border bg-panel-surface p-4 shadow-panel sm:p-5"
-      style={{ color: v.fg }}
-    >
-      <div className="flex items-start justify-between gap-2">
-        <p className="truncate text-xs font-medium text-panel-fg-secondary">
-          {label}
-        </p>
-        {value != null && delta != null && Number.isFinite(delta) ? (
-          <DeltaBadge value={delta} invert={invert} neutral={neutral} />
-        ) : null}
-      </div>
-      {value == null ? (
-        <p className="mt-3 text-base font-medium text-panel-fg-secondary">—</p>
-      ) : (
-        <p
-          className={`mt-3 text-left font-semibold tracking-tight text-panel-fg tabular-nums ${
-            size === "lg" ? "text-4xl sm:text-5xl" : "text-3xl sm:text-4xl"
-          }`}
-        >
-          {value}
-        </p>
-      )}
-      {hint ? (
-        <p className="mt-1 text-left text-xs text-panel-fg-secondary">{hint}</p>
-      ) : null}
-    </section>
-  );
-}
-
 /* ───────────────── CompareTrendChart ───────────────── */
 
 export type ComparePoint = { label: string; current: number; previous: number | null };
@@ -459,288 +384,135 @@ export function CompareTrendChart({
   );
 }
 
-/* ───────────────── DonutChart ───────────────── */
+/* ───────────────── ShareChart ───────────────── */
 
-export type DonutSlice = { name: string; value: number; color?: string };
+export type ShareSlice = { name: string; value: number; color?: string };
 
 /**
- * Dağılım halkası — merkezde toplam, sağda değerli legend. En fazla 5 kromatik
- * dilim; kuyruk "Diğer" olarak gri katlanır.
+ * Dağılım: tek yığılmış çubuk + değer ve pay listesi. En fazla 5 renkli dilim;
+ * kuyruk "Diğer" olarak gri katlanır.
  */
-export function DonutChart({
+export function ShareChart({
   title,
   data,
-  centerLabel,
-  centerTotal,
+  total: pageTotal,
   format = "count",
   currency = "TRY",
-  variant = "dark",
   delta,
-  invert,
-  neutral,
   maxSlices = 5,
-  height = 200,
 }: {
   title: string;
-  data: DonutSlice[];
-  centerLabel: string;
-  /** Sayfanın ana metriği — kırılım toplamından farklıysa "Diğer" eklenir. */
-  centerTotal?: number | null;
+  data: ShareSlice[];
+  /** Sayfanın ana metriği — kırılım toplamından büyükse fark "Diğer"e eklenir. */
+  total?: number | null;
   format?: VizFormat;
   currency?: string;
-  variant?: VizVariant;
   delta?: number | null;
-  invert?: boolean;
-  neutral?: boolean;
   maxSlices?: number;
-  height?: number;
 }) {
-  const v = VARIANT[resolveVariant(variant)];
-  const sorted = [...data].filter((d) => d.value > 0).sort((a, b) => b.value - a.value);
-  const head = sorted.slice(0, maxSlices);
-  const tail = sorted.slice(maxSlices);
-  let slices = [
-    ...head.map((d, i) => ({ ...d, color: d.color ?? categoricalColor(i) })),
-    ...(tail.length
-      ? [{ name: "Diğer", value: tail.reduce((s, d) => s + d.value, 0), color: OTHER_COLOR }]
-      : []),
-  ];
-  const sliceSum = slices.reduce((s, d) => s + d.value, 0);
-  const total =
-    centerTotal != null && Number.isFinite(centerTotal) ? centerTotal : sliceSum;
-  if (total > sliceSum + 0.5) {
-    const gap = total - sliceSum;
-    const other = slices.find((d) => d.name === "Diğer");
-    if (other) other.value += gap;
-    else slices = [...slices, { name: "Diğer", value: gap, color: OTHER_COLOR }];
-  }
+  const sorted = data.filter((d) => d.value > 0).sort((a, b) => b.value - a.value);
+  const slices = sorted
+    .slice(0, maxSlices)
+    .map((d, i) => ({ name: d.name, value: d.value, color: d.color ?? categoricalColor(i) }));
+  const sum = sorted.reduce((s, d) => s + d.value, 0);
+  const total = pageTotal != null && Number.isFinite(pageTotal) ? pageTotal : sum;
+  const rest = sorted.slice(maxSlices).reduce((s, d) => s + d.value, 0) + (total > sum + 0.5 ? total - sum : 0);
+  if (rest > 0) slices.push({ name: "Diğer", value: rest, color: OTHER_COLOR });
+  const shown = slices.reduce((s, d) => s + d.value, 0);
 
   return (
-    <section
-      className="flex h-full min-h-[20rem] flex-col rounded-panel-lg border p-4 shadow-panel sm:p-5"
-      style={cardStyle(variant)}
-    >
+    <section className="rounded-panel-lg border border-panel-border bg-panel-surface p-4 shadow-panel sm:p-5">
       <CardHeader
         title={title}
-        variant={variant}
+        variant="light"
         right={
-          delta != null && Number.isFinite(delta) ? (
-            <DeltaBadge value={delta} invert={invert} neutral={neutral} />
-          ) : null
+          <>
+            {slices.length > 0 ? (
+              <span className="text-sm font-semibold tabular-nums">{formatViz(format, total, currency)}</span>
+            ) : null}
+            {delta != null && Number.isFinite(delta) ? <DeltaBadge value={delta} /> : null}
+          </>
         }
       />
       {slices.length === 0 ? (
-        <p className="flex flex-1 items-center justify-center py-10 text-center text-sm" style={{ color: v.muted }}>
-          Bu dönem için veri yok.
-        </p>
+        <p className="py-6 text-sm text-panel-fg-secondary">Bu dönem için veri yok.</p>
       ) : (
-        <div className="mt-3 grid items-center gap-4 sm:grid-cols-[minmax(0,1fr)_auto]">
-          <div className="relative mx-auto w-full max-w-[240px]" style={{ height }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={slices}
-                  dataKey="value"
-                  nameKey="name"
-                  innerRadius="68%"
-                  outerRadius="100%"
-                  paddingAngle={slices.length > 1 ? 2 : 0}
-                  stroke={v.surface}
-                  strokeWidth={2}
-                  isAnimationActive={false}
-                >
-                  {slices.map((d) => (
-                    <Cell key={d.name} fill={d.color} />
-                  ))}
-                </Pie>
-                <Tooltip
-                  contentStyle={TIP}
-                  formatter={(val, name) => [
-                    `${formatViz(format, Number(val), currency)} · %${total > 0 ? Math.round((Number(val) / total) * 100) : 0}`,
-                    String(name),
-                  ]}
-                />
-              </PieChart>
-            </ResponsiveContainer>
-            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-              <span className="text-2xl font-semibold tabular-nums" style={{ color: v.fg }}>
-                {formatViz(format, total, currency)}
-              </span>
-              <span className="text-xs" style={{ color: v.muted }}>
-                {centerLabel}
-              </span>
-            </div>
-          </div>
-          <ul className="space-y-1.5 text-sm sm:min-w-[160px]">
+        <>
+          <div className="mt-4 flex h-2.5 gap-0.5 overflow-hidden rounded-full" aria-hidden>
             {slices.map((d) => (
-              <li key={d.name} className="flex items-center justify-between gap-4">
-                <span className="inline-flex min-w-0 items-center gap-2">
-                  <span
-                    className="size-2.5 shrink-0 rounded-full"
-                    style={{ background: d.color }}
-                  />
-                  <span className="truncate" style={{ color: v.muted }}>
-                    {d.name}
-                  </span>
-                </span>
-                <span className="shrink-0 font-semibold tabular-nums" style={{ color: v.fg }}>
+              <span
+                key={d.name}
+                style={{ width: `${(d.value / shown) * 100}%`, minWidth: 4, background: d.color }}
+              />
+            ))}
+          </div>
+          <ul className="mt-3 divide-y divide-panel-border/70 text-sm">
+            {slices.map((d) => (
+              <li key={d.name} className="flex items-center gap-2 py-2 last:pb-0">
+                <span className="size-2.5 shrink-0 rounded-full" style={{ background: d.color }} aria-hidden />
+                <span className="min-w-0 flex-1 text-panel-fg-secondary [overflow-wrap:anywhere]">{d.name}</span>
+                <span className="shrink-0 font-semibold tabular-nums text-panel-fg">
                   {formatViz(format, d.value, currency)}
+                </span>
+                <span className="w-12 shrink-0 text-right text-xs tabular-nums text-panel-fg-secondary">
+                  %{formatViz("count1", (d.value / shown) * 100)}
                 </span>
               </li>
             ))}
           </ul>
-        </div>
+        </>
       )}
     </section>
   );
 }
 
-/* ───────────────── LabeledBarChart ───────────────── */
+/* ───────────────── BarList ───────────────── */
 
-export type BarDatum = { name: string; value: number };
-
-/**
- * Tek seri bar — değer etiketi bar üstünde (dikey) ya da ucunda (yatay).
- * Uzun kategori adlarında `layout="horizontal"`.
- */
-function barLabelWidth(names: string[]): number {
-  const longest = names.reduce((m, n) => Math.max(m, n.length), 0);
-  return Math.min(280, Math.max(120, longest * 7.2));
-}
-
-export function LabeledBarChart({
+/** Sıralı liste: ad, değer ve oransal çubuk. Uzun adlar kesilmeden alt satıra iner. */
+export function BarList({
   title,
   data,
   format = "count",
   currency = "TRY",
   color = "#1c2057",
-  variant = "light",
-  layout = "vertical",
-  height,
-  max,
-  delta,
-  invert,
+  max = 10,
+  keepOrder = false,
 }: {
   title: string;
-  data: BarDatum[];
+  data: Array<{ name: string; value: number }>;
   format?: VizFormat;
   currency?: string;
   color?: string;
-  variant?: VizVariant;
-  layout?: "vertical" | "horizontal";
-  height?: number;
-  /** `null` = limit yok (tüm satırlar). */
-  max?: number | null;
-  delta?: number | null;
-  invert?: boolean;
+  max?: number;
+  /** Verilen sıra korunur (yaş grupları gibi doğal sıralılar). */
+  keepOrder?: boolean;
 }) {
-  const v = VARIANT[resolveVariant(variant)];
-  const sorted = [...data].sort((a, b) => b.value - a.value);
-  const limit = max === undefined ? 10 : max;
-  const rows =
-    typeof limit === "number" ? sorted.slice(0, limit) : sorted;
-  const horizontal = layout === "horizontal";
-  const yWidth = horizontal ? barLabelWidth(rows.map((r) => r.name)) : 48;
-  const minH =
-    height ??
-    (horizontal ? Math.max(220, rows.length * 36 + 24) : 240);
-  const fmt = (val: number) => formatViz(format, val, currency);
-
+  const rows = (keepOrder ? data : [...data].sort((a, b) => b.value - a.value)).slice(0, max);
+  const top = Math.max(...rows.map((r) => r.value), 0);
   return (
-    <section
-      className="flex h-full min-h-[20rem] flex-col rounded-panel-lg border p-4 shadow-panel sm:p-5"
-      style={cardStyle(variant)}
-    >
-      <CardHeader
-        title={title}
-        variant={variant}
-        right={
-          delta != null && Number.isFinite(delta) ? (
-            <DeltaBadge value={delta} invert={invert} />
-          ) : null
-        }
-      />
+    <section className="rounded-panel-lg border border-panel-border bg-panel-surface p-4 shadow-panel sm:p-5">
+      <CardHeader title={title} variant="light" />
       {rows.length === 0 ? (
-        <p className="flex flex-1 items-center justify-center py-10 text-center text-sm" style={{ color: v.muted }}>
-          Bu dönem için veri yok.
-        </p>
+        <p className="py-6 text-sm text-panel-fg-secondary">Bu dönem için veri yok.</p>
       ) : (
-        <div
-          className="mt-3 w-full min-h-0 flex-1"
-          style={{ minHeight: minH }}
-        >
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart
-              data={rows}
-              layout={horizontal ? "vertical" : "horizontal"}
-              margin={
-                horizontal
-                  ? { top: 4, right: 64, left: 4, bottom: 4 }
-                  : { top: 22, right: 8, left: 0, bottom: 48 }
-              }
-              barCategoryGap={horizontal ? 6 : "22%"}
-            >
-              <CartesianGrid
-                stroke={v.grid}
-                vertical={horizontal}
-                horizontal={!horizontal}
-              />
-              {horizontal ? (
-                <>
-                  <XAxis type="number" hide />
-                  <YAxis
-                    type="category"
-                    dataKey="name"
-                    width={yWidth}
-                    tick={{ fill: v.muted, fontSize: 11 }}
-                    axisLine={false}
-                    tickLine={false}
-                    interval={0}
-                  />
-                </>
-              ) : (
-                <>
-                  <XAxis
-                    dataKey="name"
-                    tick={{ fill: v.muted, fontSize: 11 }}
-                    axisLine={false}
-                    tickLine={false}
-                    interval={0}
-                    angle={-28}
-                    textAnchor="end"
-                    height={56}
-                  />
-                  <YAxis
-                    tick={{ fill: v.muted, fontSize: 11 }}
-                    axisLine={false}
-                    tickLine={false}
-                    width={format === "money" ? 66 : 48}
-                    tickFormatter={axisFormat(format, currency)}
-                  />
-                </>
-              )}
-              <Tooltip
-                contentStyle={TIP}
-                cursor={{ fill: "rgba(127,127,127,0.12)" }}
-                formatter={(val) => [fmt(Number(val)), ""]}
-              />
-              <Bar
-                dataKey="value"
-                fill={color}
-                radius={horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0]}
-                maxBarSize={horizontal ? 22 : 56}
-                isAnimationActive={false}
-              >
-                <LabelList
-                  dataKey="value"
-                  position={horizontal ? "right" : "top"}
-                  formatter={(val: unknown) => fmt(Number(val))}
-                  style={{ fill: v.fg, fontSize: 11, fontWeight: 600 }}
+        <ol className="mt-3 space-y-2.5 text-sm">
+          {rows.map((r, i) => (
+            <li key={`${r.name}-${i}`}>
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="min-w-0 text-panel-fg-secondary [overflow-wrap:anywhere]">{r.name}</span>
+                <span className="shrink-0 font-semibold tabular-nums text-panel-fg">
+                  {formatViz(format, r.value, currency)}
+                </span>
+              </div>
+              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-panel-surface-muted" aria-hidden>
+                <div
+                  className="h-full rounded-full"
+                  style={{ width: `${top > 0 ? (r.value / top) * 100 : 0}%`, background: color }}
                 />
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
+              </div>
+            </li>
+          ))}
+        </ol>
       )}
     </section>
   );

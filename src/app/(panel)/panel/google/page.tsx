@@ -1,16 +1,13 @@
 import { headers } from "next/headers";
-import { Suspense } from "react";
-import PeriodFilterBar from "@/components/panel/PeriodFilterBar";
-import { PeriodSummary } from "@/components/panel/PeriodSummary";
+import { MetricsCard, Notice, PageSection, PageToolbar } from "@/components/panel/brand/BrandUi";
 import { CampaignReportTable } from "@/components/panel/CampaignReportTable";
 import { TimezoneNotice } from "@/components/panel/TimezoneNotice";
 import { DataTable } from "@/components/panel/ds";
 import {
+  BarList,
   CompareBarChart,
   CompareTrendChart,
-  DonutChart,
-  LabeledBarChart,
-  StatTile,
+  ShareChart,
   type ComparePoint,
 } from "@/components/panel/ds/viz";
 import { GOOGLE_COLOR, deltaPct } from "@/components/panel/ds/chart-theme";
@@ -228,9 +225,6 @@ export default async function GooglePage({
   const dSpend = compareOn ? deltaPct(cur.spend, prev.spend) : null;
   const dConv =
     compareOn && convComparable ? deltaPct(shownConv, prev.conv) : null;
-  const dClicks = compareOn ? deltaPct(cur.clicks, prev.clicks) : null;
-  const dImpr = compareOn ? deltaPct(cur.impr, prev.impr) : null;
-  const dCtr = compareOn ? deltaPct(d.ctr, dPrev.ctr) : null;
   const dCpl = compareOn ? cplDelta : null;
   const partialToday = rangeEndsToday(range.endDate);
   const lastSyncLabel = bundle.lastCheckAt
@@ -241,203 +235,94 @@ export default async function GooglePage({
       }).format(new Date(bundle.lastCheckAt))
     : null;
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-panel-fg">
-            Google reklamları
-          </h1>
-          <p className="mt-1 text-sm text-panel-fg-secondary">
-            {range.label}
-            {lastSyncLabel ? ` · Son güncelleme ${lastSyncLabel}` : ""}
-          </p>
-          <p className="mt-1 text-xs text-panel-fg-secondary">
-            {adsCustomerId
-              ? `Bağlı Google Ads hesabı ${formatAdsCustomerId(adsCustomerId)}`
-              : "Google Ads hesabı eşleşmemiş. Ajans panelinden müşteri numarası bağlanmalı."}
-          </p>
-          {!ecommerce ? (
-            <p className="mt-1 text-xs text-panel-fg-secondary">
-              Nitelikli dönüşüm: telefon, form ve arama. Sayfa ziyareti lead
-              sayılmaz
-              {pageVisits > 0
-                ? ` · sayfa ziyareti ${formatLead(pageVisits)}`
-                : ""}
-              .
-            </p>
-          ) : null}
-        </div>
-      </div>
+  const accountNote = adsCustomerId
+    ? `Bağlı hesap: ${formatAdsCustomerId(adsCustomerId)}`
+    : "Google Ads hesabı eşleşmemiş. Ajans panelinden müşteri numarası bağlanmalı.";
 
-      <Suspense fallback={null}>
-        <PeriodFilterBar label={range.label} />
-      </Suspense>
+  return (
+    <div className="space-y-5">
+      <PageToolbar label={`${range.label}${lastSyncLabel ? ` · Son güncelleme ${lastSyncLabel}` : ""}`} />
 
       {unknown ? (
-        <aside className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-600">
-          <p className="font-medium text-zinc-800">
-            Google Ads verisi alınamıyor · {range.label}
-          </p>
-          <p className="mt-0.5 text-zinc-500">
-            {reasons.length > 0
-              ? reasons.join(" · ")
-              : "Metrikler 0 olarak yazılmadı."}
-          </p>
-        </aside>
+        <Notice>
+          <p className="font-medium text-panel-fg">Google Ads verisi alınamıyor</p>
+          <p className="mt-0.5">{reasons.length > 0 ? reasons.join(" · ") : "Metrikler 0 olarak yazılmadı."}</p>
+          {!adsCustomerId ? <p className="mt-0.5">{accountNote}</p> : null}
+        </Notice>
       ) : (
         <>
-          <PeriodSummary
-            periodLabel={range.label}
-            currency={currency}
-            spend={cur.spend}
-            spendDelta={dSpend}
-            results={shownConv}
-            resultsDelta={dConv}
-            resultLabel={resultLabel}
-            costPerResult={shownCpl}
-            costDelta={dCpl}
-            leadMode={!ecommerce}
-          />
-
           <TimezoneNotice
             platform="Google Ads"
             timeZone={bundle.tenant.mapping.adsTimezone}
           />
 
-          {reasons.length > 0 && ch.status !== "ok" ? (
-            <p className="rounded-lg border border-amber-200/80 bg-amber-50 px-3 py-1.5 text-xs text-amber-950">
-              {reasons.join(" · ")}
-            </p>
-          ) : null}
-        </>
-      )}
+          {reasons.length > 0 && ch.status !== "ok" ? <Notice tone="warn">{reasons.join(" · ")}</Notice> : null}
 
-      {!unknown ? (
-        <>
-          <div className="grid items-stretch gap-4 lg:grid-cols-5">
-            <div className="h-full lg:col-span-3">
-              <CompareTrendChart
-                title="Harcama trendi"
-                data={cmp(series, ps, "spend")}
-                format="money"
-                currency={currency}
-                total={cur.spend}
-                delta={dSpend}
-                neutral
-                lastIsPartial={partialToday}
-                variant="light"
-              />
-            </div>
-            <div className="h-full lg:col-span-2">
-              <DonutChart
-                title="Dönüşüm türleri"
-                data={convActions}
-                centerLabel={resultLabel}
-                centerTotal={shownConv}
-                format="count"
-                variant="light"
-                delta={dConv}
-              />
-            </div>
-          </div>
+          <MetricsCard
+            main={[
+              { label: "Harcama", value: formatTry(cur.spend, currency), delta: dSpend, neutral: true },
+              {
+                label: resultLabel,
+                value: ecommerce ? formatNumber(shownConv, 0) : formatLead(shownConv),
+                delta: dConv,
+              },
+              ecommerce
+                ? {
+                    label: "Getiri (ROAS)",
+                    value: cur.spend > 0 ? `${formatNumber(d.roas, 2)}x` : null,
+                    delta: compareOn && cur.spend > 0 && prev.spend > 0 ? deltaPct(d.roas, dPrev.roas) : null,
+                  }
+                : {
+                    label: costLabel,
+                    value: shownCpl != null ? formatTry(shownCpl, currency) : null,
+                    delta: dCpl,
+                    invert: true,
+                  },
+            ]}
+            rest={[
+              { label: "Gösterim", value: formatNumber(cur.impr) },
+              { label: "Tıklama", value: formatNumber(cur.clicks) },
+              { label: "Tıklama oranı", value: formatRate(d.ctr) },
+              { label: "Tüm dönüşümler", value: allConv != null ? formatLead(allConv) : null },
+            ]}
+            note={
+              <p className="text-xs">
+                {ecommerce
+                  ? null
+                  : `Nitelikli dönüşüm: telefon, form ve arama. Sayfa ziyareti lead sayılmaz${
+                      pageVisits > 0 ? ` (${formatLead(pageVisits)} ziyaret)` : ""
+                    }. `}
+                {accountNote}
+              </p>
+            }
+          />
 
-          <div className="grid items-stretch gap-4 sm:grid-cols-3">
-            <StatTile
-              size="lg"
-              label="Harcama"
-              value={formatTry(cur.spend, currency)}
+          <div className="grid gap-4 lg:grid-cols-2">
+            <CompareTrendChart
+              title="Günlük harcama"
+              data={cmp(series, ps, "spend")}
+              format="money"
+              currency={currency}
+              total={cur.spend}
               delta={dSpend}
               neutral
+              lastIsPartial={partialToday}
+              variant="light"
             />
-            <StatTile
-              size="lg"
-              label={resultLabel}
-              value={
-                ecommerce ? formatNumber(shownConv, 0) : formatLead(shownConv)
-              }
+            <CompareBarChart
+              title={`Günlük ${resultLabel.toLowerCase()}`}
+              data={cmp(series, ps, "conv")}
+              format="count"
+              total={convComparable ? shownConv : null}
               delta={dConv}
+              lastIsPartial={partialToday}
+              variant="light"
+              color="var(--panel-google)"
+              height={230}
             />
-            {ecommerce ? (
-              <StatTile
-                size="lg"
-                label="Getiri (ROAS)"
-                value={cur.spend > 0 ? `${formatNumber(d.roas, 2)}x` : "—"}
-                delta={
-                  compareOn && cur.spend > 0 && prev.spend > 0
-                    ? deltaPct(d.roas, dPrev.roas)
-                    : null
-                }
-              />
-            ) : (
-              <StatTile
-                size="lg"
-                label={costLabel}
-                value={shownCpl != null ? formatTry(shownCpl, currency) : "—"}
-                delta={dCpl}
-                invert
-              />
-            )}
-          </div>
-          <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-panel-md border border-panel-border bg-panel-border sm:grid-cols-4">
-            {(
-              [
-                ["Gösterim", formatNumber(cur.impr)],
-                ["Tıklama", formatNumber(cur.clicks)],
-                ["Tıklama oranı", formatRate(d.ctr)],
-                [
-                  "Tüm dönüşümler",
-                  allConv != null ? formatLead(allConv) : "—",
-                ],
-              ] as const
-            ).map(([k, v]) => (
-              <div key={k} className="bg-panel-surface px-4 py-3">
-                <dt className="text-xs text-panel-fg-secondary">{k}</dt>
-                <dd className="mt-1 text-lg font-semibold tabular-nums text-panel-fg">
-                  {v}
-                </dd>
-              </div>
-            ))}
-          </dl>
-
-          <div className={`grid gap-4 ${campaigns.length > 1 ? "lg:grid-cols-5" : ""}`}>
-            <div className={campaigns.length > 1 ? "lg:col-span-3" : ""}>
-              <CompareBarChart
-                title={`Günlük ${resultLabel.toLowerCase()}`}
-                data={cmp(series, ps, "conv")}
-                format="count"
-                total={convComparable ? shownConv : null}
-                delta={dConv}
-                lastIsPartial={partialToday}
-                variant="light"
-                color="var(--panel-google)"
-              />
-            </div>
-            {campaigns.length > 1 ? (
-            <div className="lg:col-span-2">
-              <LabeledBarChart
-                title="Aktif kampanyalara göre harcama"
-                data={campaigns.map((c) => ({ name: c.campaign, value: Math.round(c.spend) }))}
-                format="money"
-                currency={currency}
-                variant="light"
-                color="var(--panel-google)"
-                layout="horizontal"
-                max={8}
-              />
-            </div>
-            ) : null}
           </div>
 
-          <div className="space-y-2">
-            <div>
-              <h3 className="text-sm font-semibold text-zinc-800">
-                Aktif kampanyalar
-              </h3>
-              <p className="mt-1 text-[11px] text-zinc-500">
-                Sıralanabilir kolonlar · kapalı kampanyalar listelenmez
-              </p>
-            </div>
+          <PageSection title="Yayındaki kampanyalar" note="Sıralamak için sütun başlığına tıklayın.">
             <CampaignReportTable
               rows={campaigns.map((c) => ({
                 ...c,
@@ -449,7 +334,7 @@ export default async function GooglePage({
               resultLabel={resultLabel}
               costLabel={costLabel}
             />
-          </div>
+          </PageSection>
 
           {!live.skippedReason &&
           !live.campaignShares.error &&
@@ -460,15 +345,10 @@ export default async function GooglePage({
               (r.rankLostTopIs ?? 0) > 0 ||
               (r.budgetLostTopIs ?? 0) > 0,
           ) ? (
-            <div className="space-y-2">
-              <div>
-                <h3 className="text-sm font-semibold text-panel-fg">
-                  Kaçan gösterim payı
-                </h3>
-                <p className="mt-1 text-xs text-panel-fg-secondary">
-                  Yayındaki arama kampanyaları · {range.label}
-                </p>
-              </div>
+            <PageSection
+              title="Kaçan gösterim payı"
+              note="Yayındaki arama kampanyalarında reklamın gösterilemediği aramaların oranı."
+            >
               <DataTable
                 headers={[
                   "Kampanya",
@@ -501,50 +381,43 @@ export default async function GooglePage({
                     </tr>
                   ))}
               </DataTable>
-            </div>
+            </PageSection>
           ) : null}
 
-          {live.skippedReason ? null : (
-            <div className="grid gap-4 lg:grid-cols-2">
-              <LabeledBarChart
-                title="En çok tıklanan anahtar kelimeler"
-                data={live.keywords.rows.map((r) => ({ name: r.keyword, value: r.clicks }))}
-                variant="light"
-                color={GOOGLE_COLOR}
-                layout="horizontal"
-                max={10}
-              />
-              <LabeledBarChart
-                title="En çok tıklanan arama terimleri"
-                data={live.searchTerms.rows.map((r) => ({ name: r.searchTerm, value: r.clicks }))}
-                variant="light"
-                color={GOOGLE_COLOR}
-                layout="horizontal"
-                max={10}
-              />
-              <LabeledBarChart
-                title="Reklam gruplarına göre harcama"
-                data={live.adGroups.rows.map((r) => ({ name: r.adGroup, value: Math.round(r.spend) }))}
-                format="money"
-                currency={currency}
-                variant="light"
-                color={GOOGLE_COLOR}
-                layout="horizontal"
-                max={10}
-              />
-              <LabeledBarChart
-                title="Anahtar kelimelere göre dönüşüm"
-                data={live.keywords.rows.map((r) => ({ name: r.keyword, value: Math.round(r.conv * 10) / 10 }))}
-                format="count1"
-                variant="light"
-                color={GOOGLE_COLOR}
-                layout="horizontal"
-                max={10}
-              />
+          <PageSection title="Dönüşümler ve aramalar">
+            <div className="gap-4 md:columns-2 [&>*]:mb-4 [&>*]:break-inside-avoid">
+              <ShareChart title="Dönüşüm türleri" data={convActions} total={shownConv} delta={dConv} />
+              {live.skippedReason ? null : (
+                <>
+                  <BarList
+                    title="Reklam gruplarına göre harcama"
+                    data={live.adGroups.rows.map((r) => ({ name: r.adGroup, value: Math.round(r.spend) }))}
+                    format="money"
+                    currency={currency}
+                    color={GOOGLE_COLOR}
+                  />
+                  <BarList
+                    title="En çok tıklanan arama terimleri"
+                    data={live.searchTerms.rows.map((r) => ({ name: r.searchTerm, value: r.clicks }))}
+                    color={GOOGLE_COLOR}
+                  />
+                  <BarList
+                    title="En çok tıklanan anahtar kelimeler"
+                    data={live.keywords.rows.map((r) => ({ name: r.keyword, value: r.clicks }))}
+                    color={GOOGLE_COLOR}
+                  />
+                  <BarList
+                    title="Anahtar kelimelere göre dönüşüm"
+                    data={live.keywords.rows.map((r) => ({ name: r.keyword, value: Math.round(r.conv * 10) / 10 }))}
+                    format="count1"
+                    color={GOOGLE_COLOR}
+                  />
+                </>
+              )}
             </div>
-          )}
+          </PageSection>
         </>
-      ) : null}
+      )}
     </div>
   );
 }

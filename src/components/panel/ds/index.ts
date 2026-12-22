@@ -10,7 +10,6 @@ export {
 } from "./BrandMarks";
 
 export { KPICard, DeltaBadge, type KpiTier } from "./KPICard";
-export { MetricCell } from "./MetricCell";
 export {
   MetricHelpTooltip,
   MetricHeaderLabel,

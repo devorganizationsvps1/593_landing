@@ -17,7 +17,8 @@ import {
   YAxis,
 } from "recharts";
 import type { DailyTrendPoint } from "@/lib/panel/presentation";
-import { compactNumber } from "@/components/panel/ds/chart-theme";
+import { compactMoney, compactNumber } from "@/components/panel/ds/chart-theme";
+import { formatTry } from "@/lib/panel/format";
 
 const tooltipStyle = {
   background: "#ffffff",
@@ -27,19 +28,19 @@ const tooltipStyle = {
   color: "#18181b",
 };
 
-export function SpendTrendChart({ data }: { data: DailyTrendPoint[] }) {
+export function SpendTrendChart({ data, currency }: { data: DailyTrendPoint[]; currency: string }) {
   return (
     <div className="h-64 w-full">
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
           <defs>
             <linearGradient id="gGoogle" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#4285F4" stopOpacity={0.35} />
-              <stop offset="100%" stopColor="#4285F4" stopOpacity={0} />
+              <stop offset="0%" stopColor="var(--panel-google)" stopOpacity={0.35} />
+              <stop offset="100%" stopColor="var(--panel-google)" stopOpacity={0} />
             </linearGradient>
             <linearGradient id="gMeta" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#7C3AED" stopOpacity={0.35} />
-              <stop offset="100%" stopColor="#7C3AED" stopOpacity={0} />
+              <stop offset="0%" stopColor="var(--panel-meta)" stopOpacity={0.35} />
+              <stop offset="100%" stopColor="var(--panel-meta)" stopOpacity={0} />
             </linearGradient>
           </defs>
           <CartesianGrid stroke="rgba(24,24,27,0.08)" vertical={false} />
@@ -50,29 +51,31 @@ export function SpendTrendChart({ data }: { data: DailyTrendPoint[] }) {
             tickLine={false}
           />
           <YAxis
-            tickFormatter={compactNumber}
+            tickFormatter={(v: number) => compactMoney(v, currency)}
             tick={{ fill: "#71717a", fontSize: 11 }}
             axisLine={false}
             tickLine={false}
-            width={48}
+            width={70}
           />
-          <Tooltip contentStyle={tooltipStyle} />
+          <Tooltip contentStyle={tooltipStyle} formatter={(v) => formatTry(Number(v), currency)} />
           <Legend wrapperStyle={{ fontSize: 12, color: "#71717a" }} />
           <Area
-            type="monotone"
+            type="linear"
             dataKey="googleSpend"
-            name="Google harcama"
-            stroke="#4285F4"
+            name="Google"
+            stroke="var(--panel-google)"
             fill="url(#gGoogle)"
             strokeWidth={2}
+            isAnimationActive={false}
           />
           <Area
-            type="monotone"
+            type="linear"
             dataKey="metaSpend"
-            name="Meta harcama"
-            stroke="#7C3AED"
+            name="Meta"
+            stroke="var(--panel-meta)"
             fill="url(#gMeta)"
             strokeWidth={2}
+            isAnimationActive={false}
           />
         </AreaChart>
       </ResponsiveContainer>
@@ -349,7 +352,7 @@ export function GscTrendChart({
             tick={{ fill: "#71717a", fontSize: 11 }}
             axisLine={false}
             tickLine={false}
-            width={44}
+            width={56}
           />
           <Tooltip contentStyle={tooltipStyle} />
           <Legend wrapperStyle={{ fontSize: 12, color: "#71717a" }} />
@@ -372,111 +375,6 @@ export function GscTrendChart({
             strokeWidth={2}
           />
         </AreaChart>
-      </ResponsiveContainer>
-    </div>
-  );
-}
-
-export function GscQueryBarChart({
-  data,
-}: {
-  data: { name: string; clicks: number; impressions: number }[];
-}) {
-  if (!data.length) {
-    return (
-      <p className="flex h-64 items-center justify-center text-sm text-zinc-500">
-        Sorgu kırılımı yok
-      </p>
-    );
-  }
-  return (
-    <div className="h-64 w-full">
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 48 }}>
-          <CartesianGrid stroke="rgba(24,24,27,0.08)" vertical={false} />
-          <XAxis
-            dataKey="name"
-            tick={{ fill: "#71717a", fontSize: 10 }}
-            axisLine={false}
-            tickLine={false}
-            interval={0}
-            angle={-28}
-            textAnchor="end"
-            height={56}
-          />
-          <YAxis
-            tickFormatter={compactNumber}
-            tick={{ fill: "#71717a", fontSize: 11 }}
-            axisLine={false}
-            tickLine={false}
-            width={40}
-          />
-          <Tooltip contentStyle={tooltipStyle} />
-          <Legend wrapperStyle={{ fontSize: 12 }} />
-          <Bar
-            dataKey="clicks"
-            name="Tıklama"
-            fill="#34a853"
-            radius={[4, 4, 0, 0]}
-          />
-          <Bar
-            dataKey="impressions"
-            name="Gösterim"
-            fill="#fbbc04"
-            radius={[4, 4, 0, 0]}
-          />
-        </BarChart>
-      </ResponsiveContainer>
-    </div>
-  );
-}
-
-export function AiPlatformBarChart({
-  data,
-}: {
-  data: { name: string; sessions: number; conversions: number }[];
-}) {
-  if (!data.length) {
-    return (
-      <p className="flex h-64 items-center justify-center text-sm text-zinc-500">
-        Üretken yapay zeka trafiği yok
-      </p>
-    );
-  }
-  return (
-    <div className="h-64 w-full">
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 24 }}>
-          <CartesianGrid stroke="rgba(24,24,27,0.08)" vertical={false} />
-          <XAxis
-            dataKey="name"
-            tick={{ fill: "#71717a", fontSize: 11 }}
-            axisLine={false}
-            tickLine={false}
-            interval={0}
-          />
-          <YAxis
-            tickFormatter={compactNumber}
-            tick={{ fill: "#71717a", fontSize: 11 }}
-            axisLine={false}
-            tickLine={false}
-            width={40}
-          />
-          <Tooltip contentStyle={tooltipStyle} />
-          <Legend wrapperStyle={{ fontSize: 12 }} />
-          <Bar
-            dataKey="sessions"
-            name="Oturum"
-            fill="#7c3aed"
-            radius={[4, 4, 0, 0]}
-          />
-          <Bar
-            dataKey="conversions"
-            name="Dönüşüm"
-            fill="#10b981"
-            radius={[4, 4, 0, 0]}
-          />
-        </BarChart>
       </ResponsiveContainer>
     </div>
   );
