@@ -930,7 +930,7 @@ function MeetingDrawer({
   const inputCls =
     "w-full rounded-md border border-zinc-200 px-3 py-2 text-sm text-zinc-900 outline-none focus:border-[#e91825] disabled:bg-zinc-50 disabled:text-zinc-500";
   const labelCls = "block text-[11px] font-medium text-zinc-500";
-  const textareaCls = `${inputCls} min-h-24 resize-y`;
+  const textareaCls = `${inputCls} field-sizing-content min-h-80 resize-y leading-relaxed`;
 
   return (
     <div
