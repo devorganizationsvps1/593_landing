@@ -654,19 +654,20 @@ export function DecisionFilter<D extends keyof typeof DECISION_CLASS>({
 }) {
   if (items.length < 2) return null;
   return (
-    <div role="group" aria-label="Karar filtresi" className="flex flex-wrap gap-2">
+    <div role="group" aria-label="Karar filtresi" className="flex flex-wrap items-center gap-2">
+      <span className="text-xs text-zinc-500">Karar:</span>
       {items.map((d) => (
         <button
           key={d.id}
           type="button"
           aria-pressed={active === d.id}
           onClick={() => onChange(active === d.id ? "all" : d.id)}
-          className={`rounded-xl px-3.5 py-2 text-left ring-1 transition-opacity ${DECISION_CLASS[d.id]} ${active === d.id ? "ring-2 ring-current" : active === "all" ? "" : "opacity-60 hover:opacity-100"}`}
+          className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs ring-1 transition-opacity ${DECISION_CLASS[d.id]} ${active === d.id ? "ring-2 ring-current" : active === "all" ? "" : "opacity-60 hover:opacity-100"}`}
         >
-          <span className="block text-sm font-semibold">
+          <span className="font-semibold">
             {labels[d.id]} <span className="tabular-nums">{d.count}</span>
           </span>
-          <span className="block text-xs tabular-nums">{format(d.cost)}</span>
+          <span className="tabular-nums">{format(d.cost)}</span>
         </button>
       ))}
     </div>

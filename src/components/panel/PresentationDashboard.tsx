@@ -209,7 +209,7 @@ export default function PresentationDashboard({
         </p>
       ) : null}
 
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-2">
         <ShareChart title="Bütçe dağılımı" data={channelSpend} format="money" currency={cur} />
         <ShareChart
           title={isLead ? "Dönüşüm türleri" : "Satış kaynağı"}

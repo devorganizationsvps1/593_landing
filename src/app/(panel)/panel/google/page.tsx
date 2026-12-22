@@ -385,7 +385,7 @@ export default async function GooglePage({
           ) : null}
 
           <PageSection title="Dönüşümler ve aramalar">
-            <div className="gap-4 md:columns-2 [&>*]:mb-4 [&>*]:break-inside-avoid">
+            <div className="grid gap-4 lg:grid-cols-2">
               <ShareChart title="Dönüşüm türleri" data={convActions} total={shownConv} delta={dConv} />
               {live.skippedReason ? null : (
                 <>

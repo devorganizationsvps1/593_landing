@@ -501,7 +501,9 @@ function evaluateStructure(i: EvalInput): Finding[] {
 
   // Kapatma / bekleme (hedef CPA veya aynı yapı ortalaması)
   const refCpa = i.targetCpa ?? b.cpa;
-  const refName = i.targetCpa != null ? "hedef CPA" : `${DESTINATION_LABEL[destination]} ortalama ${salesLabel}`;
+  // Kıyas maliyet üzerinden; ROAS okunan satırda da metin CPA yazar (yüksek CPA = kötü).
+  const costLabel = salesLabel === "ROAS" ? "CPA" : salesLabel;
+  const refName = i.targetCpa != null ? "hedef CPA" : `${DESTINATION_LABEL[destination]} ortalama ${costLabel}`;
   if (refCpa != null && !i.learning) {
     if (i.level !== "campaign" && conv <= 0 && i.cur.spend >= refCpa * 2) {
       out.push({
@@ -519,7 +521,7 @@ function evaluateStructure(i: EvalInput): Finding[] {
       out.push({
         code: "close-cpa-ctr",
         severity: "critical",
-        title: `${salesLabel} ${refName}'nın ${f1(m.cpa / refCpa)} katı ve CTR düşüyor`,
+        title: `${costLabel}, ${refName}'nın ${f1(m.cpa / refCpa)} katı ve CTR düşüyor`,
         action: "Kapatılır veya varyasyonu yapılır.",
       });
     }

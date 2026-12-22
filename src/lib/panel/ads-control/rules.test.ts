@@ -111,6 +111,15 @@ describe("evaluateEntity", () => {
     expect(codes(evaluateEntity({ ...base, cur, prev: null }))).toContain("close-no-sales");
   });
 
+  it("maliyet kıyasını ROAS değil CPA olarak yazar", () => {
+    const prev = t({ spend: 500, impressions: 50000, reach: 25000, linkClicks: 1000, clicks: 1100, purchases: 5, conversions: 5, convValue: 2000 });
+    const cur = t({ spend: 500, impressions: 50000, reach: 25000, linkClicks: 500, clicks: 600, purchases: 1, conversions: 1, convValue: 400 });
+    const f = evaluateEntity({ ...base, targetCpa: null, benchmark: prev, goal: "sales", destination: "website", cur, prev });
+    const title = f.find((x) => x.code === "close-cpa-ctr")?.title;
+    expect(title).toMatch(/^CPA, .*CPA'nın/);
+    expect(title).not.toContain("ROAS");
+  });
+
   it("does not recommend closing during learning", () => {
     const cur = t({ spend: 250, impressions: 20000, reach: 15000, linkClicks: 200, clicks: 250 });
     const f = evaluateEntity({ ...base, cur, prev: null, learning: true });

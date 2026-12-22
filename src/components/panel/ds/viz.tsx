@@ -8,7 +8,7 @@
  * Renk: kategorik slotlar validate_palette ile doğrulandı (5 slot, light);
  * kuyruk "Diğer" gridir. Metin hiçbir zaman seri renginde yazılmaz.
  */
-import type { CSSProperties, ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import {
   Area,
   AreaChart,
@@ -125,6 +125,10 @@ function resolveVariant(variant: VizVariant): "light" {
   void variant;
   return "light";
 }
+
+/** Liste kartları: aynı satırdakiler eşit yükseklikte, kısa olan da en az bu boyda. */
+const LIST_CARD =
+  "flex h-full flex-col rounded-panel-lg border border-panel-border bg-panel-surface p-4 shadow-panel sm:p-5 lg:min-h-[22rem]";
 
 function CardHeader({
   title,
@@ -270,7 +274,7 @@ export function CompareTrendChart({
     lastIsPartial && data.length > 1 ? data.slice(-2) : [];
   return (
     <section
-      className="flex h-full min-h-[20rem] flex-col rounded-panel-lg border p-4 shadow-panel sm:p-5"
+      className="flex h-full min-h-[20rem] flex-col lg:min-h-[22rem] rounded-panel-lg border p-4 shadow-panel sm:p-5"
       style={cardStyle(variant)}
     >
       <CardHeader
@@ -310,7 +314,7 @@ export function CompareTrendChart({
           </span>
         ) : null}
       </div>
-      <div style={{ height }} className="mt-2 w-full">
+      <div style={{ height }} className="mt-2 w-full flex-1">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
             <CartesianGrid stroke={v.grid} vertical={false} />
@@ -421,7 +425,7 @@ export function ShareChart({
   const shown = slices.reduce((s, d) => s + d.value, 0);
 
   return (
-    <section className="rounded-panel-lg border border-panel-border bg-panel-surface p-4 shadow-panel sm:p-5">
+    <section className={LIST_CARD}>
       <CardHeader
         title={title}
         variant="light"
@@ -477,6 +481,7 @@ export function BarList({
   color = "#1c2057",
   max = 10,
   keepOrder = false,
+  initial = 6,
 }: {
   title: string;
   data: Array<{ name: string; value: number }>;
@@ -486,17 +491,21 @@ export function BarList({
   max?: number;
   /** Verilen sıra korunur (yaş grupları gibi doğal sıralılar). */
   keepOrder?: boolean;
+  /** Açılmadan görünen satır sayısı; kartlar benzer boyda kalsın diye. */
+  initial?: number;
 }) {
   const rows = (keepOrder ? data : [...data].sort((a, b) => b.value - a.value)).slice(0, max);
+  const [all, setAll] = useState(false);
+  const hidden = rows.length - initial;
   const top = Math.max(...rows.map((r) => r.value), 0);
   return (
-    <section className="rounded-panel-lg border border-panel-border bg-panel-surface p-4 shadow-panel sm:p-5">
+    <section className={LIST_CARD}>
       <CardHeader title={title} variant="light" />
       {rows.length === 0 ? (
         <p className="py-6 text-sm text-panel-fg-secondary">Bu dönem için veri yok.</p>
       ) : (
         <ol className="mt-3 space-y-2.5 text-sm">
-          {rows.map((r, i) => (
+          {(all ? rows : rows.slice(0, initial)).map((r, i) => (
             <li key={`${r.name}-${i}`}>
               <div className="flex items-baseline justify-between gap-3">
                 <span className="min-w-0 text-panel-fg-secondary [overflow-wrap:anywhere]">{r.name}</span>
@@ -514,6 +523,16 @@ export function BarList({
           ))}
         </ol>
       )}
+      {hidden > 0 ? (
+        <button
+          type="button"
+          aria-expanded={all}
+          onClick={() => setAll((v) => !v)}
+          className="mt-auto self-start pt-3 text-xs font-semibold text-panel-fg-secondary hover:text-panel-fg hover:underline"
+        >
+          {all ? "Daha az göster" : `Kalan ${hidden} satırı göster`}
+        </button>
+      ) : null}
     </section>
   );
 }
@@ -553,7 +572,7 @@ export function CompareBarChart({
   const lastIdx = data.length - 1;
   return (
     <section
-      className="flex h-full min-h-[20rem] flex-col rounded-panel-lg border p-4 shadow-panel sm:p-5"
+      className="flex h-full min-h-[20rem] flex-col lg:min-h-[22rem] rounded-panel-lg border p-4 shadow-panel sm:p-5"
       style={cardStyle(variant)}
     >
       <CardHeader

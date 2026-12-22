@@ -35,3 +35,66 @@ export function buildMetaTree(
     adsOf: groupChildren(adsets, ads, (a) => a.adsetId),
   };
 }
+
+export type ParentGroup<R> = {
+  key: string;
+  /** Üst satırın adı: sette kampanya, reklamda set. */
+  name: string;
+  /** Yalnızca reklamda: setin kampanyası. */
+  campaignName: string | null;
+  /** Üst satırdaki tüm alt satırların harcaması; filtreden etkilenmez. */
+  spend: number;
+  /** Üst satırdaki tüm alt satır sayısı; filtreden etkilenmez. */
+  total: number;
+  rows: R[];
+};
+
+/** Setleri kampanyasına, reklamları setine göre gruplar; harcaması çok olan önce. */
+export function groupByParent<R extends ControlRow>(
+  rows: readonly R[],
+  level: "adset" | "ad",
+  tree: MetaTree,
+  campaigns: ReadonlyArray<{ id: string; name?: string | null }>,
+): ParentGroup<R>[] {
+  const campaignName = new Map(campaigns.map((c) => [c.id, c.name]));
+  const setById = new Map<string, { name: string; campaignId: string }>();
+  for (const [campaignId, sets] of tree.setsOf) for (const x of sets) setById.set(x.id, { name: x.name, campaignId });
+
+  const links: ReadonlyMap<string, readonly ControlRow[]> = level === "adset" ? tree.setsOf : tree.adsOf;
+  const parentOf = new Map<string, string>();
+  for (const [parentId, children] of links) for (const c of children) parentOf.set(c.id, parentId);
+
+  // Reklamda aynı kampanyanın setleri art arda gelsin: önce kampanya, sonra set harcaması.
+  const campaignSpend = new Map(
+    [...tree.setsOf].map(([id, sets]) => [id, sets.reduce((n, x) => n + x.totals.spend, 0)]),
+  );
+  const campaignOf = (key: string) => (level === "ad" ? (setById.get(key)?.campaignId ?? "") : "");
+
+  const groups = new Map<string, ParentGroup<R>>();
+  for (const r of rows) {
+    const id = parentOf.get(r.id);
+    const key = id ?? `name:${r.parent}`;
+    let g = groups.get(key);
+    if (!g) {
+      const siblings = id ? (links.get(id) ?? []) : rows.filter((x) => !parentOf.has(x.id) && x.parent === r.parent);
+      const set = level === "ad" && id ? setById.get(id) : undefined;
+      g = {
+        key,
+        name: (level === "adset" ? id && campaignName.get(id) : set?.name) || r.parent || "—",
+        campaignName: set ? (campaignName.get(set.campaignId) ?? null) : null,
+        spend: siblings.reduce((n, x) => n + x.totals.spend, 0),
+        total: siblings.length,
+        rows: [],
+      };
+      groups.set(key, g);
+    }
+    g.rows.push(r);
+  }
+  return [...groups.values()]
+    .map((g) => ({ ...g, rows: g.rows.sort(bySpend) }))
+    .sort((a, b) => {
+      const [x, y] = [campaignOf(a.key), campaignOf(b.key)];
+      if (x !== y) return (campaignSpend.get(y) ?? 0) - (campaignSpend.get(x) ?? 0) || x.localeCompare(y);
+      return b.spend - a.spend;
+    });
+}

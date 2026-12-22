@@ -74,7 +74,7 @@ export function DataTable({
   return (
     <div
       className={[
-        "overflow-x-auto rounded-panel-md border border-panel-border shadow-panel",
+        "overflow-x-auto rounded-panel-lg border border-panel-border bg-panel-surface shadow-panel",
         className,
       ].join(" ")}
     >
@@ -98,7 +98,7 @@ export function DataTable({
                   key={typeof h === "string" ? `${h}-${i}` : h.key}
                   scope="col"
                   className={[
-                    "whitespace-nowrap px-4 py-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-panel-fg-secondary",
+                    "whitespace-nowrap px-4 py-3 text-xs font-semibold text-panel-fg-secondary",
                     align === "right" ? "text-right" : "text-left",
                   ].join(" ")}
                 >

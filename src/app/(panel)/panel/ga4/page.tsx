@@ -220,7 +220,7 @@ export default async function Ga4Page({
             rest={rest}
           />
 
-          <div className="grid items-start gap-4 lg:grid-cols-2">
+          <div className="grid gap-4 lg:grid-cols-2">
             <CompareTrendChart
               title="Günlük kullanıcı"
               data={compare(daily, compareOn ? prevDaily : [], "users")}
@@ -237,7 +237,7 @@ export default async function Ga4Page({
             />
           </div>
 
-          <div className="gap-4 md:columns-2 [&>*]:mb-4 [&>*]:break-inside-avoid">
+          <div className="grid gap-4 lg:grid-cols-2">
             {landingRows.some((r) => r.value > 0) ? (
               <BarList title="En çok ziyaret edilen açılış sayfaları" data={landingRows} color="var(--panel-ga4)" max={8} />
             ) : null}

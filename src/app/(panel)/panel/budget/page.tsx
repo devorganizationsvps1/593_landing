@@ -54,7 +54,7 @@ export default async function BudgetPage({
               { label: "Google", value: formatTry(googleSpend, tenant.currency) },
             ]}
           />
-          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          <div className="grid gap-4 lg:grid-cols-2">
             <PanelCard title="Günlük harcama">
               <SpendTrendChart data={daily} currency={tenant.currency} />
             </PanelCard>

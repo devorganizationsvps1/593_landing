@@ -482,7 +482,11 @@ export default function ControlBoard({
             ) : null}
             <div className="divide-y divide-zinc-100">
               {panels.map((p) => {
-                const warned = p.rows.filter((c) => flagged(c, "campaign")).length;
+                const sets = p.rows.flatMap((c) => tree.setsOf.get(c.id) ?? []);
+                const ads = sets.flatMap((x) => tree.adsOf.get(x.id) ?? []);
+                const warned = ([["kampanya", p.rows], ["set", sets], ["reklam", ads]] as const)
+                  .map(([noun, rows]) => ({ noun, n: rows.filter((x) => warningCount(x) > 0).length }))
+                  .filter((x) => x.n > 0);
                 return (
                   <KpiPanel
                     key={p.key}
@@ -490,7 +494,7 @@ export default function ControlBoard({
                     sub={`${p.rows.length} kampanya · harcamanın %${formatNumber(p.share, 0)}`}
                     color={p.color}
                     items={p.items}
-                    warnLabel={warned > 0 ? `${warned} kampanyada uyarı` : null}
+                    warnLabel={warned.length > 0 ? `Uyarılı: ${warned.map((x) => `${x.n} ${x.noun}`).join(", ")}` : null}
                     emptyLabel="Uyarı yok"
                     onWarnClick={() => {
                       setTab("campaigns");
@@ -540,23 +544,25 @@ export default function ControlBoard({
               />
             ) : (
               <>
-                <button
-                  type="button"
-                  aria-pressed={onlyWarnings}
-                  onClick={() => setOnlyWarnings((v) => !v)}
-                  className={toolChip(onlyWarnings, "amber")}
-                >
-                  Yalnızca uyarılı
-                </button>
-                {tab === "campaigns" ? (
-                  <DecisionFilter
-                    items={decisions}
-                    labels={DECISION_LABEL}
-                    active={decision}
-                    onChange={setDecisionFilter}
-                    format={(n) => formatTry(n, cur)}
-                  />
-                ) : null}
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <button
+                    type="button"
+                    aria-pressed={onlyWarnings}
+                    onClick={() => setOnlyWarnings((v) => !v)}
+                    className={toolChip(onlyWarnings, "amber")}
+                  >
+                    Yalnızca uyarılı
+                  </button>
+                  {tab === "campaigns" ? (
+                    <DecisionFilter
+                      items={decisions}
+                      labels={DECISION_LABEL}
+                      active={decision}
+                      onChange={setDecisionFilter}
+                      format={(n) => formatTry(n, cur)}
+                    />
+                  ) : null}
+                </div>
                 {levelCards(tab)}
               </>
             )}

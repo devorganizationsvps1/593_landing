@@ -1,5 +1,7 @@
 import { headers } from "next/headers";
 import { MetricsCard, Notice, PageSection, PageToolbar, PanelCard } from "@/components/panel/brand/BrandUi";
+import MetaCreatives from "@/components/panel/brand/MetaCreatives";
+import SectionTabs from "@/components/panel/brand/SectionTabs";
 import { TimezoneNotice } from "@/components/panel/TimezoneNotice";
 import {
   BarList,
@@ -27,6 +29,7 @@ import {
 } from "@/lib/panel/mock-data";
 import { MetaCampaignHierarchy } from "@/components/panel/MetaCampaignHierarchy";
 import { formatLead, formatNumber, formatRate, formatTry } from "@/lib/panel/format";
+import { groupActiveCreatives } from "@/lib/panel/meta-creatives";
 import { costPerLead, metaLeads } from "@/lib/panel/metrics/lead";
 
 const COUNTRY_TR: Record<string, string> = {
@@ -117,6 +120,7 @@ function breakdownKeyTr(
   }
   if (kind === "country") {
     const code = key.trim().toUpperCase();
+    if (code === "UNKNOWN") return "Bilinmeyen";
     return COUNTRY_TR[code] || key;
   }
   return key;
@@ -364,6 +368,8 @@ export default async function MetaPage({
     return c;
   });
 
+  const creativeGroups = groupActiveCreatives(bundle.metaAds, metaCurrent.campaigns);
+
   const totalMetaLeads = metaLeads({
     messages: cur.messages ?? 0,
     formLeads: cur.formLeads ?? 0,
@@ -491,25 +497,38 @@ export default async function MetaPage({
             />
           </div>
 
-          <PageSection
-            title="Kampanyalar"
-            note={`${campaignsWithOutcomes.length} kampanya. Setleri ve reklamları görmek için satıra tıklayın.`}
-          >
-            <MetaCampaignHierarchy
-              campaigns={campaignsWithOutcomes.map((c) => ({
-                ...c,
-                live: underActiveCampaign({ campaignId: c.campaignId, campaignName: c.campaign }),
-                prev: compareOn ? (prevByName.get(c.campaignId ?? c.campaign) ?? null) : null,
-              }))}
-              adsets={adsets}
-              ads={activeAds}
-              currency={currency}
-              ecommerce={ecommerce}
-            />
-          </PageSection>
+          <SectionTabs
+            label="Meta reklamları"
+            tabs={[
+              {
+                id: "campaigns",
+                label: "Kampanyalar",
+                count: campaignsWithOutcomes.length,
+                content: (
+                  <MetaCampaignHierarchy
+                    campaigns={campaignsWithOutcomes.map((c) => ({
+                      ...c,
+                      live: underActiveCampaign({ campaignId: c.campaignId, campaignName: c.campaign }),
+                      prev: compareOn ? (prevByName.get(c.campaignId ?? c.campaign) ?? null) : null,
+                    }))}
+                    adsets={adsets}
+                    ads={activeAds}
+                    currency={currency}
+                    ecommerce={ecommerce}
+                  />
+                ),
+              },
+              {
+                id: "creatives",
+                label: "Aktif kreatifler",
+                count: creativeGroups.reduce((n, g) => n + g.adCount, 0),
+                content: <MetaCreatives groups={creativeGroups} currency={currency} ecommerce={ecommerce} />,
+              },
+            ]}
+          />
 
           <PageSection title="Harcama nereye gitti?">
-            <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               <ShareChart
                 title="Yerleşim"
                 data={breakdownRows(bundle.metaBreakdowns, "placement")}
@@ -531,6 +550,7 @@ export default async function MetaPage({
                 currency={currency}
                 color="var(--panel-meta)"
                 keepOrder
+                initial={7}
               />
             </div>
           </PageSection>

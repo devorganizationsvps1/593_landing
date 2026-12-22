@@ -316,14 +316,14 @@ export default async function SearchConsolePage({
             description="GA4 bağlantısından üretken yapay zeka oturumları çekilirken bir hata oluştu."
           />
         ) : aiTraffic && aiTraffic.platforms.length > 0 ? (
-          <div className="grid items-start gap-4 lg:grid-cols-2">
+          <div className="grid gap-4 lg:grid-cols-2">
             <ShareChart
               title="Platformlara göre oturum"
               data={aiTraffic.platforms.map((p) => ({ name: p.label, value: p.sessions }))}
               maxSlices={aiTraffic.platforms.length}
             />
             <DataTable
-              headers={["Yapay zeka platformu", "Oturum", "Kullanıcı", "Dönüşüm"]}
+              headers={["Platform", "Oturum", "Kullanıcı", "Dönüşüm"]}
               numericCols={[1, 2, 3]}
             >
               {aiTraffic.platforms.map((p) => (
