@@ -3,7 +3,7 @@
  * Yalnızca okuma: hiçbir platform yazması yapmaz.
  */
 
-import { deriveMetaLeadParts } from "@/lib/integrations/meta/metrics";
+import { deriveMetaLeadParts, deriveMetaPurchase } from "@/lib/integrations/meta/metrics";
 
 export type TenantKind = "ecommerce" | "lead";
 
@@ -101,6 +101,53 @@ export function readsAsPurchase(row: PurchaseRow, campaigns: readonly PurchaseRo
   if (!row.campaignId || row.campaignId === row.id) return false;
   const parent = campaigns.find((c) => c.id === row.campaignId);
   return parent ? purchaseSignal(parent) === "purchase" : false;
+}
+
+/**
+ * Satış hedefindeki setin sonucu: satın alma ("ecommerce") mı, lead mi?
+ * Marka tipi yalnızca kurgu bunu söylemiyorsa kullanılır.
+ */
+export function resultKindOf(i: {
+  goal: AdGoal;
+  destination: AdDestination;
+  objective: string;
+  optimizationGoal: string;
+  name?: string;
+  tenantKind: TenantKind;
+  purchases: number;
+  formLeads: number;
+  messagingStarts: number;
+}): TenantKind {
+  if (i.goal !== "sales") return i.tenantKind;
+  if (i.destination === "messaging" || i.destination === "form") return "lead";
+  const { purchases, formLeads, messagingStarts } = i;
+  const isLeadBrand = i.tenantKind === "lead";
+  const signal = purchaseSignal({
+    name: i.name,
+    objective: i.objective,
+    optimizationGoal: i.optimizationGoal,
+    destination: i.destination,
+    ...(isLeadBrand ? { purchases, formLeads, messagingStarts } : {}),
+  });
+  if (signal === "lead") return "lead";
+  if (signal === "unknown") return i.tenantKind;
+  // Satış hedefi piksel "lead" olayıyla da kurulabilir; olayın adı senkronlanmıyor.
+  // Lead markada hiç satın alma yok ama lead varsa satır lead okunur.
+  const valueOptimized = PURCHASE_OPTIMIZATIONS.has(i.optimizationGoal.toUpperCase());
+  if (isLeadBrand && !valueOptimized && purchases <= 0 && formLeads + messagingStarts > 0) return "lead";
+  return "ecommerce";
+}
+
+/** Setin sonuç sayısı: yalnızca açıldığı amacın sonucu; yan etkileşimler sayılmaz. */
+export function countResults(
+  st: { destination: AdDestination; resultKind: TenantKind; inferred: boolean },
+  t: Pick<Totals, "purchases" | "formLeads" | "messagingStarts">,
+): number {
+  if (st.destination === "messaging") return t.messagingStarts;
+  if (st.destination === "form") return t.formLeads;
+  if (st.resultKind === "ecommerce") return t.purchases;
+  if (st.destination === "website" && !st.inferred) return t.formLeads;
+  return t.formLeads + t.messagingStarts;
 }
 
 /** Bu hedef grubunun hangi KPI'larla okunduğu (ekran açıklaması). */
@@ -246,6 +293,8 @@ const OPTIMIZATION_LABEL: Record<string, string> = {
   AD_RECALL_LIFT: "Reklam hatırlanırlığı",
   APP_INSTALLS: "Uygulama yükleme",
   QUALITY_CALL: "Arama",
+  MESSAGING_PURCHASE_CONVERSION: "Mesajdan satın alma",
+  MESSAGING_APPOINTMENT_CONVERSION: "Mesajdan randevu",
 };
 
 const DESTINATION_TYPE_LABEL: Record<string, string> = {
@@ -263,6 +312,13 @@ const DESTINATION_TYPE_LABEL: Record<string, string> = {
   ON_VIDEO: "Video",
   ON_PAGE: "Sayfa",
   APP: "Uygulama",
+  APPLINKS_AUTOMATIC: "Uygulama",
+  WEBSITE_AND_LEAD_FORM: "Web sitesi ve anlık form",
+  WEBSITE_AND_PHONE_CALL: "Web sitesi ve arama",
+  PHONE_CALL: "Telefon araması",
+  LEAD_FROM_MESSENGER: "Messenger",
+  LEAD_FORM_MESSENGER: "Messenger",
+  LEAD_FROM_IG_DIRECT: "Instagram DM",
 };
 
 const pretty = (raw: string): string =>
@@ -272,8 +328,20 @@ export const objectiveLabel = (raw: string): string =>
   !raw || raw === "unknown" ? "–" : (OBJECTIVE_LABEL[raw.toUpperCase()] ?? pretty(raw));
 export const optimizationLabel = (raw: string): string =>
   !raw ? "–" : (OPTIMIZATION_LABEL[raw.toUpperCase()] ?? pretty(raw));
-export const destinationTypeLabel = (raw: string): string =>
-  !raw ? "–" : (DESTINATION_TYPE_LABEL[raw.toUpperCase()] ?? pretty(raw));
+/** Meta tanımsız yönlendirmeyi "UNDEFINED" döndürür; boş sayılır. */
+export const destinationTypeLabel = (raw: string): string => {
+  const d = raw.trim().toUpperCase();
+  if (!d || d === "UNDEFINED") return "–";
+  if (d.startsWith("MESSAGING_")) {
+    const apps = [
+      d.includes("WHATSAPP") ? "WhatsApp" : "",
+      d.includes("INSTAGRAM_DIRECT") ? "Instagram DM" : "",
+      d.includes("MESSENGER") ? "Messenger" : "",
+    ].filter(Boolean);
+    return apps.join(" / ") || "Mesajlaşma";
+  }
+  return DESTINATION_TYPE_LABEL[d] ?? pretty(d);
+};
 
 const TRAFFIC_NAME = /trafik|traffic|t[ıi]klama|\bclicks?\b|ziyaret/i;
 /** Instagram / profil trafiği — web sitesi trafiğinden ayrı okunur. */
@@ -350,6 +418,8 @@ const AWARENESS_OPTIMIZATIONS = new Set([
   "ENGAGED_USERS",
   "REMINDERS_SET",
 ]);
+/** Site / uygulama dışı olayla (piksel) ölçülür: tanımı gereği siteye gider. */
+const OFFSITE_OPTIMIZATIONS = new Set(["OFFSITE_CONVERSIONS", "VALUE"]);
 /** destination_type boşken anlık form — LEAD_GENERATION / QUALITY_LEAD. */
 const FORM_OPTIMIZATIONS = new Set(["LEAD_GENERATION", "QUALITY_LEAD"]);
 /** destination_type boşken mesajlaşma — CONVERSATIONS / MESSAGING_*. */
@@ -368,7 +438,8 @@ const FORM_NAME =
 export function destinationFromType(destinationType: string | null | undefined): AdDestination | null {
   const d = (destinationType ?? "").trim().toUpperCase();
   if (!d || d === "UNDEFINED") return null;
-  if (d === "WEBSITE" || d === "SHOP_AUTOMATIC") return "website";
+  if (d.startsWith("WEBSITE") || d === "SHOP_AUTOMATIC") return "website";
+  if (d.startsWith("LEAD_FROM_") || d === "LEAD_FORM_MESSENGER") return "messaging";
   if (d.includes("PROFILE") || d === "FACEBOOK" || d === "FACEBOOK_PAGE") return "profile";
   if (d.startsWith("MESSAGING") || d === "MESSENGER" || d === "WHATSAPP" || d === "INSTAGRAM_DIRECT")
     return "messaging";
@@ -448,6 +519,11 @@ export function resolveStructure(i: {
   const inferred = !opt && !destinationFromType(destType);
 
   let destination = destinationFromType(destType);
+  // Piksel dönüşümüne optimize set siteye gider; ada bakılmaz ("WhatsApp Satış" adı yanıltmasın).
+  if (!destination && OFFSITE_OPTIMIZATIONS.has(opt)) {
+    const linked = (i.linkUrls ?? []).map(destinationFromUrl);
+    if (!linked.includes("messaging")) destination = "website";
+  }
   // destination_type boşsa form/mesaj ayrımı opt → objektif → addan (URL’den önce).
   if (!destination) {
     destination = destinationFromOptimization({
@@ -615,7 +691,7 @@ export function addRow(t: Totals, r: RawRow): void {
   t.lpv += Number(a.landing_page_view ?? 0);
   t.addToCart += Number(a.add_to_cart ?? a.omni_add_to_cart ?? 0);
   t.checkout += Number(a.initiate_checkout ?? a.omni_initiated_checkout ?? 0);
-  t.purchases += Number(a.purchase ?? a.omni_purchase ?? 0);
+  t.purchases += deriveMetaPurchase(a, {}).count;
   const leads = deriveMetaLeadParts(a);
   t.formLeads += leads.form;
   t.messagingStarts += leads.messaging;

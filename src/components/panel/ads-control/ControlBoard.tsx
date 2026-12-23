@@ -17,8 +17,6 @@ import {
   emptyTotals,
   goalLabel,
   metricsOf,
-  readsAsPurchase,
-  sumTotals,
   THRESHOLDS,
   type AdGoal,
   type TenantKind,
@@ -53,10 +51,8 @@ import {
   type KpiItem,
 } from "@/components/panel/ads-control/ControlUi";
 import {
-  asPurchaseRow,
   ControlRowsCard,
   isOff,
-  rowKind,
   visitCost,
   warningCount,
 } from "@/components/panel/ads-control/ControlHierarchy";
@@ -71,6 +67,7 @@ type TabId = "campaigns" | "adsets" | "ads" | "creatives";
 type SummaryPanel = {
   key: string;
   goal: AdGoal;
+  kind: TenantKind;
   title: string;
   color: string;
   items: KpiItem[];
@@ -94,7 +91,7 @@ function goalKpis(g: ControlGoalSummary, kind: TenantKind, cur: string): KpiItem
   };
   if (g.goal === "sales") {
     const cpa: KpiItem = { label: "CPA", value: dash(m.cpa, unit), delta: <Delta cur={m.cpa} prev={pm.cpa} inverse /> };
-    const conv: KpiItem = { label: "Dönüşüm", value: formatConv(t.conversions), delta: <Delta cur={t.conversions} prev={p.conversions} /> };
+    const conv: KpiItem = { label: kind === "ecommerce" ? "Satın alma" : "Dönüşüm", value: formatConv(t.conversions), delta: <Delta cur={t.conversions} prev={p.conversions} /> };
     const cvr: KpiItem = { label: "Dönüşüm oranı", value: pct(m.cvr), delta: <Delta cur={m.cvr} prev={pm.cvr} />, hint: "dönüşüm / bağlantı tıklaması" };
     if (kind === "ecommerce") {
       // Ciro yazılmamışsa ROAS yoktur; ana KPI satın alma maliyetine döner.
@@ -131,7 +128,7 @@ function goalKpis(g: ControlGoalSummary, kind: TenantKind, cur: string): KpiItem
         label: "Form lead",
         value: formatConv(t.formLeads),
         delta: <Delta cur={t.formLeads} prev={p.formLeads} />,
-        hint: "anlık form gönderimi",
+        hint: "anlık form ve site lead'i",
       },
       { label: "Bağlantı CTR", value: pct(m.ctrEff), delta: <Delta cur={m.ctrEff} prev={pm.ctrEff} /> },
     ];
@@ -200,6 +197,7 @@ export default function ControlBoard({
   const [tab, setTab] = useState<TabId>("campaigns");
   const [decisionFilter, setDecisionFilter] = useState<CampaignDecision | "all">("all");
   const [onlyWarnings, setOnlyWarnings] = useState(false);
+  const [onlyChanged, setOnlyChanged] = useState(false);
   const [goalFilter, setGoalFilter] = useState<GoalFilter>("all");
   /** Seçili kampanya ya da set: alt sekmeler yalnızca onun içini gösterir. */
   const [scope, setScope] = useState<{ level: "campaign" | "adset"; id: string } | null>(null);
@@ -209,7 +207,6 @@ export default function ControlBoard({
     () => buildMetaTree(snapshot.campaigns, snapshot.adsets, snapshot.ads),
     [snapshot.campaigns, snapshot.adsets, snapshot.ads],
   );
-  const purchaseRows = useMemo(() => snapshot.campaigns.map(asPurchaseRow), [snapshot.campaigns]);
 
   function pickBrand(slug: string) {
     const next = new URLSearchParams(sp.toString());
@@ -239,14 +236,12 @@ export default function ControlBoard({
 
   const kind = brand.kind;
   const cur = brand.currency;
-  const rowIsPurchase = (r: ControlRow) => readsAsPurchase(asPurchaseRow(r), purchaseRows);
-  const salesCampaigns = snapshot.campaigns.filter((c) => c.goal === "sales");
-  const purchaseCampaigns = salesCampaigns.filter(rowIsPurchase);
-  const leadSalesCampaigns = salesCampaigns.filter((c) => !rowIsPurchase(c));
-  const salesArePurchase = purchaseCampaigns.length > 0 && leadSalesCampaigns.length === 0;
-  const salesAreMixed = kind === "lead" && purchaseCampaigns.length > 0 && leadSalesCampaigns.length > 0;
-  const salesReadKind: TenantKind = kind === "ecommerce" || salesArePurchase ? "ecommerce" : kind;
-  const label = (g: AdGoal) => goalLabel(g, g === "sales" ? salesReadKind : kind);
+  // Satış hedefi setlerin amacına göre okunur: satın alma ayrı, lead (mesaj / form / site) ayrı.
+  const salesKinds = (["ecommerce", "lead"] as const).filter((k) => snapshot.sales[k].cur.spend > 0);
+  const salesAreMixed = salesKinds.length > 1;
+  const label = (g: AdGoal) =>
+    g === "sales" && salesAreMixed ? "Satış ve lead" : goalLabel(g, g === "sales" ? (salesKinds[0] ?? kind) : kind);
+  const inPanel = (g: AdGoal, k: TenantKind) => (r: ControlRow) => r.goal === g && (g !== "sales" || r.resultKind === k);
   const presentGoals = snapshot.goals.map((g) => g.goal);
   const activeFilter: GoalFilter = goalFilter !== "all" && !presentGoals.includes(goalFilter) ? "all" : goalFilter;
   const visibleGoals = snapshot.goals.filter((g) => activeFilter === "all" || g.goal === activeFilter);
@@ -254,36 +249,56 @@ export default function ControlBoard({
   const anyInferred = [...snapshot.campaigns, ...snapshot.adsets].some((r) => r.structure.inferred);
 
   const spend = series(snapshot.daily, snapshot.prevDaily, visibleKeys, (d) => d.spend);
+  type OutcomeChart = { key: string; color: string; title: string; format: VizFormat } & ReturnType<typeof series>;
   const outcomes = visibleGoals
     .filter((g) => g.goal !== "other")
-    .map((g) => {
-      const useValue = g.goal === "sales" && salesReadKind === "ecommerce";
+    .flatMap((g): OutcomeChart[] => {
+      if (g.goal === "sales") {
+        return salesKinds.map((k) => {
+          // Ciro gelmeyen markada satın alma adedi çizilir.
+          const useValue = k === "ecommerce" && snapshot.sales.ecommerce.cur.convValue > 0;
+          const pick = (d: DayTotals) => (useValue ? d.convValue : k === "lead" ? d.leads : d.conversions - d.leads);
+          const title = useValue ? "Günlük ciro (dönüşüm değeri)" : k === "lead" ? "Günlük dönüşüm" : "Günlük satın alma";
+          const format: VizFormat = useValue ? "money" : "count1";
+          return {
+            key: `sales-${k}`,
+            color: k === "lead" && salesAreMixed ? SALES_LEAD_COLOR : GOAL_COLOR.sales,
+            title: `${goalLabel("sales", k)}: ${title}`,
+            format,
+            ...series(snapshot.daily, snapshot.prevDaily, ["sales"], pick),
+          };
+        });
+      }
       const useLpv = g.goal === "traffic" && g.cur.lpv > 0;
-      const pick = (d: DayTotals) =>
-        g.goal === "sales" ? (useValue ? d.convValue : d.conversions) : useLpv ? d.lpv : d.linkClicks;
       const title =
-        g.goal === "sales"
-          ? useValue
-            ? "Günlük ciro (dönüşüm değeri)"
-            : "Günlük dönüşüm"
-          : g.goal === "profile"
-            ? "Günlük Instagram ziyareti"
-            : useLpv
-              ? "Günlük web sayfa ziyareti (LPV)"
-              : "Günlük web bağlantı tıklaması";
-      const format: VizFormat = useValue ? "money" : g.goal === "sales" ? "count1" : "count";
-      return { goal: g.goal, title: `${label(g.goal)}: ${title}`, format, ...series(snapshot.daily, snapshot.prevDaily, [g.goal], pick) };
+        g.goal === "profile"
+          ? "Günlük Instagram ziyareti"
+          : useLpv
+            ? "Günlük web sayfa ziyareti (LPV)"
+            : "Günlük web bağlantı tıklaması";
+      const format: VizFormat = "count";
+      return [
+        {
+          key: g.goal,
+          color: GOAL_COLOR[g.goal],
+          title: `${label(g.goal)}: ${title}`,
+          format,
+          ...series(snapshot.daily, snapshot.prevDaily, [g.goal], (d) => (useLpv ? d.lpv : d.linkClicks)),
+        },
+      ];
     });
 
-  const sales = visibleGoals.find((g) => g.goal === "sales");
+  // Huni yalnızca satın alma setlerinden: mesaj / form trafiği siteye gitmez.
+  const buy = snapshot.sales.ecommerce.cur;
+  const buyRates = metricsOf(buy);
   const funnelSteps =
-    sales && salesReadKind === "ecommerce" && sales.cur.linkClicks > 0
+    visibleKeys.includes("sales") && buy.linkClicks > 0
       ? [
-          { key: "click", label: "Bağlantı tıklaması", value: sales.cur.linkClicks, rate: null },
-          { key: "lpv", label: "Sayfa ziyareti (LPV)", value: sales.cur.lpv, rate: sales.metrics.lpvRate, weak: RULE_THRESHOLDS.lpvRateWeak },
-          { key: "atc", label: "Sepete ekleme", value: sales.cur.addToCart, rate: sales.metrics.atcRate, weak: RULE_THRESHOLDS.atcRateWeak },
-          { key: "ic", label: "Ödeme başlatma", value: sales.cur.checkout, rate: sales.metrics.icRate, weak: RULE_THRESHOLDS.icRateWeak },
-          { key: "buy", label: "Satın alma", value: sales.cur.purchases, rate: sales.metrics.buyRate, weak: RULE_THRESHOLDS.buyRateWeak },
+          { key: "click", label: "Bağlantı tıklaması", value: buy.linkClicks, rate: null },
+          { key: "lpv", label: "Sayfa ziyareti (LPV)", value: buy.lpv, rate: buyRates.lpvRate, weak: RULE_THRESHOLDS.lpvRateWeak },
+          { key: "atc", label: "Sepete ekleme", value: buy.addToCart, rate: buyRates.atcRate, weak: RULE_THRESHOLDS.atcRateWeak },
+          { key: "ic", label: "Ödeme başlatma", value: buy.checkout, rate: buyRates.icRate, weak: RULE_THRESHOLDS.icRateWeak },
+          { key: "buy", label: "Satın alma", value: buy.purchases, rate: buyRates.buyRate, weak: RULE_THRESHOLDS.buyRateWeak },
         ]
       : null;
 
@@ -308,6 +323,7 @@ export default function ControlBoard({
     setTab(level === "campaign" ? "adsets" : "ads");
     setGoalFilter("all");
     setOnlyWarnings(false);
+    setOnlyChanged(false);
     tabsRef.current?.scrollIntoView({ block: "start" });
   }
 
@@ -332,16 +348,16 @@ export default function ControlBoard({
       rows: scopedCampaigns.filter((c) => decision === "all" || (c.decision === decision && !isOff(c))) as ControlRow[],
     },
     adsets: { level: "adset" as const, all: snapshot.adsets, rows: inWarnings(within(inGoal(snapshot.adsets), activeScope?.level === "campaign" ? scopedSetIds : null)) },
-    ads: { level: "ad" as const, all: snapshot.ads as ControlRow[], rows: inWarnings(within(inGoal(snapshot.ads), scopedAdIds)) as ControlRow[] },
+    ads: { level: "ad" as const, all: snapshot.ads as ControlRow[], rows: (inWarnings(within(inGoal(snapshot.ads), scopedAdIds)) as typeof snapshot.ads).filter((x) => !onlyChanged || x.creativeHistory.length > 0) as ControlRow[] },
   };
 
-  /** Görünür her hedef ayrı kart; lead markada satın alma ve lead satırları ayrılır. */
+  /** Görünür her hedef ayrı kart; satış hedefinde satın alma ve lead satırları ayrılır. */
   const levelCards = (id: keyof typeof LEVELS) => {
     const { level, all, rows } = LEVELS[id];
     const cards = visibleGoals.flatMap((g) => {
-      const kinds: TenantKind[] = g.goal === "sales" && kind === "lead" ? ["ecommerce", "lead"] : [kind];
+      const kinds: TenantKind[] = g.goal === "sales" ? ["ecommerce", "lead"] : [kind];
       return kinds.flatMap((k) => {
-        const mine = (x: ControlRow) => x.goal === g.goal && rowKind(x, purchaseRows, kind) === k;
+        const mine = inPanel(g.goal, k);
         const list = rows.filter(mine).sort((a, b) => b.totals.spend - a.totals.spend);
         if (list.length === 0) return [];
         return [
@@ -354,10 +370,10 @@ export default function ControlBoard({
             tree={tree}
             scope={level === "campaign" ? null : level === "adset" && activeScope?.level === "adset" ? null : (activeScope?.level ?? null)}
             onDrill={drill}
-            campaigns={purchaseRows}
-            kind={kind}
+            campaigns={snapshot.campaigns}
             currency={cur}
             metaAccountId={brand.metaAccountId}
+            endDate={snapshot.endDate}
           />,
         ];
       });
@@ -366,7 +382,7 @@ export default function ControlBoard({
       cards
     ) : (
       <p className="rounded-2xl border border-zinc-200 bg-white px-5 py-4 text-sm text-zinc-500">
-        {onlyWarnings ? "Bu filtrede uyarılı satır yok." : "Bu dönemde satır yok."}
+        {id === "ads" && onlyChanged ? "Bu filtrede kreatifi değişen reklam yok." : onlyWarnings ? "Bu filtrede uyarılı satır yok." : "Bu dönemde satır yok."}
       </p>
     );
   };
@@ -383,60 +399,51 @@ export default function ControlBoard({
       })}`
     : "Son güncelleme yok";
 
-  function salesSliceSpend(rows: ControlRow[], goalSpend: number) {
-    const part = rows.reduce((s, r) => s + r.totals.spend, 0);
-    const all = salesCampaigns.reduce((s, r) => s + r.totals.spend, 0);
-    if (all > 0) return goalSpend * (part / all);
-    if (salesCampaigns.length === 0) return 0;
-    return goalSpend * (rows.length / salesCampaigns.length);
-  }
-
   const none = emptyTotals();
   const noMetrics = metricsOf(none);
-  /** Özet şeritleri: karma lead markada satış hedefi satın alma ve lead olarak ikiye ayrılır. */
+  const shareOf = (n: number) => (spendTotal > 0 ? (n / spendTotal) * 100 : 0);
+  /** Özet şeritleri: satış hedefi satın alma ve lead olarak ayrı okunur. */
   const panels = visibleGoals.flatMap((g): SummaryPanel[] => {
-    if (g.goal === "sales" && salesAreMixed) {
-      return (
-        [
-          ["Satış", "ecommerce", purchaseCampaigns, GOAL_COLOR.sales],
-          ["Dönüşüm (lead)", "lead", leadSalesCampaigns, SALES_LEAD_COLOR],
-        ] as const
-      ).map(([title, k, rows, color]) => {
-        const totals = sumTotals(rows.map((c) => c.totals));
-        const spendOf = salesSliceSpend([...rows], g.cur.spend);
-        // Önceki dönem bu ayrımla tutulmuyor; fark yazılmaz.
-        const slice: ControlGoalSummary = {
-          ...g, cur: totals, prev: none, metrics: metricsOf(totals), prevMetrics: noMetrics,
-        };
-        const items = goalKpis(slice, k, cur).map((x, i) => (i === 0 ? { ...x, value: formatTry(spendOf, cur) } : x));
-        return { key: `sales-${k}`, goal: g.goal, title, color, items, rows: [...rows] as ControlRow[], share: spendTotal > 0 ? (spendOf / spendTotal) * 100 : 0 };
-      });
-    }
-    const shown = compareOn ? g : { ...g, prev: none, prevMetrics: noMetrics };
-    const rows = snapshot.campaigns.filter((c) => c.goal === g.goal) as ControlRow[];
-    const k = g.goal === "sales" ? salesReadKind : kind;
-    return [{ key: g.goal, goal: g.goal, title: label(g.goal), color: GOAL_COLOR[g.goal], items: goalKpis(shown, k, cur), rows, share: spendTotal > 0 ? (g.cur.spend / spendTotal) * 100 : 0 }];
+    const slices =
+      g.goal === "sales"
+        ? salesKinds.map((k) => ({
+            k: k as TenantKind,
+            title: goalLabel("sales", k),
+            color: k === "lead" && salesAreMixed ? SALES_LEAD_COLOR : GOAL_COLOR.sales,
+            ...snapshot.sales[k],
+          }))
+        : [{ k: kind, title: label(g.goal), color: GOAL_COLOR[g.goal], cur: g.cur, prev: g.prev }];
+    return slices.map(({ k, title, color, cur: t, prev }) => {
+      const shown: ControlGoalSummary = {
+        ...g,
+        cur: t,
+        prev: compareOn ? prev : none,
+        metrics: metricsOf(t),
+        prevMetrics: compareOn ? metricsOf(prev) : noMetrics,
+      };
+      return {
+        key: `${g.goal}-${k}`,
+        goal: g.goal,
+        kind: k,
+        title,
+        color,
+        items: goalKpis(shown, k, cur),
+        rows: snapshot.campaigns.filter(inPanel(g.goal, k)),
+        share: shareOf(t.spend),
+      };
+    });
   });
 
-  const barSegments = snapshot.goals.flatMap((g) => {
-    if (g.goal !== "sales" || !salesAreMixed) {
-      return [{ key: g.goal, label: label(g.goal), value: g.cur.spend, color: GOAL_COLOR[g.goal] }];
-    }
-    return [
-      {
-        key: "sales-purchase",
-        label: "Satış",
-        value: salesSliceSpend(purchaseCampaigns, g.cur.spend),
-        color: GOAL_COLOR.sales,
-      },
-      {
-        key: "sales-lead",
-        label: "Dönüşüm (lead)",
-        value: salesSliceSpend(leadSalesCampaigns, g.cur.spend),
-        color: SALES_LEAD_COLOR,
-      },
-    ];
-  });
+  const barSegments = snapshot.goals.flatMap((g) =>
+    g.goal === "sales"
+      ? salesKinds.map((k) => ({
+          key: salesAreMixed ? `sales-${k}` : "sales",
+          label: goalLabel("sales", k),
+          value: snapshot.sales[k].cur.spend,
+          color: k === "lead" && salesAreMixed ? SALES_LEAD_COLOR : GOAL_COLOR.sales,
+        }))
+      : [{ key: g.goal as string, label: label(g.goal), value: g.cur.spend, color: GOAL_COLOR[g.goal] }],
+  );
 
   return (
     <div className="space-y-5">
@@ -506,8 +513,8 @@ export default function ControlBoard({
             ) : null}
             <div className="divide-y divide-zinc-100">
               {panels.map((p) => {
-                const sets = p.rows.flatMap((c) => tree.setsOf.get(c.id) ?? []);
-                const ads = sets.flatMap((x) => tree.adsOf.get(x.id) ?? []);
+                const sets = snapshot.adsets.filter(inPanel(p.goal, p.kind));
+                const ads = snapshot.ads.filter(inPanel(p.goal, p.kind));
                 const warned = ([["campaigns", "kampanya", p.rows], ["adsets", "set", sets], ["ads", "reklam", ads]] as const)
                   .map(([id, noun, rows]) => ({ id, noun, n: rows.filter((x) => !isOff(x) && warningCount(x) > 0).length }))
                   .filter((x) => x.n > 0);
@@ -526,6 +533,7 @@ export default function ControlBoard({
                       setScope(null);
                       setGoalFilter(p.goal);
                       setDecisionFilter("all");
+                      setOnlyChanged(false);
                       setOnlyWarnings(true);
                     }}
                   />
@@ -564,7 +572,7 @@ export default function ControlBoard({
                   parent: a.parent,
                   topAudience: a.topAudience,
                   changeWindow: a.changeWindow,
-                  resultKind: a.goal === "sales" && rowIsPurchase(a) ? ("ecommerce" as const) : kind,
+                  resultKind: a.resultKind,
                   goal: a.goal,
                 }))}
                 kind={kind}
@@ -605,6 +613,16 @@ export default function ControlBoard({
                   >
                     Yalnızca uyarılı
                   </button>
+                  {tab === "ads" ? (
+                    <button
+                      type="button"
+                      aria-pressed={onlyChanged}
+                      onClick={() => setOnlyChanged((v) => !v)}
+                      className={toolChip(onlyChanged)}
+                    >
+                      Kreatifi değişenler
+                    </button>
+                  ) : null}
                   {tab === "campaigns" ? (
                     <DecisionFilter
                       items={decisions}
@@ -632,7 +650,7 @@ export default function ControlBoard({
             />
             {outcomes.map((o) => (
               <CompareBarChart
-                key={o.goal}
+                key={o.key}
                 title={o.title}
                 data={o.points}
                 format={o.format}
@@ -640,12 +658,12 @@ export default function ControlBoard({
                 total={o.total}
                 delta={deltaPct(o.total, o.prevTotal)}
                 variant="light"
-                color={GOAL_COLOR[o.goal]}
+                color={o.color}
               />
             ))}
           </div>
           {funnelSteps ? (
-            <Card title="Satış hunisi" note="Yalnızca satış hedefli · ⚠ zayıf geçiş eşiğinin altı">
+            <Card title="Satış hunisi" note="Yalnızca satın alma hedefli setler · ⚠ zayıf geçiş eşiğinin altı">
               <Funnel steps={funnelSteps} />
             </Card>
           ) : null}

@@ -102,7 +102,7 @@ export function pickMetaCreativeWinners(
     const t = ad.totals;
     const conv = primaryConversions(t, ad.destination);
     if (t.spend < 50) continue;
-    if (kind === "ecommerce") {
+    if ((ad.goal === "sales" ? ad.resultKind : kind) === "ecommerce") {
       if (t.convValue <= 0 || t.spend <= 0) continue;
       const roas = t.convValue / t.spend;
       if (roas < 1.5 && conv < 2) continue;
@@ -125,14 +125,14 @@ export function pickMetaCreativeWinners(
     const score = (conv / Math.max(cpa, 1)) * Math.log10(t.spend + 10);
     const isMsg =
       ad.destination === "messaging" ||
-      (t.messagingStarts > 0 && t.formLeads <= 0);
+      (ad.destination !== "website" && t.messagingStarts > 0 && t.formLeads <= 0);
     scored.push({
       id: ad.id,
       kind: "meta_creative",
       name: ad.name,
       parent: ad.parent,
       score,
-      metricLabel: isMsg ? "Mesaj CPA" : "Form CPA",
+      metricLabel: isMsg ? "Mesaj CPA" : ad.destination === "website" ? "Lead CPA" : "Form CPA",
       metricValue: formatTry(cpa, currency),
       spend: t.spend,
       thumbnailUrl: ad.thumbnailUrl,

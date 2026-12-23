@@ -94,7 +94,7 @@ export function outcomeLabel(
   const msg = t.messagingStarts;
   const form = t.formLeads;
 
-  if (destination === "messaging" || (kind === "lead" && msg > 0 && form <= 0)) {
+  if (destination === "messaging" || (kind === "lead" && destination !== "website" && msg > 0 && form <= 0)) {
     const n = msg > 0 ? msg : primaryConversions(t, "messaging");
     const cpa = costOf(t.spend, n);
     return {
@@ -106,7 +106,7 @@ export function outcomeLabel(
       yieldSort: cpa,
     };
   }
-  if (destination === "form" || (kind === "lead" && form > 0)) {
+  if (destination === "form" || (kind === "lead" && destination !== "website" && form > 0)) {
     const n = form > 0 ? form : primaryConversions(t, "form");
     const cpa = costOf(t.spend, n);
     return {
@@ -120,6 +120,18 @@ export function outcomeLabel(
   }
   if (kind === "ecommerce") {
     const roas = t.spend > 0 && t.convValue > 0 ? t.convValue / t.spend : null;
+    const cost = costOf(t.spend, t.conversions);
+    // Ciro gelmiyorsa getiri hesaplanamaz; satış maliyeti yazılır.
+    if (roas == null && cost != null) {
+      return {
+        resultLabel: "Satış",
+        resultValue: formatConv(t.conversions),
+        resultCount: t.conversions,
+        yieldLabel: "Satış maliyeti",
+        yieldValue: money(cost),
+        yieldSort: cost,
+      };
+    }
     return {
       resultLabel: "Satış",
       resultValue: formatConv(t.conversions),
@@ -132,10 +144,10 @@ export function outcomeLabel(
   const n = primaryConversions(t, destination);
   const cpa = costOf(t.spend, n);
   return {
-    resultLabel: "Dönüşüm",
+    resultLabel: destination === "website" ? "Site lead" : "Dönüşüm",
     resultValue: formatConv(n),
     resultCount: n,
-    yieldLabel: "CPA",
+    yieldLabel: destination === "website" ? "Lead maliyeti" : "CPA",
     yieldValue: cpa != null ? money(cpa) : "—",
     yieldSort: cpa,
   };

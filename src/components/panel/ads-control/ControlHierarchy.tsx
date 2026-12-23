@@ -22,16 +22,15 @@ import {
   destinationTypeLabel,
   objectiveLabel,
   optimizationLabel,
-  readsAsPurchase,
   VERDICT_LABEL,
   type AdDestination,
   type AdGoal,
   type Metrics,
-  type PurchaseRow,
   type TenantKind,
   type Verdict,
 } from "@/lib/panel/ads-control/core";
 import type { ControlRow, ControlTopAudience } from "@/lib/panel/ads-control/load";
+import { CREATIVE_HISTORY_DAYS, daysSinceChange, type CreativeVersion } from "@/lib/panel/ads-control/creative-history";
 import { groupByParent, type MetaTree } from "@/lib/panel/ads-control/meta-tree";
 import { outcomeLabel, type OutcomeLabel } from "@/lib/panel/ads-control/outcome-label";
 import { DECISION_LABEL, type CampaignDecision } from "@/lib/panel/ads-control/rules";
@@ -42,6 +41,7 @@ type Row = ControlRow & {
   decision?: CampaignDecision;
   decisionReason?: string;
   thumbnailUrl?: string | null;
+  creativeHistory?: CreativeVersion[];
 };
 
 const VERDICT_CLASS: Record<Verdict, string> = {
@@ -75,32 +75,19 @@ function deliveryBadge(status: string | undefined): { label: string; warn?: bool
   }
 }
 
-export function asPurchaseRow(r: ControlRow): PurchaseRow {
-  return {
-    id: r.id,
-    campaignId: r.campaignId,
-    name: r.name,
-    objective: r.structure.objective,
-    optimizationGoal: r.structure.optimizationGoal,
-    destination: r.destination,
-    purchases: r.totals.purchases,
-    formLeads: r.totals.formLeads,
-    messagingStarts: r.totals.messagingStarts,
-  };
+/** Setin götürdüğü yer; Meta tanımsız döndürdüyse kurgudan çıkarılan yönlendirme. */
+function destinationText(r: ControlRow): string {
+  const raw = destinationTypeLabel(r.structure.destinationType);
+  return raw !== "–" ? raw : DESTINATION_LABEL[r.destination];
 }
 
-function structureText(r: ControlRow): string {
-  const parts = [
-    objectiveLabel(r.structure.objective),
-    optimizationLabel(r.structure.optimizationGoal),
-    r.structure.destinationType
-      ? destinationTypeLabel(r.structure.destinationType)
-      : r.destination !== "unknown"
-        ? DESTINATION_LABEL[r.destination]
-        : "–",
-  ].filter((p) => p !== "–");
-  const tail = `${r.structure.inferred ? " (tahmin)" : ""}${r.structure.mixed ? " · karma yapı" : ""}`;
-  return parts.length ? `${parts.join(" → ")}${tail}` : `Yapı bilinmiyor${tail}`;
+/** Hangi amaçla açıldı, neye optimize, nereye gidiyor. */
+function purposeRows(r: ControlRow): Array<{ label: string; text: string }> {
+  return [
+    { label: "Kampanya hedefi", text: objectiveLabel(r.structure.objective) },
+    { label: "Optimizasyon", text: optimizationLabel(r.structure.optimizationGoal) },
+    { label: "Yönlendirme", text: destinationText(r) },
+  ].map((x) => ({ ...x, text: x.text === "–" ? "Bilinmiyor" : x.text }));
 }
 
 /** Trafikte ziyaret maliyeti: LPV varsa LPV, yoksa bağlantı tıklaması. */
@@ -138,19 +125,10 @@ function goalColumns(goal: AdGoal, kind: TenantKind, cur: string, destination: A
             ? "Form lead"
             : kind === "ecommerce"
               ? "Satın alma"
-              : "Mesaj / Form",
-      cell: (r) => {
-        if (r.destination === "messaging")
-          return formatConv(r.totals.messagingStarts || r.totals.conversions);
-        if (r.destination === "form")
-          return formatConv(r.totals.formLeads || r.totals.conversions);
-        const msg = r.totals.messagingStarts;
-        const form = r.totals.formLeads;
-        if (msg > 0 || form > 0) {
-          return `${msg > 0 ? `${formatConv(msg)} mesaj` : ""}${msg > 0 && form > 0 ? " · " : ""}${form > 0 ? `${formatConv(form)} form` : ""}`;
-        }
-        return formatConv(r.totals.conversions);
-      },
+              : destination === "website"
+                ? "Site lead"
+                : "Mesaj + form",
+      cell: (r) => formatConv(r.totals.conversions),
     };
     const cvr: Col = { head: "Dönüşüm oranı", cell: (r) => pct(r.metrics.cvr) };
     // Site e-ticaret ROAS; mesaj/form her zaman CPA (satın alma hunisi yok).
@@ -209,12 +187,6 @@ function audienceShareLine(
 }
 
 
-/** Satış satırı satın alma mı lead mi okunur (lead markada da satış kampanyası olabilir). */
-export function rowKind(row: ControlRow, campaigns: readonly PurchaseRow[], tenantKind: TenantKind): TenantKind {
-  if (tenantKind === "ecommerce" || row.goal !== "sales") return tenantKind;
-  return readsAsPurchase(asPurchaseRow(row), campaigns) ? "ecommerce" : "lead";
-}
-
 /**
  * Sonuç maliyetinin önceki döneme farkı. Yalnızca gösterilen değerle aynı ölçüt
  * varsa yazılır; farklı tabandan hesaplanan değişim gösterilmez.
@@ -269,10 +241,10 @@ export function isOff(r: ControlRow): boolean {
 }
 
 type Shared = {
-  campaigns: readonly PurchaseRow[];
-  kind: TenantKind;
   currency: string;
   metaAccountId: string | null;
+  /** Dönemin son günü. */
+  endDate: string;
   tree: MetaTree;
   /** Alt seviyeye geçiş: kampanyanın setleri, setin reklamları. */
   onDrill: (level: "campaign" | "adset", id: string) => void;
@@ -289,13 +261,117 @@ function DetailTitle({ count, children }: { count?: number; children: ReactNode 
   );
 }
 
+/** İki sürümün sonuç maliyeti / getirisi aynı ölçüyle okunuyorsa farkı yazılır. */
+function VersionYieldDelta({ cur, prev }: { cur: OutcomeLabel; prev: OutcomeLabel }) {
+  if (cur.yieldSort == null || prev.yieldSort == null || cur.yieldLabel !== prev.yieldLabel) return null;
+  return <Delta cur={Math.abs(cur.yieldSort)} prev={Math.abs(prev.yieldSort)} inverse={cur.yieldSort > 0} />;
+}
+
+/** Kreatif sürümleri: son değişiklikten beri performans, önceki sürümlerle yan yana. */
+function CreativeHistory({ row: r, versions, shared }: { row: Row; versions: CreativeVersion[]; shared: Shared }) {
+  const [now, before] = versions;
+  if (!now?.from || !before) {
+    return (
+      <section>
+        <DetailTitle>Kreatif değişiklikleri</DetailTitle>
+        <p className="text-sm text-zinc-600">Takip başladığından beri kaydedilmiş kreatif değişikliği yok.</p>
+      </section>
+    );
+  }
+  const read = (v: CreativeVersion) => outcomeLabel(r.resultKind, r.destination, v.totals, shared.currency, r.goal);
+  const perDay = (v: CreativeVersion) => (v.activeDays > 0 ? formatTry(v.totals.spend / v.activeDays, shared.currency) : "–");
+  const head = read(now);
+  const days = daysSinceChange(now, shared.endDate);
+  const comparable = now.activeDays > 0 && before.activeDays > 0;
+  const th = "px-3 py-2 text-right font-normal first:pl-4 last:pr-4";
+  const td = "whitespace-nowrap px-3 py-2.5 text-right tabular-nums first:pl-4 last:pr-4";
+  return (
+    <section>
+      <DetailTitle count={versions.length - 1}>Kreatif değişiklikleri</DetailTitle>
+      <p className="mb-2 text-sm text-zinc-700">
+        Son değişiklik <span className="font-semibold text-zinc-900">{formatYmdTr(now.from)}</span>
+        {days && days > 1 ? `, üzerinden ${days - 1} gün geçti.` : ", dönemin son günü yapıldı."}
+        {!comparable
+          ? " Kıyas için iki sürümde de harcama olmalı."
+          : now.early || before.early
+            ? " Sürümlerden birinin verisi az, fark kesin sayılmaz."
+            : ""}
+      </p>
+      <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white" tabIndex={0} role="region" aria-label="Kreatif sürümleri">
+        <table className="w-full min-w-[40rem] text-sm">
+          <thead className="border-b border-zinc-200 text-xs text-zinc-500">
+            <tr>
+              <th scope="col" className="px-3 py-2 pl-4 text-left font-normal">Yayında olduğu dönem</th>
+              <th scope="col" className={th}>Harcama</th>
+              <th scope="col" className={th}>Günlük harcama</th>
+              <th scope="col" className={th}>{head.resultLabel}</th>
+              <th scope="col" className={th}>{head.yieldLabel}</th>
+              <th scope="col" className={th}>CTR</th>
+              <th scope="col" className={th}>Sıklık</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-100">
+            {versions.map((v, i) => {
+              const out = read(v);
+              const first = i === 0;
+              return (
+                <tr key={v.no} className={first ? "font-semibold text-zinc-900" : "text-zinc-700"}>
+                  <th scope="row" className={`whitespace-nowrap py-2.5 pl-4 pr-3 text-left ${first ? "font-semibold" : "font-normal"}`}>
+                    {v.from ? formatYmdTr(v.from) : "İlk kreatif"} – {v.to ? formatYmdTr(v.to) : "devam ediyor"}
+                    <span className="block text-xs font-normal text-zinc-500">
+                      {v.activeDays > 0 ? `${v.activeDays} gün harcama` : "harcama yok"}
+                    </span>
+                  </th>
+                  <td className={td}>{formatTry(v.totals.spend, shared.currency)}</td>
+                  <td className={td}>{perDay(v)}</td>
+                  <td className={td}>{out.resultValue}</td>
+                  <td className={td}>
+                    {out.yieldLabel === head.yieldLabel ? out.yieldValue : `${out.yieldValue} (${out.yieldLabel})`}
+                    {first && comparable ? <VersionYieldDelta cur={out} prev={read(before)} /> : null}
+                  </td>
+                  <td className={td}>
+                    {pct(v.metrics.ctrEff)}
+                    {first && comparable ? <Delta cur={v.metrics.ctrEff} prev={before.metrics.ctrEff} /> : null}
+                  </td>
+                  <td className={td}>
+                    {dash(v.metrics.frequency, (n) => formatNumber(n, 2))}
+                    {first && comparable ? <Delta cur={v.metrics.frequency} prev={before.metrics.frequency} inverse /> : null}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-2 text-xs text-zinc-500">
+        Fark, bir önceki kreatife göre. Seçili dönemden bağımsız, son {CREATIVE_HISTORY_DAYS} gün okunur; değişiklik günü yeni kreatife yazılır.
+      </p>
+    </section>
+  );
+}
+
 /** Açılan bölüm: teşhisler, hedefe özel metrikler, yapı, kitle ve son değişiklik. */
 function RowDetail({ row: r, level, shared }: { row: Row; level: MetaLevel; shared: Shared }) {
-  const kind = rowKind(r, shared.campaigns, shared.kind);
   const url = metaAdsUrl({ accountId: shared.metaAccountId, level, entityId: r.id });
   const w = r.changeWindow;
   return (
     <div className="space-y-5">
+      <section>
+        <DetailTitle>
+          {LEVEL_NAME[level]} amacı
+          {r.structure.inferred ? <span className="ml-1.5 text-xs font-normal text-zinc-500">tahmin, Meta yapısı henüz gelmedi</span> : null}
+        </DetailTitle>
+        <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-3">
+          {purposeRows(r).map((x) => (
+            <Labelled key={x.label} label={x.label}>{x.text}</Labelled>
+          ))}
+        </dl>
+        {r.structure.mixed ? (
+          <p className="mt-2 text-xs text-zinc-600">
+            Bu kampanyada farklı amaçlı setler var; metrikler en çok harcayan setin amacıyla okunur. Setleri ayrı ayrı inceleyin.
+          </p>
+        ) : null}
+      </section>
       {r.decision ? (
         <p className="text-sm text-zinc-700">
           <span className="font-semibold text-zinc-900">Karar: {DECISION_LABEL[r.decision]}.</span> {r.decisionReason}
@@ -325,20 +401,22 @@ function RowDetail({ row: r, level, shared }: { row: Row; level: MetaLevel; shar
       <section>
         <DetailTitle>{LEVEL_NAME[level]} metrikleri</DetailTitle>
         <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-[repeat(auto-fit,minmax(7rem,1fr))]">
-          {goalColumns(r.goal, kind, shared.currency, r.destination).map((c) => (
+          {goalColumns(r.goal, r.resultKind, shared.currency, r.destination).map((c) => (
             <Labelled key={c.head} label={c.head}>{c.cell(r)}</Labelled>
           ))}
           <Labelled label="Tıklama">{formatNumber(r.totals.clicks)}</Labelled>
           {r.totals.reach > 0 ? <Labelled label="Erişim">{formatNumber(r.totals.reach)}</Labelled> : null}
         </dl>
       </section>
+      {level === "ad" && r.creativeHistory ? <CreativeHistory row={r} versions={r.creativeHistory} shared={shared} /> : null}
       {r.topAudience ? <Audience audience={r.topAudience} /> : null}
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-xs text-zinc-600">
         <p>
-          {structureText(r)}
-          {w
-            ? ` · Son değişiklik ${formatYmdTr(w.at)}${w.since ? "+" : ""} (${CHANGE_LABEL[w.kind]})`
-            : " · Değişiklik tarihi yok"}
+          {r.creativeHistory?.length
+            ? null
+            : w
+            ? `Son değişiklik ${formatYmdTr(w.at)}${w.since ? "+" : ""} (${CHANGE_LABEL[w.kind]})`
+            : "Değişiklik tarihi yok"}
         </p>
         {url ? (
           <a
@@ -421,8 +499,7 @@ function EntityRow({
 }) {
   const [open, setOpen] = useState(false);
   const { tree, currency } = shared;
-  const kind = rowKind(r, shared.campaigns, shared.kind);
-  const out = outcomeLabel(kind, r.destination, r.totals, currency, r.goal, r.structure.mixed);
+  const out = outcomeLabel(r.resultKind, r.destination, r.totals, currency, r.goal, r.structure.mixed);
   const badge = deliveryBadge(r.effectiveStatus);
   const off = isOff(r);
   const share = spendTotal > 0 ? (r.totals.spend / spendTotal) * 100 : 0;
@@ -464,7 +541,9 @@ function EntityRow({
                   <ChevronRight className="size-3.5" aria-hidden />
                 </button>
               ) : null}
+              <span>{r.structure.mixed ? "Karma yönlendirme" : destinationText(r)}</span>
               {level === "ad" ? <span>{CREATIVE_FORMAT_LABEL[r.format]}</span> : null}
+              {r.creativeHistory?.[0]?.from ? <span>Kreatif {formatYmdTr(r.creativeHistory[0].from)} tarihinde değişti</span> : null}
               {badge?.warn ? <span className="font-medium text-amber-800">{badge.label}</span> : null}
               {r.learning ? <span>Öğreniyor</span> : null}
             </div>
@@ -562,13 +641,15 @@ export function ControlRowsCard({
   level: MetaLevel;
   /** Filtreden bağımsız hedef harcaması. */
   spendTotal: number;
+  /** Grup başlıklarındaki kampanya adları. */
+  campaigns: ReadonlyArray<{ id: string; name: string }>;
   /** Seçili üst satır; başlığı sayfada yazdığı için tabloda tekrar edilmez. */
   scope: "campaign" | "adset" | null;
 }) {
   const [all, setAll] = useState(false);
   const [showOff, setShowOff] = useState(false);
-  const { campaigns, kind, currency, metaAccountId, tree, onDrill } = rest;
-  const shared: Shared = { campaigns, kind, currency, metaAccountId, tree, onDrill };
+  const { campaigns, currency, metaAccountId, endDate, tree, onDrill } = rest;
+  const shared: Shared = { currency, metaAccountId, endDate, tree, onDrill };
   const noun = level === "campaign" ? "kampanya" : level === "adset" ? "reklam seti" : "reklam";
   const spendOf = (list: Row[]) => list.reduce((n, r) => n + r.totals.spend, 0);
 
@@ -592,7 +673,7 @@ export function ControlRowsCard({
 
   // Sütun adı tüm satırlarda aynıysa başlıkta, değilse hücrede yazar.
   const outs = rows.map((r) =>
-    outcomeLabel(rowKind(r, campaigns, kind), r.destination, r.totals, currency, r.goal, r.structure.mixed),
+    outcomeLabel(r.resultKind, r.destination, r.totals, currency, r.goal, r.structure.mixed),
   );
   const same = (names: string[]) => (new Set(names).size === 1 ? names[0]! : null);
   const labels: Labels = { result: same(outs.map((o) => o.resultLabel)), yield: same(outs.map((o) => o.yieldLabel)) };
