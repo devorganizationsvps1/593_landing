@@ -41,6 +41,7 @@ export type ParentGroup<R> = {
   /** Üst satırın adı: sette kampanya, reklamda set. */
   name: string;
   /** Yalnızca reklamda: setin kampanyası. */
+  campaignId: string | null;
   campaignName: string | null;
   /** Üst satırdaki tüm alt satırların harcaması; filtreden etkilenmez. */
   spend: number;
@@ -81,6 +82,7 @@ export function groupByParent<R extends ControlRow>(
       g = {
         key,
         name: (level === "adset" ? id && campaignName.get(id) : set?.name) || r.parent || "—",
+        campaignId: set?.campaignId ?? null,
         campaignName: set ? (campaignName.get(set.campaignId) ?? null) : null,
         spend: siblings.reduce((n, x) => n + x.totals.spend, 0),
         total: siblings.length,

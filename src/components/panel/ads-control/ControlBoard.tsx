@@ -1,6 +1,7 @@
 "use client";
 
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useMemo, useRef, useState } from "react";
+import { ChevronRight, X } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { EmptyState } from "@/components/panel/ds/EmptyState";
 import { deltaPct, shortDay } from "@/components/panel/ds/chart-theme";
@@ -54,10 +55,10 @@ import {
 import {
   asPurchaseRow,
   ControlRowsCard,
+  isOff,
   rowKind,
   visitCost,
   warningCount,
-  type MetaLevel,
 } from "@/components/panel/ads-control/ControlHierarchy";
 import { CreativeAnalysis } from "@/components/panel/ads-control/CreativeAnalysis";
 import { toolChip } from "@/components/panel/ds/buttons";
@@ -200,6 +201,9 @@ export default function ControlBoard({
   const [decisionFilter, setDecisionFilter] = useState<CampaignDecision | "all">("all");
   const [onlyWarnings, setOnlyWarnings] = useState(false);
   const [goalFilter, setGoalFilter] = useState<GoalFilter>("all");
+  /** Seçili kampanya ya da set: alt sekmeler yalnızca onun içini gösterir. */
+  const [scope, setScope] = useState<{ level: "campaign" | "adset"; id: string } | null>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
   const { brand, summary } = snapshot;
   const tree = useMemo(
     () => buildMetaTree(snapshot.campaigns, snapshot.adsets, snapshot.ads),
@@ -283,21 +287,40 @@ export default function ControlBoard({
         ]
       : null;
 
+  const scopeSet = scope?.level === "adset" ? snapshot.adsets.find((x) => x.id === scope.id) : undefined;
+  const scopeCampaign = scope
+    ? snapshot.campaigns.find((c) =>
+        scope.level === "campaign" ? c.id === scope.id : (tree.setsOf.get(c.id) ?? []).some((x) => x.id === scope.id),
+      )
+    : undefined;
+  // Marka ya da dönem değişince kaybolan seçim yok sayılır.
+  const activeScope = scope?.level === "adset" ? (scopeSet ? scope : null) : scopeCampaign ? scope : null;
+  const scopedSetIds = activeScope
+    ? new Set(activeScope.level === "adset" ? [activeScope.id] : (tree.setsOf.get(activeScope.id) ?? []).map((x) => x.id))
+    : null;
+  const scopedAdIds = scopedSetIds
+    ? new Set([...scopedSetIds].flatMap((id) => (tree.adsOf.get(id) ?? []).map((x) => x.id)))
+    : null;
+  const within = <R extends ControlRow>(rows: R[], ids: Set<string> | null) => (ids ? rows.filter((x) => ids.has(x.id)) : rows);
+
+  function drill(level: "campaign" | "adset", id: string) {
+    setScope({ level, id });
+    setTab(level === "campaign" ? "adsets" : "ads");
+    setGoalFilter("all");
+    setOnlyWarnings(false);
+    tabsRef.current?.scrollIntoView({ block: "start" });
+  }
+
   const inGoal = <R extends ControlRow>(rows: R[]) => rows.filter((x) => activeFilter === "all" || x.goal === activeFilter);
-  /** Kampanya ve set, içindeki bir satır uyarılıysa da listede kalır. */
-  const flagged = (x: ControlRow, level: MetaLevel): boolean => {
-    if (warningCount(x) > 0) return true;
-    if (level === "campaign") return (tree.setsOf.get(x.id) ?? []).some((c) => flagged(c, "adset"));
-    if (level === "adset") return (tree.adsOf.get(x.id) ?? []).some((c) => flagged(c, "ad"));
-    return false;
-  };
-  const inWarnings = <R extends ControlRow>(rows: R[], level: MetaLevel) =>
-    onlyWarnings ? rows.filter((x) => flagged(x, level)) : rows;
+  /** Filtre yalnızca satırın kendi uyarısına bakar; üstteki "Uyarılı" sayılarıyla aynı kural. */
+  const inWarnings = <R extends ControlRow>(rows: R[]) =>
+    onlyWarnings ? rows.filter((x) => !isOff(x) && warningCount(x) > 0) : rows;
 
   // Karar sayıları karar filtresinden önce hesaplanır: seçim diğer düğmeleri silmesin.
-  const scopedCampaigns = inWarnings(inGoal(snapshot.campaigns), "campaign");
+  // Zaten kapalı kampanya için karar sayılmaz.
+  const scopedCampaigns = inWarnings(inGoal(snapshot.campaigns));
   const decisions = DECISION_ORDER.map((d) => {
-    const rows = scopedCampaigns.filter((c) => c.decision === d);
+    const rows = scopedCampaigns.filter((c) => c.decision === d && !isOff(c));
     return { id: d, count: rows.length, cost: rows.reduce((s, x) => s + x.totals.spend, 0) };
   }).filter((d) => d.count > 0);
   const decision = decisions.some((d) => d.id === decisionFilter) ? decisionFilter : "all";
@@ -306,10 +329,10 @@ export default function ControlBoard({
     campaigns: {
       level: "campaign" as const,
       all: snapshot.campaigns as ControlRow[],
-      rows: scopedCampaigns.filter((c) => decision === "all" || c.decision === decision) as ControlRow[],
+      rows: scopedCampaigns.filter((c) => decision === "all" || (c.decision === decision && !isOff(c))) as ControlRow[],
     },
-    adsets: { level: "adset" as const, all: snapshot.adsets, rows: inWarnings(inGoal(snapshot.adsets), "adset") },
-    ads: { level: "ad" as const, all: snapshot.ads as ControlRow[], rows: inWarnings(inGoal(snapshot.ads), "ad") as ControlRow[] },
+    adsets: { level: "adset" as const, all: snapshot.adsets, rows: inWarnings(within(inGoal(snapshot.adsets), activeScope?.level === "campaign" ? scopedSetIds : null)) },
+    ads: { level: "ad" as const, all: snapshot.ads as ControlRow[], rows: inWarnings(within(inGoal(snapshot.ads), scopedAdIds)) as ControlRow[] },
   };
 
   /** Görünür her hedef ayrı kart; lead markada satın alma ve lead satırları ayrılır. */
@@ -323,13 +346,14 @@ export default function ControlBoard({
         if (list.length === 0) return [];
         return [
           <ControlRowsCard
-            key={`${id}-${g.goal}-${k}`}
+            key={`${id}-${g.goal}-${k}-${activeScope?.id ?? "all"}`}
             title={g.goal === "sales" ? goalLabel("sales", k) : label(g.goal)}
             rows={list}
             level={level}
             spendTotal={all.filter(mine).reduce((s, x) => s + x.totals.spend, 0)}
             tree={tree}
-            color={salesAreMixed && g.goal === "sales" && k === "lead" ? SALES_LEAD_COLOR : GOAL_COLOR[g.goal]}
+            scope={level === "campaign" ? null : level === "adset" && activeScope?.level === "adset" ? null : (activeScope?.level ?? null)}
+            onDrill={drill}
             campaigns={purchaseRows}
             kind={kind}
             currency={cur}
@@ -484,8 +508,8 @@ export default function ControlBoard({
               {panels.map((p) => {
                 const sets = p.rows.flatMap((c) => tree.setsOf.get(c.id) ?? []);
                 const ads = sets.flatMap((x) => tree.adsOf.get(x.id) ?? []);
-                const warned = ([["kampanya", p.rows], ["set", sets], ["reklam", ads]] as const)
-                  .map(([noun, rows]) => ({ noun, n: rows.filter((x) => warningCount(x) > 0).length }))
+                const warned = ([["campaigns", "kampanya", p.rows], ["adsets", "set", sets], ["ads", "reklam", ads]] as const)
+                  .map(([id, noun, rows]) => ({ id, noun, n: rows.filter((x) => !isOff(x) && warningCount(x) > 0).length }))
                   .filter((x) => x.n > 0);
                 return (
                   <KpiPanel
@@ -497,7 +521,9 @@ export default function ControlBoard({
                     warnLabel={warned.length > 0 ? `Uyarılı: ${warned.map((x) => `${x.n} ${x.noun}`).join(", ")}` : null}
                     emptyLabel="Uyarı yok"
                     onWarnClick={() => {
-                      setTab("campaigns");
+                      // Uyarısı olan ilk seviye açılır.
+                      setTab(warned[0]?.id ?? "campaigns");
+                      setScope(null);
                       setGoalFilter(p.goal);
                       setDecisionFilter("all");
                       setOnlyWarnings(true);
@@ -508,17 +534,22 @@ export default function ControlBoard({
             </div>
           </section>
 
-          <CountTabs
-            idPrefix="meta"
-            active={tab}
-            onChange={setTab}
-            tabs={[
-              { id: "campaigns" as TabId, label: "Kampanyalar", count: inGoal(snapshot.campaigns).length },
-              { id: "adsets" as TabId, label: "Reklam setleri", count: inGoal(snapshot.adsets).length },
-              { id: "ads" as TabId, label: "Reklamlar", count: inGoal(snapshot.ads).length },
-              { id: "creatives" as TabId, label: "Kreatif analiz" },
-            ]}
-          />
+          <div ref={tabsRef} className="scroll-mt-20">
+            <CountTabs
+              idPrefix="meta"
+              active={tab}
+              onChange={(id) => {
+                setTab(id);
+                if (id === "campaigns" || id === "creatives") setScope(null);
+              }}
+              tabs={[
+                { id: "campaigns" as TabId, label: "Kampanyalar", count: inGoal(snapshot.campaigns).length },
+                { id: "adsets" as TabId, label: "Reklam setleri", count: within(inGoal(snapshot.adsets), activeScope?.level === "campaign" ? scopedSetIds : null).length },
+                { id: "ads" as TabId, label: "Reklamlar", count: within(inGoal(snapshot.ads), scopedAdIds).length },
+                { id: "creatives" as TabId, label: "Kreatif analiz" },
+              ]}
+            />
+          </div>
 
           <div role="tabpanel" id="meta-panel" aria-labelledby={`meta-tab-${tab}`} className="space-y-4">
             {tab === "creatives" ? (
@@ -544,6 +575,27 @@ export default function ControlBoard({
               />
             ) : (
               <>
+                {activeScope && scopeCampaign ? (
+                  <nav aria-label="Seçili üst seviye" className="flex flex-wrap items-center gap-x-1.5 gap-y-2 text-sm">
+                    <button type="button" onClick={() => { setScope(null); setTab("campaigns"); }} className="text-[#0866FF] hover:underline">
+                      Kampanyalar
+                    </button>
+                    <ChevronRight className="size-4 text-zinc-400" aria-hidden />
+                    {scopeSet ? (
+                      <>
+                        <button type="button" onClick={() => drill("campaign", scopeCampaign.id)} className="text-left text-[#0866FF] [overflow-wrap:anywhere] hover:underline">
+                          {scopeCampaign.name}
+                        </button>
+                        <ChevronRight className="size-4 text-zinc-400" aria-hidden />
+                      </>
+                    ) : null}
+                    <span className="font-semibold text-zinc-900 [overflow-wrap:anywhere]">{(scopeSet ?? scopeCampaign).name}</span>
+                    <button type="button" onClick={() => setScope(null)} className={`${toolChip()} ml-2`}>
+                      <X className="size-3.5" aria-hidden />
+                      Seçimi kaldır
+                    </button>
+                  </nav>
+                ) : null}
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                   <button
                     type="button"

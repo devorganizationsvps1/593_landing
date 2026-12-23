@@ -1,16 +1,16 @@
 "use client";
 
 /**
- * Meta kontrol satırları: kampanya → set → reklam. Üç seviye aynı satır düzenini
- * kullanır; satır açılınca teşhis, metrikler, kitle ve alt seviye gelir.
+ * Meta kontrol tabloları: her sekme tek seviye gösterir (kampanya, set ya da reklam).
+ * Satır yalnızca kendi rakamını ve teşhis sayısını yazar; ayrıntı tıklayınca açılır.
+ * Alt seviyeye "4 set" bağlantısıyla geçilir.
  */
 import { useMemo, useState, type ReactNode } from "react";
-import { ChevronDown, ExternalLink } from "lucide-react";
-import { Card, dash, Delta, pct, ShareMeter, unitMoney } from "@/components/panel/ads-control/ControlParts";
+import { ChevronDown, ChevronRight, ExternalLink, Folder, LayoutGrid } from "lucide-react";
+import { Card, dash, Delta, pct, unitMoney } from "@/components/panel/ads-control/ControlParts";
 import {
   DECISION_CLASS,
   FindingBlock,
-  SeverityLabel,
   dashOr,
   metaAdsUrl,
 } from "@/components/panel/ads-control/ControlUi";
@@ -31,8 +31,8 @@ import {
   type TenantKind,
   type Verdict,
 } from "@/lib/panel/ads-control/core";
-import type { ControlCreative, ControlRow, ControlTopAudience } from "@/lib/panel/ads-control/load";
-import { groupByParent, type MetaTree, type ParentGroup } from "@/lib/panel/ads-control/meta-tree";
+import type { ControlRow, ControlTopAudience } from "@/lib/panel/ads-control/load";
+import { groupByParent, type MetaTree } from "@/lib/panel/ads-control/meta-tree";
 import { outcomeLabel, type OutcomeLabel } from "@/lib/panel/ads-control/outcome-label";
 import { DECISION_LABEL, type CampaignDecision } from "@/lib/panel/ads-control/rules";
 import { formatConv, formatNumber, formatTry } from "@/lib/panel/format";
@@ -262,76 +262,10 @@ function Audience({ audience }: { audience: ControlTopAudience }) {
 
 const LEVEL_NAME: Record<MetaLevel, string> = { campaign: "Kampanya", adset: "Reklam seti", ad: "Reklam" };
 
-function LevelLine({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="grid gap-x-3 gap-y-0.5 px-3 py-2 sm:grid-cols-[6.5rem_minmax(0,1fr)]">
-      <dt className="text-xs font-semibold text-zinc-900">{label}</dt>
-      <dd className="min-w-0 text-xs text-zinc-700">{children}</dd>
-    </div>
-  );
-}
-
-/** Alt seviyenin özeti: kaç satırda uyarı var ve hangileri. */
-function ChildWarnings({ rows, noun }: { rows: ControlRow[]; noun: string }) {
-  const flagged = rows.filter((x) => warningCount(x) > 0);
-  if (rows.length === 0) return <span className="text-zinc-500">Veri yok</span>;
-  if (flagged.length === 0) return <span className="text-zinc-500">Uyarı yok</span>;
-  const names = flagged.slice(0, 2).map((x) => dashOr(x.name)).join(", ");
-  return (
-    <span className="line-clamp-2 [overflow-wrap:anywhere]">
-      <span className="font-medium text-amber-900">
-        {rows.length} {noun} içinde {flagged.length} uyarılı:
-      </span>{" "}
-      {names}
-      {flagged.length > 2 ? ` ve ${flagged.length - 2} ${noun} daha` : ""}
-    </span>
-  );
-}
-
-/** Kapalı satırdaki teşhis özeti: her satır tek bir seviyeye aittir. */
-function LevelSummary({
-  row,
-  level,
-  sets,
-  ads,
-}: {
-  row: Row;
-  level: MetaLevel;
-  sets: ControlRow[];
-  ads: ControlRow[];
-}) {
-  const own = row.findings.filter(isWarning);
-  const top = own.find((f) => f.severity === "critical") ?? own[0];
-  const any = own.length > 0 || [...sets, ...ads].some((x) => warningCount(x) > 0);
-  if (!any && level !== "campaign") return null;
-  return (
-    <dl
-      aria-label="Teşhis özeti"
-      className="divide-y divide-zinc-200/70 rounded-lg bg-zinc-50 ring-1 ring-zinc-200/70 lg:col-span-2"
-    >
-      <LevelLine label={LEVEL_NAME[level]}>
-        {top ? (
-          <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-            <SeverityLabel severity={top.severity} />
-            {top.title}
-            {own.length > 1 ? <span className="text-zinc-500">ve {own.length - 1} teşhis daha</span> : null}
-          </span>
-        ) : (
-          <span className="text-zinc-500">Uyarı yok</span>
-        )}
-      </LevelLine>
-      {level === "campaign" ? (
-        <LevelLine label="Reklam setleri">
-          <ChildWarnings rows={sets} noun="set" />
-        </LevelLine>
-      ) : null}
-      {level !== "ad" ? (
-        <LevelLine label="Reklamlar">
-          <ChildWarnings rows={ads} noun="reklam" />
-        </LevelLine>
-      ) : null}
-    </dl>
-  );
+/** Kapatılmış satır (kendisi ya da üstü). İncelemede / reddedilmiş olan kapalı sayılmaz. */
+export function isOff(r: ControlRow): boolean {
+  const badge = deliveryBadge(r.effectiveStatus);
+  return badge != null && !badge.warn;
 }
 
 type Shared = {
@@ -340,8 +274,8 @@ type Shared = {
   currency: string;
   metaAccountId: string | null;
   tree: MetaTree;
-  /** Pay çubuğunun rengi; özet şeridindeki renkle aynı. */
-  color: string;
+  /** Alt seviyeye geçiş: kampanyanın setleri, setin reklamları. */
+  onDrill: (level: "campaign" | "adset", id: string) => void;
 };
 
 const CHANGE_LABEL = { creative: "Kreatif", structure: "Yapı", meta: "Güncelleme" } as const;
@@ -362,6 +296,11 @@ function RowDetail({ row: r, level, shared }: { row: Row; level: MetaLevel; shar
   const w = r.changeWindow;
   return (
     <div className="space-y-5">
+      {r.decision ? (
+        <p className="text-sm text-zinc-700">
+          <span className="font-semibold text-zinc-900">Karar: {DECISION_LABEL[r.decision]}.</span> {r.decisionReason}
+        </p>
+      ) : null}
       <section>
         <DetailTitle count={warningCount(r)}>{LEVEL_NAME[level]} teşhisleri</DetailTitle>
         {warningCount(r) > 0 ? (
@@ -417,14 +356,49 @@ function RowDetail({ row: r, level, shared }: { row: Row; level: MetaLevel; shar
   );
 }
 
+function LevelIcon({ level }: { level: "campaign" | "adset" }) {
+  const Icon = level === "campaign" ? Folder : LayoutGrid;
+  return <Icon className="size-4 shrink-0 text-zinc-500" strokeWidth={2} aria-hidden />;
+}
+
 function Thumb({ row }: { row: Row }) {
   return row.thumbnailUrl ? (
     // eslint-disable-next-line @next/next/no-img-element
-    <img src={row.thumbnailUrl} alt="" loading="lazy" className="h-20 w-16 shrink-0 rounded-lg bg-zinc-100 object-cover" />
+    <img src={row.thumbnailUrl} alt="" loading="lazy" className="size-11 shrink-0 rounded-lg bg-zinc-100 object-cover" />
   ) : (
-    <span className="flex h-20 w-16 shrink-0 items-center justify-center rounded-lg bg-zinc-100 px-1 text-center text-[11px] text-zinc-500">
+    <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-center text-[10px] text-zinc-500">
       {CREATIVE_FORMAT_LABEL[row.format]}
     </span>
+  );
+}
+
+/** Geniş kartta tek satır tablo; dar kartta etiketli kutular. */
+const GRID =
+  "grid grid-cols-2 gap-x-4 gap-y-3 @4xl:grid-cols-[minmax(0,1fr)_5.5rem_6rem_6rem_7.5rem_6.5rem_5.5rem] @4xl:items-center @4xl:gap-x-3";
+
+type Labels = { result: string | null; yield: string | null };
+
+function TableHead({ level, labels }: { level: MetaLevel; labels: Labels }) {
+  const right = "text-right";
+  return (
+    <div aria-hidden className={`${GRID} hidden border-b border-zinc-200 py-2.5 pl-5 pr-12 text-xs text-zinc-500 @4xl:grid`}>
+      <span>{LEVEL_NAME[level]}</span>
+      <span>{level === "campaign" ? "Karar" : "Durum"}</span>
+      <span className={right}>Harcama</span>
+      <span className={right}>{labels.result ?? "Sonuç"}</span>
+      <span className={right}>{labels.yield ?? "Sonuç maliyeti"}</span>
+      <span className={right}>CTR</span>
+      <span className={right}>Teşhis</span>
+    </div>
+  );
+}
+
+function Figure({ label, pinned, children }: { label: string; /** Etiket geniş tabloda da yazılsın. */ pinned?: boolean; children: ReactNode }) {
+  return (
+    <div className="@4xl:text-right">
+      <p className={`text-[11px] text-zinc-500 ${pinned ? "" : "@4xl:sr-only"}`}>{label}</p>
+      <div className="text-sm font-semibold tabular-nums text-zinc-900">{children}</div>
+    </div>
   );
 }
 
@@ -432,117 +406,125 @@ function EntityRow({
   row: r,
   level,
   spendTotal,
+  indent,
+  labels,
   shared,
 }: {
   row: Row;
   level: MetaLevel;
   /** Pay hesabının paydası: üst seviyenin harcaması. */
   spendTotal: number;
+  /** Üstündeki grup başlığı sayısı kadar girinti. */
+  indent: 0 | 1 | 2;
+  labels: Labels;
   shared: Shared;
 }) {
   const [open, setOpen] = useState(false);
   const { tree, currency } = shared;
   const kind = rowKind(r, shared.campaigns, shared.kind);
   const out = outcomeLabel(kind, r.destination, r.totals, currency, r.goal, r.structure.mixed);
-  const off = deliveryBadge(r.effectiveStatus);
+  const badge = deliveryBadge(r.effectiveStatus);
+  const off = isOff(r);
   const share = spendTotal > 0 ? (r.totals.spend / spendTotal) * 100 : 0;
   const detailId = `meta-${level}-${r.id}`;
-  const sets = level === "campaign" ? (tree.setsOf.get(r.id) ?? []) : [];
-  const ads: ControlCreative[] =
-    level === "adset" ? (tree.adsOf.get(r.id) ?? []) : sets.flatMap((s) => tree.adsOf.get(s.id) ?? []);
-  const contents =
-    level === "campaign" ? `${sets.length} set, ${ads.length} reklam` : level === "adset" ? `${ads.length} reklam` : null;
+  const warnings = warningCount(r);
+  const critical = r.findings.some((f) => f.severity === "critical");
+
+  const children: ControlRow[] =
+    level === "campaign" ? (tree.setsOf.get(r.id) ?? []) : level === "adset" ? (tree.adsOf.get(r.id) ?? []) : [];
+  const flagged = children.filter((x) => !isOff(x) && warningCount(x) > 0).length;
+  const pad = ["pl-4 sm:pl-5", "pl-4 sm:pl-10", "pl-4 sm:pl-14"][indent];
 
   return (
     <li>
-      <div className="relative grid gap-3 px-4 py-4 pr-12 transition-colors hover:bg-zinc-50 sm:px-5 sm:pr-14 lg:grid-cols-[minmax(0,1fr)_31rem] lg:gap-6">
-        <div className="flex gap-3">
-          {level === "ad" ? <Thumb row={r} /> : null}
+      <div
+        className={`${GRID} relative py-3.5 pr-12 transition-colors hover:bg-zinc-50 ${pad} ${open ? "bg-zinc-50" : ""}`}
+      >
+        <div className="col-span-2 flex min-w-0 items-center gap-3 @4xl:col-span-1">
+          {level === "ad" ? <Thumb row={r} /> : <LevelIcon level={level} />}
           <div className="min-w-0 flex-1">
-            <p className="text-xs text-zinc-500">
-              {[
-                LEVEL_NAME[level],
-                DESTINATION_LABEL[r.destination],
-                level === "ad" ? CREATIVE_FORMAT_LABEL[r.format] : null,
-                contents,
-                r.learning ? "Öğreniyor" : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </p>
             <button
               type="button"
               onClick={() => setOpen((v) => !v)}
               aria-expanded={open}
               aria-controls={detailId}
-              className="mt-0.5 block w-full text-left text-sm font-semibold text-zinc-900 [overflow-wrap:anywhere] after:absolute after:inset-0"
+              className={`block w-full text-left text-sm font-semibold [overflow-wrap:anywhere] after:absolute after:inset-0 ${off ? "text-zinc-500" : "text-zinc-900"}`}
             >
               {dashOr(r.name)}
             </button>
-            <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-600">
-              <span
-                className={`rounded-md px-2 py-0.5 font-semibold ring-1 ${r.decision ? DECISION_CLASS[r.decision] : VERDICT_CLASS[r.assessment.verdict]}`}
-              >
-                {r.decision ? `Karar: ${DECISION_LABEL[r.decision]}` : VERDICT_LABEL[r.assessment.verdict]}
-              </span>
-              {off ? (
-                <span
-                  className={`rounded-md px-2 py-0.5 font-medium ring-1 ${off.warn ? "bg-amber-50 text-amber-900 ring-amber-200" : "bg-white text-zinc-600 ring-zinc-300"}`}
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-zinc-500">
+              {level !== "ad" && children.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => shared.onDrill(level, r.id)}
+                  className="relative z-10 -my-1 inline-flex items-center gap-0.5 py-1 font-medium text-[#0866FF] hover:underline"
                 >
-                  {off.label}
-                </span>
+                  {children.length} {level === "campaign" ? "set" : "reklam"}
+                  {flagged > 0 ? `, ${flagged} uyarılı` : ""}
+                  <ChevronRight className="size-3.5" aria-hidden />
+                </button>
               ) : null}
-              {r.decisionReason ? <span>{r.decisionReason}</span> : null}
+              {level === "ad" ? <span>{CREATIVE_FORMAT_LABEL[r.format]}</span> : null}
+              {badge?.warn ? <span className="font-medium text-amber-800">{badge.label}</span> : null}
+              {r.learning ? <span>Öğreniyor</span> : null}
             </div>
           </div>
         </div>
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4 lg:text-right">
-          <div>
-            <dt className="text-[11px] text-zinc-500">Harcama</dt>
-            <dd className="mt-0.5 text-sm font-semibold tabular-nums text-zinc-900">
-              {formatTry(r.totals.spend, currency)}
-              {share < 99.5 ? (
-                <span className="flex lg:justify-end">
-                  <ShareMeter share={share} color={shared.color} />
-                </span>
-              ) : null}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-[11px] text-zinc-500">{out.resultLabel}</dt>
-            <dd className="mt-0.5 text-sm font-semibold tabular-nums text-zinc-900">{out.resultValue}</dd>
-          </div>
-          <div>
-            <dt className="text-[11px] text-zinc-500">{out.yieldLabel}</dt>
-            <dd className="mt-0.5 text-sm font-semibold tabular-nums text-zinc-900">
-              {out.yieldValue}
-              <YieldDelta row={r} out={out} />
-            </dd>
-          </div>
-          <div>
-            <dt className="text-[11px] text-zinc-500">CTR</dt>
-            <dd className="mt-0.5 text-sm font-semibold tabular-nums text-zinc-900">
-              {pct(r.metrics.ctrEff)}
-              <Delta cur={r.metrics.ctrEff} prev={r.prevMetrics?.ctrEff ?? null} />
-            </dd>
-          </div>
-        </dl>
-        {open ? null : <LevelSummary row={r} level={level} sets={sets} ads={ads} />}
+        <div>
+          <span className="sr-only">{level === "campaign" ? "Karar: " : "Durum: "}</span>
+          {off ? (
+            <span className="text-xs text-zinc-500">{badge?.label}</span>
+          ) : (
+            <span
+              className={`inline-flex rounded-md px-2 py-0.5 text-xs font-semibold ring-1 ${r.decision ? DECISION_CLASS[r.decision] : VERDICT_CLASS[r.assessment.verdict]}`}
+            >
+              {r.decision ? DECISION_LABEL[r.decision] : VERDICT_LABEL[r.assessment.verdict]}
+            </span>
+          )}
+        </div>
+        <Figure label="Harcama">
+          {formatTry(r.totals.spend, currency)}
+          {share < 99.5 ? (
+            <span className="block text-[11px] font-normal text-zinc-500">
+              {level === "campaign" ? "toplamın" : level === "adset" ? "kampanyanın" : "setin"} %{formatNumber(share, 0)}
+            </span>
+          ) : null}
+        </Figure>
+        <Figure label={out.resultLabel} pinned={labels.result == null}>{out.resultValue}</Figure>
+        <Figure label={out.yieldLabel} pinned={labels.yield == null}>
+          <span className="whitespace-nowrap">
+            {out.yieldValue}
+            <YieldDelta row={r} out={out} />
+          </span>
+        </Figure>
+        <Figure label="CTR">
+          <span className="whitespace-nowrap">
+            {pct(r.metrics.ctrEff)}
+            <Delta cur={r.metrics.ctrEff} prev={r.prevMetrics?.ctrEff ?? null} />
+          </span>
+        </Figure>
+        <div className="@4xl:text-right">
+          <p className="text-[11px] text-zinc-500 @4xl:sr-only">Teşhis</p>
+          {warnings > 0 ? (
+            <span
+              className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${critical ? "bg-red-50 text-red-700" : "bg-amber-100 text-amber-900"}`}
+            >
+              {warnings} {critical ? "kritik" : "uyarı"}
+            </span>
+          ) : (
+            <span className="text-xs text-zinc-500">Yok</span>
+          )}
+        </div>
         <ChevronDown
           aria-hidden
           strokeWidth={2}
-          className={`absolute right-4 top-4 size-5 text-zinc-400 transition-transform motion-reduce:transition-none sm:right-5 ${open ? "rotate-180" : ""}`}
+          className={`absolute right-4 top-4 size-5 text-zinc-400 transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
         />
       </div>
       <div id={detailId} hidden={!open}>
         {open ? (
-          <div className="space-y-5 border-t border-zinc-100 bg-zinc-50/70 px-3 py-4 sm:px-5">
+          <div className={`border-t border-zinc-100 bg-zinc-50 py-4 pr-4 sm:pr-5 ${pad}`}>
             <RowDetail row={r} level={level} shared={shared} />
-            {level === "campaign" ? (
-              <Children title="Reklam setleri" empty="Bu kampanyada set verisi yok." rows={sets} level="adset" shared={shared} />
-            ) : level === "adset" ? (
-              <Children title="Reklamlar" empty="Bu sette reklam verisi yok." rows={ads} level="ad" shared={shared} />
-            ) : null}
           </div>
         ) : null}
       </div>
@@ -550,62 +532,29 @@ function EntityRow({
   );
 }
 
-function Children({
-  title,
-  empty,
-  rows,
-  level,
-  shared,
-}: {
-  title: string;
-  empty: string;
-  rows: Row[];
-  level: MetaLevel;
-  shared: Shared;
-}) {
-  if (rows.length === 0) return <p className="text-sm text-zinc-500">{empty}</p>;
-  const total = rows.reduce((s, r) => s + r.totals.spend, 0);
+/** Grup başlığı: setlerin üstünde kampanyası, reklamların üstünde kampanyası ve seti. */
+function Band({ level, name, note }: { level: "campaign" | "adset"; name: string; note?: string }) {
   return (
-    <section>
-      <DetailTitle count={rows.length}>{title}</DetailTitle>
-      <ul className="divide-y divide-zinc-100 overflow-hidden rounded-xl border border-zinc-200 bg-white">
-        {rows.map((r) => (
-          <EntityRow key={r.id} row={r} level={level} spendTotal={total} shared={shared} />
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-/** Grup başlığı: setlerde kampanya, reklamlarda set ve kampanyası. */
-function GroupHeader({ group: g, level, currency }: { group: ParentGroup<Row>; level: "adset" | "ad"; currency: string }) {
-  const noun = level === "adset" ? "set" : "reklam";
-  const count = g.rows.length < g.total ? `${g.total} ${noun} içinden ${g.rows.length}` : `${g.total} ${noun}`;
-  return (
-    <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1 border-b border-zinc-200 bg-zinc-100/70 px-4 py-3 sm:px-5">
-      <div className="min-w-0">
-        <p className="text-xs text-zinc-600 [overflow-wrap:anywhere]">
-          {level === "adset" ? "Kampanya" : g.campaignName ? `Kampanya: ${g.campaignName}` : "Reklam seti"}
-        </p>
-        <h4 className="text-sm font-semibold text-zinc-900 [overflow-wrap:anywhere]">
-          {level === "ad" && g.campaignName ? `Reklam seti: ${g.name}` : g.name}
-        </h4>
-      </div>
-      <p className="text-xs tabular-nums text-zinc-600">
-        {count} · {formatTry(g.spend, currency)}
-      </p>
-    </header>
+    <div
+      className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 border-b border-zinc-200 py-2.5 pr-4 text-sm sm:pr-5 ${level === "campaign" ? "bg-zinc-100 pl-4 sm:pl-5" : "bg-zinc-50 pl-4 sm:pl-10"}`}
+    >
+      <LevelIcon level={level} />
+      <span className="text-xs text-zinc-600">{LEVEL_NAME[level]}</span>
+      <span className="min-w-0 font-semibold text-zinc-900 [overflow-wrap:anywhere]">{name}</span>
+      {note ? <span className="ml-auto text-xs tabular-nums text-zinc-600">{note}</span> : null}
+    </div>
   );
 }
 
 const PAGE_ROWS = 20;
 
-/** Bir hedefin satırları. Setler kampanyasının, reklamlar setinin başlığı altında listelenir. */
+/** Bir hedefin tablosu. Kapalı satırlar düğmeyle açılır; hepsi kapalıysa doğrudan listelenir. */
 export function ControlRowsCard({
   title,
   rows,
   level,
   spendTotal,
+  scope,
   ...rest
 }: Shared & {
   title: string;
@@ -613,17 +562,23 @@ export function ControlRowsCard({
   level: MetaLevel;
   /** Filtreden bağımsız hedef harcaması. */
   spendTotal: number;
+  /** Seçili üst satır; başlığı sayfada yazdığı için tabloda tekrar edilmez. */
+  scope: "campaign" | "adset" | null;
 }) {
   const [all, setAll] = useState(false);
-  const { campaigns, kind, currency, metaAccountId, tree, color } = rest;
-  const shared = useMemo(
-    () => ({ campaigns, kind, currency, metaAccountId, tree, color }),
-    [campaigns, kind, currency, metaAccountId, tree, color],
-  );
-  const spend = rows.reduce((s, r) => s + r.totals.spend, 0);
+  const [showOff, setShowOff] = useState(false);
+  const { campaigns, kind, currency, metaAccountId, tree, onDrill } = rest;
+  const shared: Shared = { campaigns, kind, currency, metaAccountId, tree, onDrill };
+  const noun = level === "campaign" ? "kampanya" : level === "adset" ? "reklam seti" : "reklam";
+  const spendOf = (list: Row[]) => list.reduce((n, r) => n + r.totals.spend, 0);
+
+  const on = rows.filter((r) => !isOff(r));
+  const offRows = on.length > 0 ? rows.filter(isOff) : [];
+  const list = showOff || on.length === 0 ? rows : on;
   const groups = useMemo(
-    () => (level === "campaign" ? null : groupByParent(rows, level, tree, campaigns)),
-    [rows, level, tree, campaigns],
+    () => (level === "campaign" ? null : groupByParent(list, level, tree, campaigns)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- list yalnızca rows ve showOff'tan türer
+    [rows, showOff, level, tree, campaigns],
   );
   // Gruplar bölünmez: sınırı aşan ilk gruptan sonrası düğmeyle açılır.
   let listed = 0;
@@ -632,40 +587,65 @@ export function ControlRowsCard({
     listed += g.rows.length;
     return true;
   });
-  const shown = all ? rows : rows.slice(0, PAGE_ROWS);
-  const hidden = rows.length - (groups ? listed : shown.length);
-  const noun = level === "campaign" ? "kampanya" : level === "adset" ? "reklam seti" : "reklam";
+  const shown = all ? list : list.slice(0, PAGE_ROWS);
+  const hidden = list.length - (groups ? listed : shown.length);
+
+  // Sütun adı tüm satırlarda aynıysa başlıkta, değilse hücrede yazar.
+  const outs = rows.map((r) =>
+    outcomeLabel(rowKind(r, campaigns, kind), r.destination, r.totals, currency, r.goal, r.structure.mixed),
+  );
+  const same = (names: string[]) => (new Set(names).size === 1 ? names[0]! : null);
+  const labels: Labels = { result: same(outs.map((o) => o.resultLabel)), yield: same(outs.map((o) => o.yieldLabel)) };
+  const row = (r: Row, total: number, indent: 0 | 1 | 2) => (
+    <EntityRow key={r.id} row={r} level={level} spendTotal={total} indent={indent} labels={labels} shared={shared} />
+  );
+
   return (
     <Card
       title={title}
-      right={<p className="text-xs tabular-nums text-zinc-500">{`${rows.length} ${noun} · ${formatTry(spend, currency)}`}</p>}
+      right={
+        <p className="text-xs tabular-nums text-zinc-500">
+          {`${list.length} ${noun}${on.length === 0 ? ", hepsi kapalı" : ""}`} ·{" "}
+          {formatTry(spendOf(list), currency)}
+        </p>
+      }
       flush
     >
-      {shownGroups && level !== "campaign" ? (
-        <div className="divide-y divide-zinc-200">
-          {shownGroups.map((g) => (
-            <section key={g.key} aria-label={`${level === "adset" ? "Kampanya" : "Reklam seti"}: ${g.name}`}>
-              <GroupHeader group={g} level={level} currency={currency} />
-              <ul className="divide-y divide-zinc-100">
-                {g.rows.map((r) => (
-                  <EntityRow key={r.id} row={r} level={level} spendTotal={g.spend} shared={shared} />
-                ))}
-              </ul>
-            </section>
-          ))}
-        </div>
-      ) : (
-        <ul className="divide-y divide-zinc-100">
-          {shown.map((r) => (
-            <EntityRow key={r.id} row={r} level={level} spendTotal={spendTotal} shared={shared} />
-          ))}
-        </ul>
-      )}
-      {hidden > 0 ? (
-        <div className="border-t border-zinc-100 px-5 py-3 text-center">
-          <button type="button" onClick={() => setAll(true)} className={toolChip()}>
-            Kalan {hidden} satırı göster
-          </button>
+      <div className="@container">
+        <TableHead level={level} labels={labels} />
+        {shownGroups ? (
+          shownGroups.map((g, i) => {
+            const newCampaign = level === "ad" && g.campaignName != null && g.campaignId !== shownGroups[i - 1]?.campaignId;
+            const count = `${g.rows.length < g.total ? `${g.rows.length} / ${g.total}` : g.total} ${level === "adset" ? "set" : "reklam"} · ${formatTry(g.spend, currency)}`;
+            const bands = level === "adset" ? (scope ? 0 : 1) : scope === "adset" ? 0 : scope === "campaign" ? 1 : 2;
+            return (
+              <section key={g.key} className="border-b border-zinc-200 last:border-b-0">
+                {newCampaign && bands === 2 ? <Band level="campaign" name={g.campaignName!} /> : null}
+                {bands > 0 ? <Band level={level === "adset" ? "campaign" : "adset"} name={g.name} note={count} /> : null}
+                <ul className="divide-y divide-zinc-100">
+                  {g.rows.map((r) => row(r, g.spend, level === "adset" ? (bands as 0 | 1) : bands > 0 ? 2 : 0))}
+                </ul>
+              </section>
+            );
+          })
+        ) : (
+          <ul className="divide-y divide-zinc-100">{shown.map((r) => row(r, spendTotal, 0))}</ul>
+        )}
+      </div>
+      {hidden > 0 || offRows.length > 0 ? (
+        <div className="flex flex-wrap justify-center gap-2 border-t border-zinc-200 px-5 py-3">
+          {hidden > 0 ? (
+            <button type="button" onClick={() => setAll(true)} className={toolChip()}>
+              Kalan {hidden} satırı göster
+            </button>
+          ) : null}
+          {offRows.length > 0 ? (
+            <button type="button" aria-pressed={showOff} onClick={() => setShowOff((v) => !v)} className={toolChip()}>
+              {showOff
+                ? "Kapalı olanları gizle"
+                : `${offRows.length} kapalı ${noun} göster (${formatTry(spendOf(offRows), currency)})`}
+            </button>
+          ) : null}
         </div>
       ) : null}
     </Card>
