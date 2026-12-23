@@ -34,28 +34,46 @@ export const TENANT_NAV_LINKS: PanelNavLink[] = [
 
 export const STAFF_NAV_LINKS: PanelNavItem[] = [
   { href: "/brands", label: "Markalar" },
-  { href: "/board", label: "Durum" },
-  { href: "/kampanyalar", label: "Kampanyalar" },
   {
-    id: "reklam-kontrolleri",
-    label: "Reklam Kontrolleri",
+    id: "is-takibi",
+    label: "İş takibi",
     children: [
+      { href: "/board", label: "Durum" },
+      { href: "/toplantilar", label: "Toplantılar" },
+      { href: "/notlar", label: "Notlar" },
+    ],
+  },
+  {
+    id: "reklamlar",
+    label: "Reklamlar",
+    children: [
+      { href: "/kampanyalar", label: "Kampanyalar" },
       { href: "/kontrol", label: "Meta kontrol" },
       { href: "/google-kontrol", label: "Google kontrol" },
     ],
   },
   // Meta yayın ve sahipsiz kreatif şimdilik kapalı (/meta-yayin, /meta-sahipsiz menüde yok).
   // "Google analiz" Google kontrol ile birleşti (/google-analiz oraya yönlenir).
-  { href: "/toplantilar", label: "Toplantılar" },
-  { href: "/notlar", label: "Notlar" },
-  { href: "/takvim", label: "Takvim" },
-  { href: "/paylasimlar", label: "Paylaşımlar" },
-  { href: "/ekip", label: "Ekip" },
+  {
+    id: "icerik",
+    label: "İçerik",
+    children: [
+      { href: "/takvim", label: "Takvim" },
+      { href: "/paylasimlar", label: "Paylaşımlar" },
+    ],
+  },
+  {
+    id: "ekip",
+    label: "Ekip",
+    children: [
+      { href: "/ekip", label: "Ekip üyeleri" },
+      { href: "/vardiya", label: "Shift" },
+      { href: "/yoklama", label: "Yoklama", permission: "attendance.manage" },
+      { href: "/oneriler", label: "Öneriler" },
+    ],
+  },
   // /performans ve /brands/.../meta-analiz — prod şemasında Creative*/AdAnalysis*
   // yok; dağıtıma alınana kadar menüde tutma.
-  { href: "/bildirimler", label: "Bildirimler" },
-  { href: "/audit", label: "İşlem kaydı" },
-  { href: "/oneriler", label: "Öneriler" },
   {
     id: "web-site-yonetimi",
     label: "Web site yönetimi",
@@ -64,9 +82,15 @@ export const STAFF_NAV_LINKS: PanelNavItem[] = [
       { href: "/sunucular", label: "Sunucu Yönetimi", permission: "servers.manage" },
     ],
   },
-  { href: "/settings", label: "Ayarlar" },
-  { href: "/vardiya", label: "Shift" },
-  { href: "/yoklama", label: "Yoklama", permission: "attendance.manage" },
+  {
+    id: "yonetim",
+    label: "Yönetim",
+    children: [
+      { href: "/bildirimler", label: "Bildirimler", permission: "notifications.manage" },
+      { href: "/audit", label: "İşlem kaydı" },
+      { href: "/settings", label: "Ayarlar" },
+    ],
+  },
 ];
 
 function stripLinkMeta({ href, label }: PanelNavLink): PanelNavLink {
@@ -75,23 +99,18 @@ function stripLinkMeta({ href, label }: PanelNavLink): PanelNavLink {
 
 /** Role göre staff menüsü — yetki isteyen bağlantılar yetkisiz rolde hiç çıkmaz. */
 export function staffNavLinks(role: string | null | undefined): PanelNavItem[] {
-  const out: PanelNavItem[] = [];
-  for (const item of STAFF_NAV_LINKS) {
-    if (isPanelNavGroup(item)) {
-      const children = item.children
-        .filter((l) => !l.permission || can(role, l.permission))
-        .map(stripLinkMeta);
-      if (children.length === 0) continue;
-      out.push({ id: item.id, label: item.label, children });
-      continue;
-    }
-    if (item.permission && !can(role, item.permission)) continue;
-    out.push(stripLinkMeta(item));
-  }
-  return out;
+  const visible = (l: PanelNavLink) => !l.permission || can(role, l.permission);
+  return filterStaffNav(STAFF_NAV_LINKS, visible).map((item) =>
+    isPanelNavGroup(item)
+      ? { ...item, children: item.children.map(stripLinkMeta) }
+      : stripLinkMeta(item),
+  );
 }
 
-/** Leaf bağlantılara göre grupları da filtreler; boş grup düşer. */
+/**
+ * Leaf bağlantılara göre grupları da filtreler; boş grup düşer, tek bağlantı
+ * kalan grup başlıksız düz bağlantıya döner.
+ */
 export function filterStaffNav(
   items: PanelNavItem[],
   pred: (link: PanelNavLink) => boolean,
@@ -100,8 +119,8 @@ export function filterStaffNav(
   for (const item of items) {
     if (isPanelNavGroup(item)) {
       const children = item.children.filter(pred);
-      if (children.length === 0) continue;
-      out.push({ ...item, children });
+      if (children.length === 1) out.push(children[0]);
+      else if (children.length > 1) out.push({ ...item, children });
       continue;
     }
     if (pred(item)) out.push(item);

@@ -14,12 +14,14 @@ import {
   Bell,
   Building2,
   CalendarCheck,
+  CalendarClock,
   CalendarDays,
   ChevronDown,
   ClipboardList,
   Gauge,
   Globe,
   History,
+  Images,
   LayoutDashboard,
   LineChart,
   LogOut,
@@ -29,7 +31,9 @@ import {
   PenLine,
   NotebookPen,
   Receipt,
+  Send,
   Settings,
+  ShieldCheck,
   SlidersHorizontal,
   UserCheck,
   Users,
@@ -78,6 +82,8 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   "/meta-yayin": PenLine,
   "/meta-sahipsiz": PenLine,
   "/takvim": CalendarDays,
+  "/toplantilar": CalendarClock,
+  "/paylasimlar": Send,
   "/ekip": Users,
   "/vardiya": CalendarCheck,
   "/yoklama": UserCheck,
@@ -92,8 +98,12 @@ const NAV_ICONS: Record<string, LucideIcon> = {
 };
 
 const GROUP_ICONS: Record<string, LucideIcon> = {
-  "reklam-kontrolleri": SlidersHorizontal,
+  "is-takibi": ClipboardList,
+  reklamlar: SlidersHorizontal,
+  icerik: Images,
+  ekip: Users,
   "web-site-yonetimi": Globe,
+  yonetim: ShieldCheck,
 };
 
 function iconFor(href: string): LucideIcon {
@@ -363,11 +373,27 @@ function SidebarNav({ items }: { items: PanelNavItem[] }) {
     return s ? `?${s}` : "";
   })();
 
+  // Aynı anda tek grup açık: varsayılan bulunulan sayfanın grubu; elle
+  // aç/kapa seçimi yalnızca o sayfada geçerli, sayfa değişince sıfırlanır.
+  const activeGroupId =
+    items.filter(isPanelNavGroup).find((g) => g.children.some((c) => pathActive(pathname, c.href)))
+      ?.id ?? null;
+  const [manual, setManual] = useState<{ pathname: string; id: string | null } | null>(null);
+  const openGroupId = manual?.pathname === pathname ? manual.id : activeGroupId;
+
   return (
     <ul className="space-y-1">
       {items.map((item) =>
         isPanelNavGroup(item) ? (
-          <SidebarNavGroup key={item.id} group={item} pathname={pathname} />
+          <SidebarNavGroup
+            key={item.id}
+            group={item}
+            pathname={pathname}
+            open={openGroupId === item.id}
+            onToggle={() =>
+              setManual({ pathname, id: openGroupId === item.id ? null : item.id })
+            }
+          />
         ) : (
           <SidebarNavLink
             key={item.href}
@@ -434,18 +460,17 @@ function SidebarNavLink({
 function SidebarNavGroup({
   group,
   pathname,
+  open,
+  onToggle,
 }: {
   group: PanelNavGroup;
   pathname: string;
+  open: boolean;
+  onToggle: () => void;
 }) {
   const childActive = group.children.some((c) => pathActive(pathname, c.href));
-  const [open, setOpen] = useState(childActive);
   const panelId = useId();
   const Icon = groupIcon(group.id);
-
-  useEffect(() => {
-    if (childActive) setOpen(true);
-  }, [childActive]);
 
   return (
     <li>
@@ -459,7 +484,7 @@ function SidebarNavGroup({
         ].join(" ")}
         aria-expanded={open}
         aria-controls={panelId}
-        onClick={() => setOpen((v) => !v)}
+        onClick={onToggle}
       >
         <Icon
           className="size-4 shrink-0"
