@@ -83,6 +83,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           name: string | null;
           role: Role;
           viewOnly: boolean;
+          reviewer: boolean;
           passwordHash: string;
           memberships: { tenantId: string }[];
         };
@@ -140,7 +141,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           const member = user.memberships.some((m) => m.tenantId === tenant.id);
           if (!member) return null;
         } else if (host.kind === "staff") {
-          if (!isStaffRole(user.role)) return null;
+          // Denetçi hesabı rolü müşteri olsa da ajans portalına girer (yalnızca Paylaşımlar).
+          if (!isStaffRole(user.role) && !user.reviewer) return null;
         } else {
           return null;
         }
@@ -151,6 +153,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           name: user.name ?? undefined,
           role: user.role,
           viewOnly: user.viewOnly,
+          reviewer: user.reviewer,
           tenantIds: user.memberships.map((m) => m.tenantId),
         };
       },
@@ -169,6 +172,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.id = user.id;
         token.role = user.role;
         token.viewOnly = user.viewOnly;
+        token.reviewer = user.reviewer;
         token.tenantIds = user.tenantIds;
       } else {
         // JWT 30 gün geçerli: silinen kullanıcı veya değişen rol anında etkili olsun.
@@ -186,6 +190,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
               id: true,
               role: true,
               viewOnly: true,
+              reviewer: true,
               memberships: { select: { tenantId: true } },
             },
           });
@@ -193,6 +198,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           token.id = current.id;
           token.role = current.role;
           token.viewOnly = current.viewOnly;
+          token.reviewer = current.reviewer;
           token.tenantIds = current.memberships.map((m) => m.tenantId);
         } catch (err) {
           console.error("[auth] oturum doğrulanamadı", err);
@@ -215,6 +221,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         // Görüntüleyici: tüm yetki kontrolleri üyeliksiz en kısıtlı hesabı görür; DB'deki rol ve ekipler değişmez.
         const viewOnly = token.viewOnly === true;
         session.user.viewOnly = viewOnly;
+        // Denetçi: yalnızca müşteri rolündeki hesapta geçerli — ekip hesabının yetkisini daraltmaz, genişletmez.
+        session.user.reviewer = !viewOnly && token.reviewer === true && token.role === "client";
         session.user.role =
           !viewOnly && (token.role === "admin" || token.role === "team")
             ? token.role

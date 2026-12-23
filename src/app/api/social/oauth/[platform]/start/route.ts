@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
-import { requirePermissionApi, resolveStaffUserId } from "@/lib/panel/staff-auth";
+import { requireSocialEditApi, socialScopeAllowsTenant } from "@/lib/panel/staff-auth";
 import {
   encodeState,
   newNonce,
@@ -22,22 +22,27 @@ type Ctx = { params: Promise<{ platform: string }> };
 export async function GET(request: NextRequest, ctx: Ctx) {
   const { platform } = await ctx.params;
   const slug = request.nextUrl.searchParams.get("tenant") ?? "";
+  const { session, scope, userId, error } = await requireSocialEditApi();
+  if (error || !session) return error;
+  // Denetçi hesabının marka sayfası yok: Paylaşımlar'a döner.
   const back = (msg: string) => {
-    const url = new URL(slug ? `/brands/${encodeURIComponent(slug)}` : "/paylasimlar", oauthBaseUrl(request));
+    const url = new URL(
+      slug && scope === null ? `/brands/${encodeURIComponent(slug)}` : "/paylasimlar",
+      oauthBaseUrl(request),
+    );
     url.searchParams.set("social_error", msg);
-    url.hash = "sosyal-hesaplar";
+    if (scope === null) url.hash = "sosyal-hesaplar";
     return NextResponse.redirect(url);
   };
 
-  const { session, error } = await requirePermissionApi("brands.edit");
-  if (error || !session) return error;
   const provider = oauthProvider(platform);
   if (!provider) return back("Bu platform için bağlantı desteklenmiyor.");
+  // Denetçi hesabı yalnızca TikTok bağlar.
+  if (scope !== null && provider.platform !== "tiktok") return back("Bu platform için bağlantı desteklenmiyor.");
   if (!provider.configured()) return back(provider.configHint);
 
   const tenant = slug ? await prisma.tenant.findUnique({ where: { slug }, select: { id: true } }) : null;
-  if (!tenant) return back("Marka bulunamadı.");
-  const userId = await resolveStaffUserId(session);
+  if (!tenant || !socialScopeAllowsTenant(scope, tenant.id)) return back("Marka bulunamadı.");
   if (!userId) return back("Oturum kullanıcısı bulunamadı.");
 
   const nonce = newNonce();

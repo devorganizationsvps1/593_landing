@@ -1,7 +1,13 @@
 import { after, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/panel/audit";
-import { requirePermissionApi, requirePortalViewApi } from "@/lib/panel/staff-auth";
+import {
+  requirePortalViewApi,
+  requireSocialEditApi,
+  socialOutOfScope,
+  socialScopeAllowsPost,
+} from "@/lib/panel/staff-auth";
+import { auth } from "@/auth";
 import { Prisma } from "@prisma/client";
 import {
   isFormatFor,
@@ -25,9 +31,15 @@ type Ctx = { params: Promise<{ id: string }> };
 
 /** GET — içeriğin paylaşım durumu (bağlı hesaplar, medya, hedefler). */
 export async function GET(_request: Request, ctx: Ctx) {
-  const { error } = await requirePortalViewApi();
-  if (error) return error;
   const { id } = await ctx.params;
+  // Denetçi hesabı yalnızca kendi markasının içeriğini okur.
+  const viewer = await auth();
+  if (viewer?.user?.reviewer) {
+    if (!(await socialScopeAllowsPost(viewer.user.tenantIds, id))) return socialOutOfScope();
+  } else {
+    const { error } = await requirePortalViewApi();
+    if (error) return error;
+  }
   const state = await loadPublishState(id);
   if (!state) return NextResponse.json({ error: "İçerik bulunamadı" }, { status: 404 });
   return NextResponse.json({ state });
@@ -51,9 +63,10 @@ type TargetInput = {
  * paylaşılan hedeflere dokunulmaz.
  */
 export async function PUT(request: Request, ctx: Ctx) {
-  const { session, error } = await requirePermissionApi("brands.edit");
+  const { session, scope, error } = await requireSocialEditApi();
   if (error || !session) return error;
   const { id } = await ctx.params;
+  if (!(await socialScopeAllowsPost(scope, id))) return socialOutOfScope();
   const post = await prisma.contentPost.findUnique({
     where: { id },
     select: { id: true, tenantId: true, title: true, targets: true },
@@ -181,9 +194,10 @@ export async function PUT(request: Request, ctx: Ctx) {
 
 /** POST — { action: "now" | "retry", platforms? } hemen paylaşır. */
 export async function POST(request: Request, ctx: Ctx) {
-  const { session, error } = await requirePermissionApi("brands.edit");
+  const { session, scope, error } = await requireSocialEditApi();
   if (error || !session) return error;
   const { id } = await ctx.params;
+  if (!(await socialScopeAllowsPost(scope, id))) return socialOutOfScope();
   const post = await prisma.contentPost.findUnique({
     where: { id },
     select: { id: true, tenantId: true, title: true },
@@ -231,9 +245,10 @@ export async function POST(request: Request, ctx: Ctx) {
  * zamanlayıcı dokunmaz; geri alınınca hedefler kaldığı yerden sıraya döner.
  */
 export async function PATCH(request: Request, ctx: Ctx) {
-  const { session, error } = await requirePermissionApi("brands.edit");
+  const { session, scope, error } = await requireSocialEditApi();
   if (error || !session) return error;
   const { id } = await ctx.params;
+  if (!(await socialScopeAllowsPost(scope, id))) return socialOutOfScope();
   let body: { draft?: unknown } = {};
   try {
     body = await request.json();
@@ -280,9 +295,10 @@ export async function PATCH(request: Request, ctx: Ctx) {
  *   takvimde kalır; isterse yeniden bağlanabilir.
  */
 export async function DELETE(request: Request, ctx: Ctx) {
-  const { session, error } = await requirePermissionApi("brands.edit");
+  const { session, scope, error } = await requireSocialEditApi();
   if (error || !session) return error;
   const { id } = await ctx.params;
+  if (!(await socialScopeAllowsPost(scope, id))) return socialOutOfScope();
   const platform = new URL(request.url).searchParams.get("platform");
   if (platform === null) {
     const post = await prisma.contentPost.findUnique({

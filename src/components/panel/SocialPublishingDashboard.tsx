@@ -220,6 +220,8 @@ export default function SocialPublishingDashboard({
   targets,
   matrix,
   canEdit,
+  scoped = false,
+  notice = null,
   today,
   now,
 }: {
@@ -228,6 +230,13 @@ export default function SocialPublishingDashboard({
   targets: TargetRow[];
   matrix: AccountMatrixRow[];
   canEdit: boolean;
+  /**
+   * Denetçi hesabı görünümü: yalnızca kendi markası. Sistem durumu, takvim,
+   * Meta / YouTube bağlama ve marka sayfası bağlantıları gizlenir.
+   */
+  scoped?: boolean;
+  /** Hesap bağlama dönüşü (yalnızca `scoped`; ajans bunu marka sayfasında görür). */
+  notice?: { level: "ok" | "error"; text: string } | null;
   /** İstanbul gün anahtarı (YYYY-MM-DD) — sunucudan gelir, hydration uyumu için. */
   today: string;
   /** Sunucu anı (ISO) — "zamanı geçti" etiketi için. */
@@ -578,6 +587,7 @@ export default function SocialPublishingDashboard({
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <button
               type="button"
+              hidden={scoped}
               className={
                 worst === "error" ? toolChip(true, "rose") : worst === "warn" ? toolChip(true, "amber") : toolChip()
               }
@@ -603,16 +613,18 @@ export default function SocialPublishingDashboard({
               )}
               Yenile
             </button>
-            {canEdit ? (
+            {canEdit && !scoped ? (
               <button type="button" onClick={() => setLinkOpen(true)} className={toolChip()}>
                 <Link2 className="size-3.5" aria-hidden />
                 Takvimdeki içerikleri bağla
               </button>
             ) : null}
-            <Link href="/takvim" className={toolChip()}>
-              <CalendarDays className="size-3.5" aria-hidden />
-              Takvim
-            </Link>
+            {scoped ? null : (
+              <Link href="/takvim" className={toolChip()}>
+                <CalendarDays className="size-3.5" aria-hidden />
+                Takvim
+              </Link>
+            )}
             {canEdit ? (
               <button type="button" onClick={() => setCompose({ postId: null })} className={toolPrimary}>
                 <Plus className="size-3.5" aria-hidden />
@@ -621,6 +633,17 @@ export default function SocialPublishingDashboard({
             ) : null}
           </div>
         </div>
+
+        {notice ? (
+          <p
+            role="status"
+            className={`rounded-xl px-3.5 py-2.5 text-sm ${
+              notice.level === "error" ? "bg-rose-50 text-rose-800" : "bg-emerald-50 text-emerald-800"
+            }`}
+          >
+            {notice.text}
+          </p>
+        ) : null}
 
         {/* sistem durumu — sorun varsa açık gelir */}
         {healthOpen ? (
@@ -734,7 +757,7 @@ export default function SocialPublishingDashboard({
                 }))}
                 emptyLabel="Hepsi"
               />
-              {canEdit && unconnected.length > 0 ? (
+              {canEdit && !scoped && unconnected.length > 0 ? (
                 <button type="button" onClick={() => setConnectRows(unconnected)} className={toolPrimary}>
                   <Link2 className="size-3.5" aria-hidden />
                   Hesap bağla
@@ -841,10 +864,11 @@ export default function SocialPublishingDashboard({
           rows={matrixRows}
           total={listed.length}
           canEdit={canEdit}
+          scoped={scoped}
           onConnect={(row) => setConnectRows([row])}
         />
       ) : days.length === 0 ? (
-        <EmptyList tab={tab} filtered={hasActiveFilters} onClear={clearFilters} />
+        <EmptyList tab={tab} filtered={hasActiveFilters} onClear={clearFilters} scoped={scoped} />
       ) : (
         <div className="space-y-5">
           {days.map((d) => {
@@ -1247,7 +1271,17 @@ function TargetChip({ target: t }: { target: TargetRow }) {
   );
 }
 
-function EmptyList({ tab, filtered, onClear }: { tab: Tab; filtered: boolean; onClear: () => void }) {
+function EmptyList({
+  tab,
+  filtered,
+  onClear,
+  scoped,
+}: {
+  tab: Tab;
+  filtered: boolean;
+  onClear: () => void;
+  scoped: boolean;
+}) {
   const text = filtered
     ? "Bu filtrelerle eşleşen paylaşım yok."
     : tab === "upcoming"
@@ -1270,7 +1304,7 @@ function EmptyList({ tab, filtered, onClear }: { tab: Tab; filtered: boolean; on
         >
           Filtreleri temizle
         </button>
-      ) : tab === "upcoming" ? (
+      ) : tab === "upcoming" && !scoped ? (
         <Link href="/takvim" className="mt-3 inline-block text-sm font-semibold text-[#e91825] hover:underline">
           Takvime git
         </Link>
@@ -1322,11 +1356,13 @@ function AccountsTable({
   rows,
   total,
   canEdit,
+  scoped,
   onConnect,
 }: {
   rows: AccountMatrixRow[];
   total: number;
   canEdit: boolean;
+  scoped: boolean;
   /** Satırdaki "Bağla": bağlama penceresini yalnızca bu markayla açar. */
   onConnect: (row: AccountMatrixRow) => void;
 }) {
@@ -1416,7 +1452,7 @@ function AccountsTable({
                     if (!a && (p === "youtube" || p === "tiktok")) {
                       return (
                         <td key={p} className="px-3 py-2.5">
-                          {canEdit ? (
+                          {canEdit && (!scoped || p === "tiktok") ? (
                             <a
                               href={`/api/social/oauth/${p}/start?tenant=${encodeURIComponent(m.tenantSlug)}`}
                               className="text-xs font-medium text-zinc-600 hover:text-zinc-900 hover:underline"
@@ -1483,7 +1519,7 @@ function AccountsTable({
                   })}
 
                   <td className="px-4 py-2.5 text-right">
-                    {canEdit && (!linked || hasError) ? (
+                    {canEdit && !scoped && (!linked || hasError) ? (
                       <button type="button" onClick={() => onConnect(m)} className={`${toolChip(false)} !h-7`}>
                         {hasError ? "Yeniden bağla" : "Bağla"}
                       </button>

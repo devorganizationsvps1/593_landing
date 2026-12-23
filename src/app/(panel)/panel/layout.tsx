@@ -20,6 +20,8 @@ import { canAccessAdsPublish } from "@/lib/panel/ads-publish/access";
 import { can } from "@/lib/panel/permissions";
 
 const VIEW_ONLY_PATHS = ["/takvim", "/board"];
+/** Denetçi hesabının (User.reviewer) ajans portalında açabildiği tek sayfa. */
+const REVIEWER_PATH = "/paylasimlar";
 
 /** Marka host: yalnızca o tenant membership — admin bypass yok. */
 async function canAccessTenantMembership(
@@ -55,7 +57,8 @@ export default async function PanelLayout({
   // —— Ajans portalı (admin.*) ——
   if (panelMode === "staff") {
     const viewOnly = session.user.viewOnly;
-    if (!isStaffRole(session.user.role) && !viewOnly) {
+    const reviewer = session.user.reviewer;
+    if (!isStaffRole(session.user.role) && !viewOnly && !reviewer) {
       return (
         <AuthSessionProvider>
           <main className="panel-root flex min-h-screen items-center justify-center px-4">
@@ -80,6 +83,25 @@ export default async function PanelLayout({
       )
     ) {
       redirect("/takvim");
+    }
+
+    // Denetçi hesabı: yalnızca Paylaşımlar (veri sayfada üye olduğu markalarla sınırlanır).
+    if (reviewer) {
+      if (browserPath !== REVIEWER_PATH) redirect(REVIEWER_PATH);
+      return (
+        <AuthSessionProvider>
+          <Suspense fallback={null}>
+            <PanelShell
+              variant="staff"
+              nav={filterStaffNav(staffNavLinks(null), (l) => l.href === REVIEWER_PATH)}
+              userEmail={session.user.email ?? ""}
+              userRoleLabel="denetçi"
+            >
+              {children}
+            </PanelShell>
+          </Suspense>
+        </AuthSessionProvider>
+      );
     }
 
     const self = await prisma.user.findFirst({

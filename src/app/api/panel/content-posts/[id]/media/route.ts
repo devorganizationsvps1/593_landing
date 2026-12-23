@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { requirePermissionApi } from "@/lib/panel/staff-auth";
+import { requireSocialEditApi, socialOutOfScope, socialScopeAllowsPost } from "@/lib/panel/staff-auth";
 import { MAX_MEDIA_PER_POST } from "@/lib/social/formats";
 import { createUploadTarget, maxBytesFor, mediaKind } from "@/lib/social/media";
 
@@ -10,9 +10,10 @@ type Ctx = { params: Promise<{ id: string }> };
 
 /** POST — yükleme adresi al: { mime, size } → { key, uploadUrl }. */
 export async function POST(request: Request, ctx: Ctx) {
-  const { error } = await requirePermissionApi("brands.edit");
+  const { scope, error } = await requireSocialEditApi();
   if (error) return error;
   const { id } = await ctx.params;
+  if (!(await socialScopeAllowsPost(scope, id))) return socialOutOfScope();
   const post = await prisma.contentPost.findUnique({
     where: { id },
     select: { id: true, _count: { select: { media: true } } },
@@ -43,9 +44,10 @@ export async function POST(request: Request, ctx: Ctx) {
 
 /** PATCH — sıralama: { order: mediaId[] }. */
 export async function PATCH(request: Request, ctx: Ctx) {
-  const { error } = await requirePermissionApi("brands.edit");
+  const { scope, error } = await requireSocialEditApi();
   if (error) return error;
   const { id } = await ctx.params;
+  if (!(await socialScopeAllowsPost(scope, id))) return socialOutOfScope();
   let body: { order?: string[] };
   try {
     body = await request.json();

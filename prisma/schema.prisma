@@ -405,6 +405,8 @@ model User {
   role           Role
   /// Rol ve ekipten bağımsız: portalda yalnızca takvimi ve durum panosunu salt okunur görür (scripts/set-view-only.ts).
   viewOnly       Boolean  @default(false)
+  /// Platform denetçisi (ör. TikTok uygulama incelemesi): ajans portalına girer ama yalnızca Paylaşımlar'ı ve üyesi olduğu markaları görür (scripts/create-reviewer.ts).
+  reviewer       Boolean  @default(false)
   /// ISO hafta günleri (1=Pazartesi … 7=Pazar). Kişinin düzenli ofis günleri; herkesinki ayrı.
   officeWeekdays Int[]    @default([])
   createdAt      DateTime @default(now())

@@ -83,3 +83,59 @@ export async function resolveStaffUserId(session: {
 
   return null;
 }
+
+/** Paylaşım akışında çağıranın eriştiği marka kümesi: `null` = tüm markalar (ajans). */
+export type SocialScope = string[] | null;
+
+/**
+ * Paylaşım akışı (içerik, medya, yayın, hesap bağlama) için kapı.
+ * - Ajans (`brands.edit`): tüm markalar, `scope: null`.
+ * - Denetçi hesabı (`User.reviewer`, ör. TikTok uygulama incelemesi): yalnızca
+ *   üyesi olduğu markalar. Bu hesap başka hiçbir staff kapısından geçemez
+ *   (oturumdaki rolü `client`), yani erişimi bu fonksiyonu çağıran rotalarla sınırlıdır.
+ * Kapsamlı çağrıda her rota hedef markayı `socialScopeAllows*` ile doğrulamalıdır.
+ */
+export async function requireSocialEditApi() {
+  const session = await auth();
+  if (!session?.user) {
+    return {
+      session: null,
+      scope: null as SocialScope,
+      userId: null,
+      error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
+    };
+  }
+  if (isStaffRole(session.user.role) && can(session.user.role, "brands.edit")) {
+    return { session, scope: null as SocialScope, userId: await resolveStaffUserId(session), error: null };
+  }
+  if (session.user.reviewer && session.user.tenantIds.length > 0) {
+    return {
+      session,
+      scope: [...session.user.tenantIds] as SocialScope,
+      userId: session.user.id || null,
+      error: null,
+    };
+  }
+  return {
+    session: null,
+    scope: null as SocialScope,
+    userId: null,
+    error: NextResponse.json({ error: "Bu işlem için yetkiniz yok" }, { status: 403 }),
+  };
+}
+
+export function socialScopeAllowsTenant(scope: SocialScope, tenantId: string): boolean {
+  return scope === null || scope.includes(tenantId);
+}
+
+/** İçerik kapsam içinde mi (ajans için sorgu yapılmaz). */
+export async function socialScopeAllowsPost(scope: SocialScope, postId: string): Promise<boolean> {
+  if (scope === null) return true;
+  const post = await prisma.contentPost.findUnique({ where: { id: postId }, select: { tenantId: true } });
+  return Boolean(post && scope.includes(post.tenantId));
+}
+
+/** Kapsam dışı içerik: varlık bilgisi sızdırmamak için 404. */
+export function socialOutOfScope() {
+  return NextResponse.json({ error: "İçerik bulunamadı" }, { status: 404 });
+}

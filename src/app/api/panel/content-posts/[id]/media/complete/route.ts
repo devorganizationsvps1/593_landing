@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { requirePermissionApi } from "@/lib/panel/staff-auth";
+import { requireSocialEditApi, socialOutOfScope, socialScopeAllowsPost } from "@/lib/panel/staff-auth";
 import {
   deleteMedia,
   headMedia,
@@ -31,9 +31,10 @@ function posInt(v: unknown): number | null {
 
 /** POST — yükleme bitti: dosyayı doğrular, görseli JPEG'e çevirir, kaydı açar. */
 export async function POST(request: Request, ctx: Ctx) {
-  const { error } = await requirePermissionApi("brands.edit");
+  const { scope, error } = await requireSocialEditApi();
   if (error) return error;
   const { id } = await ctx.params;
+  if (!(await socialScopeAllowsPost(scope, id))) return socialOutOfScope();
   let body: Body;
   try {
     body = await request.json();

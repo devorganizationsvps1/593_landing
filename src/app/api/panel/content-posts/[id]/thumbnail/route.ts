@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { memberCanViewPost } from "@/lib/panel/client-calendar";
 import { isStaffRole } from "@/lib/panel/host";
 import { can } from "@/lib/panel/permissions";
-import { requirePermissionApi } from "@/lib/panel/staff-auth";
+import { requireSocialEditApi, socialOutOfScope, socialScopeAllowsPost } from "@/lib/panel/staff-auth";
 import {
   isValidMediaKey,
   readMedia,
@@ -24,9 +24,10 @@ type Ctx = { params: Promise<{ id: string }> };
  * { key, url } döner. Hedefe bağlanması paylaşım ayarları (PUT publish) ile olur.
  */
 export async function POST(request: Request, ctx: Ctx) {
-  const { error } = await requirePermissionApi("brands.edit");
+  const { scope, error } = await requireSocialEditApi();
   if (error) return error;
   const { id } = await ctx.params;
+  if (!(await socialScopeAllowsPost(scope, id))) return socialOutOfScope();
   const post = await prisma.contentPost.findUnique({ where: { id }, select: { id: true } });
   if (!post) return NextResponse.json({ error: "İçerik bulunamadı" }, { status: 404 });
 

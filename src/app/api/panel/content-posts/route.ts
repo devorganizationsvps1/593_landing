@@ -11,8 +11,8 @@ import {
 } from "@/lib/panel/content-posts";
 import {
   requirePortalViewApi,
-  requirePermissionApi,
-  resolveStaffUserId,
+  requireSocialEditApi,
+  socialScopeAllowsTenant,
 } from "@/lib/panel/staff-auth";
 
 export const runtime = "nodejs";
@@ -62,7 +62,7 @@ type CreateBody = {
 
 /** POST — yeni içerik kartı. */
 export async function POST(request: Request) {
-  const { session, error } = await requirePermissionApi("brands.edit");
+  const { session, scope, userId: actorId, error } = await requireSocialEditApi();
   if (error || !session) return error;
   let body: CreateBody;
   try {
@@ -72,6 +72,9 @@ export async function POST(request: Request) {
   }
   const tenantId = body.tenantId?.trim();
   if (!tenantId) return NextResponse.json({ error: "Marka gerekli" }, { status: 400 });
+  if (!socialScopeAllowsTenant(scope, tenantId)) {
+    return NextResponse.json({ error: "Marka bulunamadı" }, { status: 400 });
+  }
   const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { id: true, name: true } });
   if (!tenant) return NextResponse.json({ error: "Marka bulunamadı" }, { status: 400 });
   const scheduledAt = parseDate(body.scheduledAt);
@@ -82,9 +85,9 @@ export async function POST(request: Request) {
   const platforms = requested.length ? requested : [isPlatform(body.platform) ? body.platform : "instagram"];
   const platform = platforms[0]!;
   const status = isContentStatus(body.status) ? body.status : "draft";
-  const assigneeId = body.assigneeId?.trim() || null;
-  const designerId = body.designerId?.trim() || null;
-  const actorId = await resolveStaffUserId(session);
+  // Denetçi hesabı ekip üyesi atayamaz.
+  const assigneeId = scope === null ? body.assigneeId?.trim() || null : null;
+  const designerId = scope === null ? body.designerId?.trim() || null : null;
 
   const post = await prisma.contentPost.create({
     data: {

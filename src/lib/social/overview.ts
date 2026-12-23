@@ -246,25 +246,31 @@ function istanbulDayBounds(now = new Date()): { start: Date; end: Date } {
   return { start, end: new Date(start.getTime() + 86_400_000) };
 }
 
-export async function loadSocialCounts(): Promise<SocialCounts> {
+/** `tenantIds` verilirse yalnızca o markalar (denetçi hesabı). */
+export async function loadSocialCounts(tenantIds?: string[]): Promise<SocialCounts> {
   const { start, end } = istanbulDayBounds();
+  const inScope = tenantIds ? { tenantId: { in: tenantIds } } : {};
   const [queued, dueToday, published7d, failed] = await Promise.all([
     prisma.contentPostTarget.count({
       where: {
         status: { in: ["pending", "publishing"] },
-        post: { autoPublish: true, socialDraftAt: null, status: { in: AUTO_PUBLISH_STATUSES } },
+        post: { ...inScope, autoPublish: true, socialDraftAt: null, status: { in: AUTO_PUBLISH_STATUSES } },
       },
     }),
     prisma.contentPostTarget.count({
       where: {
         status: { in: ["pending", "publishing"] },
-        post: { socialDraftAt: null, scheduledAt: { gte: start, lt: end } },
+        post: { ...inScope, socialDraftAt: null, scheduledAt: { gte: start, lt: end } },
       },
     }),
     prisma.contentPostTarget.count({
-      where: { status: "published", publishedAt: { gte: new Date(Date.now() - 7 * 86_400_000) } },
+      where: {
+        status: "published",
+        publishedAt: { gte: new Date(Date.now() - 7 * 86_400_000) },
+        ...(tenantIds ? { post: inScope } : {}),
+      },
     }),
-    prisma.contentPostTarget.count({ where: { status: "failed", post: { socialDraftAt: null } } }),
+    prisma.contentPostTarget.count({ where: { status: "failed", post: { ...inScope, socialDraftAt: null } } }),
   ]);
   return { queued, dueToday, published7d, failed };
 }
@@ -298,10 +304,12 @@ export type TargetRow = {
   mediaCount: number;
 };
 
-export async function listSocialTargets(): Promise<TargetRow[]> {
+/** `tenantIds` verilirse yalnızca o markalar (denetçi hesabı). */
+export async function listSocialTargets(tenantIds?: string[]): Promise<TargetRow[]> {
   const since = new Date(Date.now() - 30 * 86_400_000);
   const rows = await prisma.contentPostTarget.findMany({
     where: {
+      ...(tenantIds ? { post: { tenantId: { in: tenantIds } } } : {}),
       OR: [
         { status: { in: ["pending", "publishing", "failed"] } },
         { status: "published", publishedAt: { gte: since } },
@@ -391,8 +399,10 @@ function profileHref(platform: string, externalId: string, username: string | nu
   return null;
 }
 
-export async function loadAccountMatrix(): Promise<AccountMatrixRow[]> {
+/** `tenantIds` verilirse yalnızca o markalar (denetçi hesabı). */
+export async function loadAccountMatrix(tenantIds?: string[]): Promise<AccountMatrixRow[]> {
   const tenants = await prisma.tenant.findMany({
+    where: tenantIds ? { id: { in: tenantIds } } : undefined,
     select: {
       id: true,
       name: true,

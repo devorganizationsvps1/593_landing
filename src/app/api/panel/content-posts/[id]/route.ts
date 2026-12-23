@@ -9,7 +9,12 @@ import {
   postInclude,
   serializePost,
 } from "@/lib/panel/content-posts";
-import { requirePermissionApi, resolveStaffUserId } from "@/lib/panel/staff-auth";
+import {
+  requireSocialEditApi,
+  resolveStaffUserId,
+  socialOutOfScope,
+  socialScopeAllowsPost,
+} from "@/lib/panel/staff-auth";
 import { isSocialPlatform, UNAPPROVED_NOTE } from "@/lib/social/formats";
 import { notifyTaskAssigned } from "@/lib/panel/task-notify";
 
@@ -64,9 +69,10 @@ async function syncCardDueDate(opts: {
 }
 
 export async function PATCH(request: Request, ctx: Ctx) {
-  const { session, error } = await requirePermissionApi("brands.edit");
+  const { session, scope, error } = await requireSocialEditApi();
   if (error || !session) return error;
   const { id } = await ctx.params;
+  if (!(await socialScopeAllowsPost(scope, id))) return socialOutOfScope();
   const existing = await prisma.contentPost.findUnique({ where: { id } });
   if (!existing) return NextResponse.json({ error: "İçerik bulunamadı" }, { status: 404 });
 
@@ -108,8 +114,11 @@ export async function PATCH(request: Request, ctx: Ctx) {
   if (body.brief !== undefined) data.brief = body.brief.trim();
   if (body.caption !== undefined) data.caption = body.caption.trim();
   if (body.mediaUrls !== undefined) data.mediaUrls = cleanUrls(body.mediaUrls);
-  if (body.assigneeId !== undefined) data.assigneeId = body.assigneeId?.trim() || null;
-  if (body.designerId !== undefined) data.designerId = body.designerId?.trim() || null;
+  // Denetçi hesabı ekip üyesi atayamaz, durum panosunda kart açamaz.
+  if (scope === null) {
+    if (body.assigneeId !== undefined) data.assigneeId = body.assigneeId?.trim() || null;
+    if (body.designerId !== undefined) data.designerId = body.designerId?.trim() || null;
+  }
 
   if (Object.keys(data).length > 0) {
     const updated = await prisma.contentPost.update({ where: { id }, data });
@@ -158,7 +167,7 @@ export async function PATCH(request: Request, ctx: Ctx) {
     }
   }
 
-  if (body.convertToCard) {
+  if (body.convertToCard && scope === null) {
     const actorId = await resolveStaffUserId(session);
     const r = await createDesignCardForPost({ postId: id, actorId });
     if (r.created && r.designerId) {
@@ -172,9 +181,10 @@ export async function PATCH(request: Request, ctx: Ctx) {
 }
 
 export async function DELETE(_request: Request, ctx: Ctx) {
-  const { session, error } = await requirePermissionApi("brands.edit");
+  const { session, scope, error } = await requireSocialEditApi();
   if (error || !session) return error;
   const { id } = await ctx.params;
+  if (!(await socialScopeAllowsPost(scope, id))) return socialOutOfScope();
   const existing = await prisma.contentPost.findUnique({
     where: { id },
     select: { id: true, tenantId: true, title: true },

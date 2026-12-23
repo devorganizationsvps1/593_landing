@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requirePermissionApi } from "@/lib/panel/staff-auth";
+import { requireSocialEditApi, socialOutOfScope, socialScopeAllowsPost } from "@/lib/panel/staff-auth";
 import { isValidMediaKey, MAX_LOCAL_UPLOAD_BYTES, verifyLocalUpload, writeLocalMedia } from "@/lib/social/media";
 import { s3Enabled } from "@/lib/storage/s3";
 
@@ -10,10 +10,11 @@ export const runtime = "nodejs";
  * Adres `createUploadTarget` ile imzalanır. Canlıda S3 imzalı PUT kullanılır.
  */
 export async function PUT(request: Request, ctx: { params: Promise<{ id: string }> }) {
-  const { error } = await requirePermissionApi("brands.edit");
+  const { scope, error } = await requireSocialEditApi();
   if (error) return error;
   if (s3Enabled()) return NextResponse.json({ error: "S3 etkin" }, { status: 400 });
   const { id } = await ctx.params;
+  if (!(await socialScopeAllowsPost(scope, id))) return socialOutOfScope();
   const url = new URL(request.url);
   const key = url.searchParams.get("key") ?? "";
   if (

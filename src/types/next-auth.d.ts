@@ -8,6 +8,8 @@ declare module "next-auth" {
       role: Role;
       tenantIds: string[];
       viewOnly: boolean;
+      /** Platform denetçisi: yalnızca Paylaşımlar + üye olduğu markalar. */
+      reviewer: boolean;
     } & DefaultSession["user"];
   }
 
@@ -15,6 +17,7 @@ declare module "next-auth" {
     role: Role;
     tenantIds: string[];
     viewOnly: boolean;
+    reviewer: boolean;
   }
 }
 
@@ -24,5 +27,6 @@ declare module "next-auth/jwt" {
     role?: Role;
     tenantIds?: string[];
     viewOnly?: boolean;
+    reviewer?: boolean;
   }
 }

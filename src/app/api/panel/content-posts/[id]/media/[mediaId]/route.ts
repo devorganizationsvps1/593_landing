@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { auth } from "@/auth";
 import { isStaffRole } from "@/lib/panel/host";
-import { requirePermissionApi } from "@/lib/panel/staff-auth";
+import { requireSocialEditApi, socialOutOfScope, socialScopeAllowsPost } from "@/lib/panel/staff-auth";
 import { deleteMedia, readMedia } from "@/lib/social/media";
 import { s3Enabled, s3SignedGetUrl, S3_SIGNED_URL_TTL } from "@/lib/storage/s3";
 
@@ -53,9 +53,10 @@ export async function GET(_request: Request, ctx: Ctx) {
 
 /** DELETE — paylaşım sürerken silinemez. */
 export async function DELETE(_request: Request, ctx: Ctx) {
-  const { error } = await requirePermissionApi("brands.edit");
+  const { scope, error } = await requireSocialEditApi();
   if (error) return error;
   const { id, mediaId } = await ctx.params;
+  if (!(await socialScopeAllowsPost(scope, id))) return socialOutOfScope();
   const busy = await prisma.contentPostTarget.count({ where: { postId: id, status: "publishing" } });
   if (busy > 0) {
     return NextResponse.json({ error: "Paylaşım sürerken medya silinemez" }, { status: 409 });

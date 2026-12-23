@@ -15,12 +15,50 @@ import {
 export const dynamic = "force-dynamic";
 
 /** Sosyal medya otomatik paylaşım — sistem durumu, kuyruk, geçmiş, bağlı hesaplar. */
-export default async function SocialPublishingPage() {
+export default async function SocialPublishingPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ social?: string; social_error?: string }>;
+}) {
   const session = await auth();
   if (!session?.user) redirect("/login");
-  if (!isStaffRole(session.user.role)) redirect("/");
+  // Denetçi hesabı: yalnızca üyesi olduğu markalar, sistem durumu gösterilmez.
+  const reviewer = session.user.reviewer && session.user.tenantIds.length > 0;
+  if (!isStaffRole(session.user.role) && !reviewer) redirect("/");
   const h = await headers();
   if (h.get("x-panel-mode") !== "staff") redirect("/login?error=AccessDenied");
+
+  const now = new Date();
+
+  if (reviewer) {
+    const ids = session.user.tenantIds;
+    const [counts, targets, matrix, sp] = await Promise.all([
+      loadSocialCounts(ids),
+      listSocialTargets(ids),
+      loadAccountMatrix(ids),
+      searchParams,
+    ]);
+    return (
+      <SocialPublishingDashboard
+        health={[]}
+        counts={counts}
+        targets={targets}
+        // Gizli marka da listelensin: hesap bağlama satırı buradan açılır.
+        matrix={matrix.map((m) => ({ ...m, visible: true }))}
+        canEdit
+        scoped
+        notice={
+          sp.social_error
+            ? { level: "error", text: sp.social_error }
+            : sp.social === "tiktok"
+              ? { level: "ok", text: "TikTok hesabı bağlandı." }
+              : null
+        }
+        today={istanbulDayKey(now)}
+        now={now.toISOString()}
+      />
+    );
+  }
 
   const [health, counts, targets, matrix] = await Promise.all([
     loadSocialHealth(),
@@ -28,8 +66,6 @@ export default async function SocialPublishingPage() {
     listSocialTargets(),
     loadAccountMatrix(),
   ]);
-
-  const now = new Date();
 
   return (
     <SocialPublishingDashboard

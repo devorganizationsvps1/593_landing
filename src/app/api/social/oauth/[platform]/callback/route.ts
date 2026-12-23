@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/panel/audit";
-import { requirePermissionApi, resolveStaffUserId } from "@/lib/panel/staff-auth";
+import { requireSocialEditApi, socialScopeAllowsTenant } from "@/lib/panel/staff-auth";
 import { SOCIAL_PLATFORM_LABEL } from "@/lib/social/formats";
 import {
   decodeState,
@@ -22,12 +22,15 @@ export async function GET(request: NextRequest, ctx: Ctx) {
   const params = request.nextUrl.searchParams;
   const state = decodeState(params.get("state"), request.cookies.get(OAUTH_NONCE_COOKIE)?.value);
 
+  const gate = await requireSocialEditApi();
+  // Denetçi hesabının marka sayfası yok: Paylaşımlar'a döner.
+  const scoped = gate.scope !== null;
   const finish = (opts: { ok?: string; error?: string }) => {
-    const path = state ? `/brands/${encodeURIComponent(state.t)}` : "/paylasimlar";
+    const path = state && !scoped ? `/brands/${encodeURIComponent(state.t)}` : "/paylasimlar";
     const url = new URL(path, oauthBaseUrl(request));
     if (opts.ok) url.searchParams.set("social", opts.ok);
     if (opts.error) url.searchParams.set("social_error", opts.error);
-    url.hash = "sosyal-hesaplar";
+    if (!scoped) url.hash = "sosyal-hesaplar";
     const res = NextResponse.redirect(url);
     res.cookies.set(OAUTH_NONCE_COOKIE, "", { path: "/api/social/oauth", maxAge: 0 });
     return res;
@@ -46,12 +49,14 @@ export async function GET(request: NextRequest, ctx: Ctx) {
   const code = params.get("code");
   if (!code) return finish({ error: `${label} yetkilendirme kodu dönmedi.` });
 
-  const { session, error } = await requirePermissionApi("brands.edit");
+  const { session, scope, userId, error } = gate;
   if (error || !session) return finish({ error: "Oturum yok ya da yetkiniz yok — panele giriş yapıp tekrar deneyin." });
-  const userId = await resolveStaffUserId(session);
   if (!userId || userId !== state.u) return finish({ error: "Bağlantıyı başlatan kullanıcıyla aynı oturum gerekli." });
+  if (scope !== null && provider.platform !== "tiktok") {
+    return finish({ error: "Bu platform için bağlantı desteklenmiyor." });
+  }
   const tenant = await prisma.tenant.findUnique({ where: { slug: state.t }, select: { id: true, name: true } });
-  if (!tenant) return finish({ error: "Marka bulunamadı." });
+  if (!tenant || !socialScopeAllowsTenant(scope, tenant.id)) return finish({ error: "Marka bulunamadı." });
 
   try {
     const tokens = await provider.exchangeCode(code, oauthRedirectUri(provider.platform, request));
