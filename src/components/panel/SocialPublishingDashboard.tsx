@@ -854,6 +854,14 @@ export default function SocialPublishingDashboard({
           key={compose.postId ?? "new"}
           brands={metaBrands}
           postId={compose.postId}
+          connect={
+            scoped && matrix[0] && !matrix[0].accounts.tiktok
+              ? {
+                  href: `/api/social/oauth/tiktok/start?tenant=${encodeURIComponent(matrix[0].tenantSlug)}`,
+                  label: `${matrix[0].tenantName}: TikTok hesabı bağla`,
+                }
+              : null
+          }
           onClose={() => setCompose(null)}
           onChanged={refresh}
         />

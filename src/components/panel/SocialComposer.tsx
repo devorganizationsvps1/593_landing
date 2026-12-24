@@ -228,6 +228,7 @@ function remoteItem(m: SerializedMedia): Item {
 export default function SocialComposer({
   brands,
   postId: initialPostId = null,
+  connect = null,
   onClose,
   onChanged,
 }: {
@@ -235,6 +236,8 @@ export default function SocialComposer({
   brands: AccountMatrixRow[];
   /** Verilirse mevcut paylaşım planı düzenlenir. */
   postId?: string | null;
+  /** Bağlı hesap yokken gösterilecek "hesap bağla" kısayolu (denetçi görünümü). */
+  connect?: { href: string; label: string } | null;
   onClose: () => void;
   onChanged: () => void;
 }) {
@@ -771,9 +774,22 @@ export default function SocialComposer({
           ) : finished ? (
             result
           ) : brands.length === 0 && !editing ? (
-            <p className="rounded-lg bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
-              Sosyal hesabı bağlı marka yok. Önce Hesaplar sekmesinden bağlayın.
-            </p>
+            <div className="space-y-3 rounded-lg bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+              <p>
+                {connect
+                  ? "Paylaşım yapmak için önce bir sosyal hesap bağlayın."
+                  : "Sosyal hesabı bağlı marka yok. Önce Hesaplar sekmesinden bağlayın."}
+              </p>
+              {connect ? (
+                <a
+                  href={connect.href}
+                  className="inline-flex h-9 items-center gap-2 rounded-full bg-zinc-900 px-4 text-sm font-semibold text-white transition hover:bg-zinc-700"
+                >
+                  <SocialIcon platform="tiktok" className="size-4" />
+                  {connect.label}
+                </a>
+              ) : null}
+            </div>
           ) : locked ? (
             <div className="space-y-3">
               <p className="text-sm text-zinc-600">
