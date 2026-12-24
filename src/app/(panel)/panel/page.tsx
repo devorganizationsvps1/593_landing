@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import PresentationDashboard from "@/components/panel/PresentationDashboard";
-import { PageToolbar } from "@/components/panel/brand/BrandUi";
+import { BrandPage } from "@/components/panel/brand/BrandUi";
 import { loadBrandBudgetPlan } from "@/lib/panel/brand-budget";
 import { requireBundle } from "@/lib/panel/data";
 import { withMetaPeriodReach } from "@/lib/panel/meta-reach";
@@ -51,14 +51,13 @@ export default async function PanelHomePage({
   const model = buildPresentation(bundle, range.label, status);
 
   return (
-    <div className="space-y-5">
-      <PageToolbar label={range.label} />
+    <BrandPage theme="home" label={range.label}>
 
       <PresentationDashboard
         model={model}
         compare={compareOn}
         periodEndYmd={range.endDate}
       />
-    </div>
+    </BrandPage>
   );
 }

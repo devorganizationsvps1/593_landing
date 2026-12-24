@@ -1,4 +1,6 @@
+import { Megaphone } from "lucide-react";
 import { ChannelCard } from "@/components/panel/ds";
+import { GoogleAdsMark, MetaMark } from "@/components/panel/ds/BrandMarks";
 import { MetricsCard, Notice, PanelCard, type Metric } from "@/components/panel/brand/BrandUi";
 import {
   CompareBarChart,
@@ -15,6 +17,13 @@ import {
   metaLeads,
 } from "@/lib/panel/metrics/lead";
 import { rangeEndsToday } from "@/lib/panel/period";
+
+/** Dönüşüm türü renkleri: Meta mor tonları, Google turuncu; listede olmayan ad sıradaki rengi alır. */
+const MIX_COLOR: Record<string, string> = {
+  "Meta mesaj": "#7C3AED",
+  "Meta form": "#0891B2",
+  "Google dönüşüm": GOOGLE_COLOR,
+};
 
 /** Bu dönem / önceki dönem kovalarını aynı sırada eşler. */
 export function comparePoints(
@@ -154,7 +163,7 @@ export default function PresentationDashboard({
   ];
 
   return (
-    <div className="space-y-5">
+    <>
       {bothUnknown ? <Notice>Kanallar henüz bağlanamadı; rakamlar boş bırakıldı.</Notice> : null}
       {model.healthReasons.length > 0 && model.health !== "ok" ? (
         <Notice tone="warn">
@@ -190,6 +199,7 @@ export default function PresentationDashboard({
           neutral
           lastIsPartial={partialToday}
           variant="light"
+          color="var(--ads-accent)"
         />
         <CompareBarChart
           title={`Günlük ${resultLabel.toLowerCase()}`}
@@ -199,6 +209,7 @@ export default function PresentationDashboard({
           delta={convDelta}
           lastIsPartial={partialToday}
           variant="light"
+          color="var(--ads-accent)"
           height={230}
         />
       </div>
@@ -213,7 +224,7 @@ export default function PresentationDashboard({
         <ShareChart title="Bütçe dağılımı" data={channelSpend} format="money" currency={cur} />
         <ShareChart
           title={isLead ? "Dönüşüm türleri" : "Satış kaynağı"}
-          data={model.conversionMix.map((m) => ({ name: m.name, value: m.value, color: m.fill }))}
+          data={model.conversionMix.map((m) => ({ name: m.name, value: m.value, color: MIX_COLOR[m.name] }))}
           maxSlices={model.conversionMix.length}
         />
       </div>
@@ -234,48 +245,45 @@ export default function PresentationDashboard({
       </div>
 
       {campaignTable.length > 0 ? (
-        <PanelCard title="En çok harcanan kampanyalar">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b border-panel-border text-xs text-panel-fg-secondary">
-                    <th className="py-2 pr-3 font-medium">Kampanya</th>
-                    <th className="py-2 pr-3 text-right font-medium">Harcama</th>
-                    <th className="py-2 pr-3 text-right font-medium">
-                      {isLead ? "Lead" : "Satış"}
-                    </th>
-                    <th className="py-2 text-right font-medium">Maliyet</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {campaignTable.map((r) => (
-                    <tr key={r.key} className="border-t border-panel-border/70">
-                      <td className="py-2.5 pr-3 font-medium text-panel-fg [overflow-wrap:anywhere]">
-                        <span title={r.name}>{r.display || r.name}</span>
-                        <span className="ml-1.5 text-xs font-normal text-panel-fg-secondary">
-                          {r.channel}
+        <PanelCard title="En çok harcanan kampanyalar" icon={Megaphone} flush>
+          <div className="relative overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="bg-zinc-50 text-xs text-zinc-600">
+                  <th scope="col" className="py-2.5 pl-5 pr-3 font-medium">Kampanya</th>
+                  <th scope="col" className="px-3 py-2.5 font-medium">Harcama</th>
+                  <th scope="col" className="px-3 py-2.5 font-medium">{isLead ? "Lead" : "Satış"}</th>
+                  <th scope="col" className="py-2.5 pl-3 pr-5 font-medium">Maliyet</th>
+                </tr>
+              </thead>
+              <tbody>
+                {campaignTable.map((r) => (
+                  <tr key={r.key} className="border-t border-zinc-100">
+                    <td className="py-3.5 pl-5 pr-3">
+                      <div className="flex items-center gap-3">
+                        <span className="hidden size-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 sm:flex" aria-hidden>
+                          {r.channel === "Meta" ? <MetaMark className="size-5" /> : <GoogleAdsMark className="size-5" />}
                         </span>
-                      </td>
-                      <td className="py-2 pr-3 text-right tabular-nums">
-                        {formatTry(r.spend, cur)}
-                      </td>
-                      <td className="py-2 pr-3 text-right tabular-nums">
-                        {formatLead(r.leads)}
-                      </td>
-                      <td className="py-2 text-right tabular-nums">
-                        {r.channel === "Google" && isLead
-                          ? "—"
-                          : r.cpl != null
-                            ? formatTry(r.cpl, cur)
-                            : "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                        <span className="min-w-0">
+                          <span title={r.name} className="block font-bold text-panel-fg [overflow-wrap:anywhere]">
+                            {r.display || r.name}
+                          </span>
+                          <span className="block text-xs text-panel-fg-secondary">{r.channel}</span>
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-3 py-3.5 font-bold tabular-nums">{formatTry(r.spend, cur)}</td>
+                    <td className="px-3 py-3.5 font-bold tabular-nums">{formatLead(r.leads)}</td>
+                    <td className="py-3.5 pl-3 pr-5 font-bold tabular-nums">
+                      {r.channel === "Google" && isLead ? "—" : r.cpl != null ? formatTry(r.cpl, cur) : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </PanelCard>
       ) : null}
-    </div>
+    </>
   );
 }

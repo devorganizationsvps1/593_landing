@@ -252,7 +252,10 @@ export default function PanelShell({
           {variant === "staff" ? (
             <HeaderQuote className="mr-auto flex-1" />
           ) : (
-            <p className="mr-auto truncate text-sm font-semibold text-panel-fg">
+            <p
+              className={`mr-auto truncate text-sm font-semibold text-panel-fg ${pathname.endsWith("/takvim") ? "" : "lg:invisible"}`}
+            >
+              {/* Geniş ekranda başlık sayfanın içinde (BrandPageHeader); takvimde yalnız burada. */}
               {pageTitle}
             </p>
           )}

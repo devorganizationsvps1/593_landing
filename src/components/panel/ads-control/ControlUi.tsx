@@ -4,28 +4,9 @@
  * Kontrol ekranı sunum bileşenleri — hesaplama yok, yalnızca görüntü.
  */
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
-import {
-  Coins,
-  Eye,
-  FileText,
-  Heart,
-  Lock,
-  MessageCircle,
-  MousePointer2,
-  Percent,
-  Radio,
-  Repeat2,
-  ShoppingCart,
-  Store,
-  Tag,
-  Target,
-  TrendingUp,
-  TriangleAlert,
-  Wallet,
-  type LucideIcon,
-} from "lucide-react";
+import { Lock, Store, TriangleAlert } from "lucide-react";
 import SelectBox from "@/components/panel/ds/SelectBox";
-import { SocialIcon } from "@/components/panel/ds/social-icons";
+import { KpiGlyph } from "@/components/panel/ds/kpi-icon";
 import type { Finding, Severity } from "@/lib/panel/ads-control/rules";
 import { RULE_THRESHOLDS } from "@/lib/panel/ads-control/rules";
 import { formatNumber, formatTry } from "@/lib/panel/format";
@@ -735,34 +716,6 @@ export function CountTabs<T extends string>({
 
 export type KpiItem = { label: string; value: string; delta?: ReactNode; hint?: string };
 
-type KpiTone = "accent" | "orange" | "gray";
-const TILE: Record<KpiTone, string> = {
-  accent: "bg-[var(--ads-soft)] text-[var(--ads-accent)]",
-  orange: "bg-orange-50 text-orange-600",
-  gray: "bg-zinc-100 text-zinc-700",
-};
-
-/** Metrik adına göre simge; yalnız süs, tanınmayan ad nötr simge alır. */
-function kpiIcon(label: string): { icon: LucideIcon | "instagram"; tone: KpiTone } {
-  const l = label.toLocaleLowerCase("tr");
-  // Türkçe küçültme "Instagram"ı "ınstagram" yapar.
-  if (/[ıi]nstagram/.test(l)) return { icon: "instagram", tone: "orange" };
-  if (/^(harcama|maliyet)$/.test(l)) return { icon: Wallet, tone: "accent" };
-  if (l.includes("tbm")) return { icon: Tag, tone: "accent" };
-  if (/maliyet|cpa|cpm|ebm/.test(l)) return { icon: Coins, tone: "orange" };
-  if (/roas|ciro/.test(l)) return { icon: TrendingUp, tone: "accent" };
-  if (l.includes("form")) return { icon: FileText, tone: "gray" };
-  if (l.includes("mesaj")) return { icon: MessageCircle, tone: "accent" };
-  if (l.includes("satın alma")) return { icon: ShoppingCart, tone: "accent" };
-  if (/oran|cvr|ulaşma/.test(l) && !l.includes("etkileşim")) return { icon: Percent, tone: "accent" };
-  if (/ctr|tıklama/.test(l)) return { icon: MousePointer2, tone: "accent" };
-  if (l.includes("etkileşim")) return { icon: Heart, tone: "orange" };
-  if (l.includes("sıklık")) return { icon: Repeat2, tone: "gray" };
-  if (/gösterim|ziyaret/.test(l)) return { icon: Eye, tone: "accent" };
-  if (/dönüşüm|lead/.test(l)) return { icon: Target, tone: "accent" };
-  return { icon: Radio, tone: "gray" };
-}
-
 /** Uyarı sayısı rozeti; önem yazıyla da belirtilir. */
 export function WarnPill({ critical = false, children }: { critical?: boolean; children: ReactNode }) {
   return (
@@ -815,20 +768,13 @@ export function KpiPanel({
         style={{ "--kpis": items.length } as CSSProperties}
       >
         {items.map((k, i) => {
-          const { icon: Icon, tone } = kpiIcon(k.label);
           return (
             <div
               key={k.label}
               className={`rounded-2xl border p-4 shadow-panel ${i === 0 ? "border-[color-mix(in_srgb,var(--ads-accent)_35%,white)] bg-[var(--ads-soft)]" : "border-zinc-200 bg-white"}`}
             >
               <dt className="text-[13px] leading-snug text-zinc-700">
-                <span className={`mb-2.5 flex size-10 items-center justify-center rounded-xl ${i === 0 ? "bg-white text-[var(--ads-accent)]" : TILE[tone]}`} aria-hidden>
-                  {Icon === "instagram" ? (
-                    <SocialIcon platform="instagram" className="size-5" />
-                  ) : (
-                    <Icon className="size-5" strokeWidth={1.9} />
-                  )}
-                </span>
+                <KpiGlyph label={k.label} highlight={i === 0} className="mb-2.5 size-10" />
                 {k.label}
               </dt>
               <dd className={`mt-0.5 text-[22px] font-bold leading-tight tracking-tight tabular-nums text-zinc-900 ${STACK}`}>

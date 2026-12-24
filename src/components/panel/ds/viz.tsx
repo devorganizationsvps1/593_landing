@@ -23,14 +23,15 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { ChartNoAxesColumn, Layers, type LucideIcon } from "lucide-react";
 import { DeltaBadge } from "./KPICard";
 import { compactNumber, currencySymbol } from "./chart-theme";
 
 export const CATEGORICAL = [
-  "var(--panel-meta)",
-  "var(--panel-google)",
+  "var(--cat-1, var(--panel-meta))",
+  "var(--cat-2, var(--panel-google))",
   "var(--panel-ga4)",
-  "#7C3AED",
+  "var(--cat-4, #7C3AED)",
   "#DB2777",
 ] as const;
 export const OTHER_COLOR = "#A8A29E";
@@ -126,25 +127,35 @@ function resolveVariant(variant: VizVariant): "light" {
   return "light";
 }
 
-/** Liste kartları: aynı satırdakiler eşit yükseklikte, kısa olan da en az bu boyda. */
+/** Liste kartları: aynı satırdakiler eşit yükseklikte. */
 const LIST_CARD =
-  "flex h-full flex-col rounded-panel-lg border border-panel-border bg-panel-surface p-4 shadow-panel sm:p-5 lg:min-h-[22rem]";
+  "@container flex h-full flex-col rounded-2xl border border-panel-border bg-panel-surface p-5 shadow-panel";
 
 function CardHeader({
   title,
+  icon: Icon,
   right,
   variant,
 }: {
   title: string;
+  /** Liste kartlarında büyük başlıkla birlikte. */
+  icon?: LucideIcon;
   right?: ReactNode;
   variant: VizVariant;
 }) {
   const v = VARIANT[resolveVariant(variant)];
   return (
     <div className="flex items-center justify-between gap-3">
-      <h3 className="truncate text-sm font-semibold" style={{ color: v.fg }}>
-        {title}
-      </h3>
+      {Icon ? (
+        <div className="flex min-w-0 items-center gap-3">
+          <Icon className="size-6 shrink-0 text-[var(--ads-accent)]" strokeWidth={1.9} aria-hidden />
+          <h3 className="text-base font-bold leading-snug tracking-tight text-panel-fg">{title}</h3>
+        </div>
+      ) : (
+        <h3 className="truncate text-sm font-semibold" style={{ color: v.fg }}>
+          {title}
+        </h3>
+      )}
       {right ? <div className="flex shrink-0 items-center gap-2">{right}</div> : null}
     </div>
   );
@@ -393,7 +404,7 @@ export function CompareTrendChart({
 export type ShareSlice = { name: string; value: number; color?: string };
 
 /**
- * Dağılım: tek yığılmış çubuk + değer ve pay listesi. En fazla 5 renkli dilim;
+ * Dağılım: ortasında toplam yazan halka + değer ve pay listesi. En fazla 5 renkli dilim;
  * kuyruk "Diğer" olarak gri katlanır.
  */
 export function ShareChart({
@@ -423,48 +434,76 @@ export function ShareChart({
   const rest = sorted.slice(maxSlices).reduce((s, d) => s + d.value, 0) + (total > sum + 0.5 ? total - sum : 0);
   if (rest > 0) slices.push({ name: "Diğer", value: rest, color: OTHER_COLOR });
   const shown = slices.reduce((s, d) => s + d.value, 0);
+  const pct = (v: number) => (v / shown) * 100;
+  const arcs = slices.map((d, i) => ({
+    ...d,
+    share: pct(d.value),
+    start: slices.slice(0, i).reduce((s, x) => s + pct(x.value), 0),
+  }));
 
   return (
     <section className={LIST_CARD}>
       <CardHeader
         title={title}
+        icon={Layers}
         variant="light"
-        right={
-          <>
-            {slices.length > 0 ? (
-              <span className="text-sm font-semibold tabular-nums">{formatViz(format, total, currency)}</span>
-            ) : null}
-            {delta != null && Number.isFinite(delta) ? <DeltaBadge value={delta} /> : null}
-          </>
-        }
+        right={delta != null && Number.isFinite(delta) ? <DeltaBadge value={delta} /> : null}
       />
-      {slices.length === 0 ? (
+      {arcs.length === 0 ? (
         <p className="py-6 text-sm text-panel-fg-secondary">Bu dönem için veri yok.</p>
       ) : (
-        <>
-          <div className="mt-4 flex h-2.5 gap-0.5 overflow-hidden rounded-full" aria-hidden>
-            {slices.map((d) => (
-              <span
-                key={d.name}
-                style={{ width: `${(d.value / shown) * 100}%`, minWidth: 4, background: d.color }}
-              />
-            ))}
+        <div className="mt-4 flex flex-1 flex-col items-center gap-5 @md:flex-row @md:gap-8">
+          <div className="relative size-36 shrink-0 @md:size-40">
+            <svg
+              viewBox="0 0 100 100"
+              role="img"
+              aria-label={`${title}: ${arcs.map((d) => `${d.name} %${formatViz("count1", d.share)}`).join(", ")}`}
+              className="size-full -rotate-90"
+            >
+              {arcs.map((d) => (
+                <circle
+                  key={d.name}
+                  cx="50"
+                  cy="50"
+                  r="43"
+                  fill="none"
+                  stroke={d.color}
+                  strokeWidth="12"
+                  pathLength={100}
+                  strokeDasharray={`${arcs.length > 1 ? Math.max(0.6, d.share - 0.8) : 100} 100`}
+                  strokeDashoffset={-d.start}
+                >
+                  <title>{`${d.name}: ${formatViz(format, d.value, currency)}`}</title>
+                </circle>
+              ))}
+            </svg>
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+              <span className="text-xl font-bold tracking-tight tabular-nums text-panel-fg">
+                {formatViz(format, total, currency)}
+              </span>
+              <span className="text-xs text-panel-fg-secondary">Toplam</span>
+            </div>
           </div>
-          <ul className="mt-3 divide-y divide-panel-border/70 text-sm">
-            {slices.map((d) => (
-              <li key={d.name} className="flex items-center gap-2 py-2 last:pb-0">
-                <span className="size-2.5 shrink-0 rounded-full" style={{ background: d.color }} aria-hidden />
-                <span className="min-w-0 flex-1 text-panel-fg-secondary [overflow-wrap:anywhere]">{d.name}</span>
-                <span className="shrink-0 font-semibold tabular-nums text-panel-fg">
-                  {formatViz(format, d.value, currency)}
+          <ul className="w-full flex-1 divide-y divide-zinc-100">
+            {arcs.map((d) => (
+              <li key={d.name} className="flex items-center gap-3 py-2.5">
+                <span className="size-3 shrink-0 rounded-full" style={{ background: d.color }} aria-hidden />
+                <span className="flex min-w-0 flex-1 items-baseline justify-between gap-2 @md:block">
+                  <span className="block text-sm text-zinc-700 [overflow-wrap:anywhere]">{d.name}</span>
+                  <span className="block shrink-0 text-base font-bold tabular-nums text-panel-fg">
+                    {formatViz(format, d.value, currency)}
+                  </span>
                 </span>
-                <span className="w-12 shrink-0 text-right text-xs tabular-nums text-panel-fg-secondary">
-                  %{formatViz("count1", (d.value / shown) * 100)}
+                <span
+                  className="shrink-0 rounded-full px-2.5 py-1 text-xs font-bold tabular-nums text-panel-fg"
+                  style={{ background: `color-mix(in srgb, ${d.color} 16%, white)` }}
+                >
+                  %{formatViz("count1", d.share)}
                 </span>
               </li>
             ))}
           </ul>
-        </>
+        </div>
       )}
     </section>
   );
@@ -500,20 +539,20 @@ export function BarList({
   const top = Math.max(...rows.map((r) => r.value), 0);
   return (
     <section className={LIST_CARD}>
-      <CardHeader title={title} variant="light" />
+      <CardHeader title={title} icon={ChartNoAxesColumn} variant="light" />
       {rows.length === 0 ? (
         <p className="py-6 text-sm text-panel-fg-secondary">Bu dönem için veri yok.</p>
       ) : (
-        <ol className="mt-3 space-y-2.5 text-sm">
+        <ol className="mt-4 space-y-3 text-sm">
           {(all ? rows : rows.slice(0, initial)).map((r, i) => (
             <li key={`${r.name}-${i}`}>
               <div className="flex items-baseline justify-between gap-3">
-                <span className="min-w-0 text-panel-fg-secondary [overflow-wrap:anywhere]">{r.name}</span>
-                <span className="shrink-0 font-semibold tabular-nums text-panel-fg">
+                <span className="min-w-0 text-zinc-700 [overflow-wrap:anywhere]">{r.name}</span>
+                <span className="shrink-0 font-bold tabular-nums text-panel-fg">
                   {formatViz(format, r.value, currency)}
                 </span>
               </div>
-              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-panel-surface-muted" aria-hidden>
+              <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-zinc-100" aria-hidden>
                 <div
                   className="h-full rounded-full"
                   style={{ width: `${top > 0 ? (r.value / top) * 100 : 0}%`, background: color }}
@@ -528,7 +567,7 @@ export function BarList({
           type="button"
           aria-expanded={all}
           onClick={() => setAll((v) => !v)}
-          className="mt-auto self-start pt-3 text-xs font-semibold text-panel-fg-secondary hover:text-panel-fg hover:underline"
+          className="mt-auto self-start pt-3 text-xs font-semibold text-[var(--ads-accent)] hover:underline"
         >
           {all ? "Daha az göster" : `Kalan ${hidden} satırı göster`}
         </button>

@@ -5,7 +5,7 @@ import {
   ShareChart,
   type ComparePoint,
 } from "@/components/panel/ds/viz";
-import { MetricsCard, Notice, PageToolbar, type Metric } from "@/components/panel/brand/BrandUi";
+import { MetricsCard, Notice, BrandPage, type Metric } from "@/components/panel/brand/BrandUi";
 import { deltaPct } from "@/components/panel/ds/chart-theme";
 import { requireBundle } from "@/lib/panel/data";
 import { resolveGa4PropertyId } from "@/lib/panel/ga4-property-map";
@@ -191,8 +191,7 @@ export default async function Ga4Page({
   }
 
   return (
-    <div className="space-y-5">
-      <PageToolbar label={range.label} />
+    <BrandPage theme="web" label={range.label}>
 
       {unknown ? (
         <Notice>Web sitesi verileri şu an alınamıyor. Bağlantı tamamlanınca burada görünecek.</Notice>
@@ -228,6 +227,7 @@ export default async function Ga4Page({
               delta={pctDelta(ga4.totalUsers, prev, "totalUsers", compareOn)}
               lastIsPartial={partialToday}
               variant="light"
+              color="var(--panel-ga4)"
             />
             <ShareChart
               title="Ziyaretçiler nereden geldi? (oturum)"
@@ -260,6 +260,6 @@ export default async function Ga4Page({
           </div>
         </>
       )}
-    </div>
+    </BrandPage>
   );
 }

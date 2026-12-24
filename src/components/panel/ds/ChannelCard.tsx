@@ -2,7 +2,8 @@ import Link from "next/link";
 import type { ChannelView } from "@/lib/panel/presentation";
 import { formatLead, formatNumber, formatRate, formatTry } from "@/lib/panel/format";
 import { GoogleAdsMark, MetaMark } from "./BrandMarks";
-import { DeltaBadge } from "./KPICard";
+import { ChevronRight } from "lucide-react";
+import { DeltaPill } from "@/components/panel/brand/parts";
 import { MetricHelpTooltip } from "./MetricHelpTooltip";
 
 /**
@@ -50,13 +51,20 @@ export function ChannelCard({
   }
 
   return (
-    <section className="flex flex-col rounded-panel-lg border border-panel-border bg-panel-surface p-4 shadow-panel sm:p-5">
-      <header className="flex items-center gap-2.5">
-        {isMeta ? <MetaMark className="size-5" /> : <GoogleAdsMark className="size-5" />}
-        <h3 className="mr-auto text-sm font-semibold text-panel-fg">{channel.label}</h3>
+    <section className="flex flex-col rounded-2xl border border-panel-border bg-panel-surface p-5 shadow-panel">
+      <header className="flex items-center gap-3">
+        {isMeta ? (
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-[#7C3AED]" aria-hidden>
+            <MetaMark className="size-7 [&>path]:fill-white" />
+          </span>
+        ) : (
+          <GoogleAdsMark className="size-10 shrink-0" />
+        )}
+        <h3 className="mr-auto text-base font-bold tracking-tight text-panel-fg">{channel.label}</h3>
         {href && href !== "#" ? (
-          <Link href={href} className="text-xs font-semibold text-panel-fg-secondary hover:text-panel-fg hover:underline">
+          <Link href={href} className="inline-flex min-h-9 items-center gap-1 rounded-xl bg-zinc-100 px-3 text-[13px] font-semibold text-panel-fg transition hover:bg-zinc-200/70">
             Ayrıntılar
+            <ChevronRight className="size-4" aria-hidden />
           </Link>
         ) : null}
       </header>
@@ -75,20 +83,21 @@ export function ChannelCard({
         </p>
       ) : (
         <>
-          <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
+          <dl className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
             {rows.map((m, i) => (
-              <div key={m.label}>
-                <dt className="flex items-center gap-1 text-xs text-panel-fg-secondary">
+              <div
+                key={m.label}
+                className={`rounded-xl px-4 py-3 ${i === 0 ? (isMeta ? "bg-[#F4EFFE]" : "bg-[#EDF4FF]") : "bg-zinc-50"}`}
+              >
+                <dt className="flex items-center gap-1 text-[13px] text-zinc-600">
                   {m.label}
                   <MetricHelpTooltip metricKey={m.metricKey} label={m.label} />
                 </dt>
                 <dd
-                  className={`mt-0.5 flex flex-wrap items-center gap-2 font-semibold tabular-nums text-panel-fg ${i < 3 ? "text-xl tracking-tight" : "text-base"}`}
+                  className={`mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 font-bold tabular-nums text-panel-fg ${i < 3 ? "text-xl tracking-tight" : "text-base"}`}
                 >
                   {m.value}
-                  {compare && m.delta != null && Number.isFinite(m.delta) ? (
-                    <DeltaBadge value={m.delta} neutral={m.neutral} />
-                  ) : null}
+                  {compare ? <DeltaPill value={m.delta} neutral={m.neutral} /> : null}
                 </dd>
               </div>
             ))}

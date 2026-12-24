@@ -1,8 +1,7 @@
-import { DeltaBadge } from "./KPICard";
+import { DeltaPill } from "@/components/panel/brand/parts";
 
 /**
  * Tablo hücresi: değer + altında önceki döneme göre değişim rozeti.
- * Sunucu bileşeni; rozet client (KPICard) bileşenidir.
  */
 export function DeltaCell({
   value,
@@ -17,11 +16,9 @@ export function DeltaCell({
   neutral?: boolean;
 }) {
   return (
-    <span className="inline-flex flex-col items-end gap-0.5">
-      <span>{value}</span>
-      {delta != null && Number.isFinite(delta) ? (
-        <DeltaBadge value={delta} invert={invert} neutral={neutral} />
-      ) : null}
+    <span className="inline-flex flex-col items-end gap-1">
+      <span className="font-bold">{value}</span>
+      <DeltaPill value={delta} invert={invert} neutral={neutral} />
     </span>
   );
 }

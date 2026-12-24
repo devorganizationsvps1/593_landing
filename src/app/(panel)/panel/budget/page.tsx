@@ -1,5 +1,7 @@
+import { ChartLine } from "lucide-react";
 import { headers } from "next/headers";
-import { MetricsCard, Notice, PageToolbar, PanelCard } from "@/components/panel/brand/BrandUi";
+import { MetricsCard, Notice, BrandPage, PanelCard } from "@/components/panel/brand/BrandUi";
+import { GoogleAdsMark, MetaMark } from "@/components/panel/ds/BrandMarks";
 import { GOOGLE_COLOR, META_COLOR } from "@/components/panel/ds/chart-theme";
 import { ShareChart } from "@/components/panel/ds/viz";
 import { SpendTrendChart } from "@/components/panel/charts";
@@ -40,8 +42,7 @@ export default async function BudgetPage({
   }));
 
   return (
-    <div className="space-y-5">
-      <PageToolbar label={range.label} showCompare={false} />
+    <BrandPage theme="budget" label={range.label} showCompare={false}>
 
       {spent === null ? (
         <Notice>Harcama verisi henüz hazır değil. Bağlantı tamamlanınca burada görünecek.</Notice>
@@ -50,12 +51,12 @@ export default async function BudgetPage({
           <MetricsCard
             main={[
               { label: "Toplam harcama", value: formatTry(spent, tenant.currency) },
-              { label: "Meta", value: formatTry(metaSpend, tenant.currency) },
-              { label: "Google", value: formatTry(googleSpend, tenant.currency) },
+              { label: "Meta", value: formatTry(metaSpend, tenant.currency), icon: <MetaMark className="size-6 [&>path]:fill-[#7C3AED]" /> },
+              { label: "Google", value: formatTry(googleSpend, tenant.currency), icon: <GoogleAdsMark className="size-6" /> },
             ]}
           />
           <div className="grid gap-4 lg:grid-cols-2">
-            <PanelCard title="Günlük harcama">
+            <PanelCard title="Günlük harcama" icon={ChartLine}>
               <SpendTrendChart data={daily} currency={tenant.currency} />
             </PanelCard>
             <ShareChart
@@ -70,6 +71,6 @@ export default async function BudgetPage({
           </div>
         </>
       )}
-    </div>
+    </BrandPage>
   );
 }

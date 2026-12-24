@@ -1,5 +1,5 @@
 import { headers } from "next/headers";
-import { MetricsCard, Notice, PageSection, PageToolbar } from "@/components/panel/brand/BrandUi";
+import { MetricsCard, Notice, PageSection, BrandPage } from "@/components/panel/brand/BrandUi";
 import { CampaignReportTable } from "@/components/panel/CampaignReportTable";
 import { TimezoneNotice } from "@/components/panel/TimezoneNotice";
 import { DataTable } from "@/components/panel/ds";
@@ -240,8 +240,7 @@ export default async function GooglePage({
     : "Google Ads hesabı eşleşmemiş. Ajans panelinden müşteri numarası bağlanmalı.";
 
   return (
-    <div className="space-y-5">
-      <PageToolbar label={`${range.label}${lastSyncLabel ? ` · Son güncelleme ${lastSyncLabel}` : ""}`} />
+    <BrandPage theme="google" label={`${range.label}${lastSyncLabel ? ` · Son güncelleme ${lastSyncLabel}` : ""}`}>
 
       {unknown ? (
         <Notice>
@@ -308,6 +307,7 @@ export default async function GooglePage({
               neutral
               lastIsPartial={partialToday}
               variant="light"
+              color="var(--panel-google)"
             />
             <CompareBarChart
               title={`Günlük ${resultLabel.toLowerCase()}`}
@@ -418,6 +418,6 @@ export default async function GooglePage({
           </PageSection>
         </>
       )}
-    </div>
+    </BrandPage>
   );
 }

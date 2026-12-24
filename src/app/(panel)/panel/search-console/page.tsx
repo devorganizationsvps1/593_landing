@@ -1,6 +1,7 @@
+import { ChartLine } from "lucide-react";
 import { headers } from "next/headers";
 import { EmptyState } from "@/components/panel/ds/EmptyState";
-import { MetricsCard, PageSection, PageToolbar, PanelCard } from "@/components/panel/brand/BrandUi";
+import { MetricsCard, PageSection, BrandPage, PanelCard } from "@/components/panel/brand/BrandUi";
 import ExpandableTable from "@/components/panel/brand/ExpandableTable";
 import { GscTrendChart } from "@/components/panel/charts";
 import { DataTable } from "@/components/panel/ds";
@@ -211,8 +212,7 @@ export default async function SearchConsolePage({
   const aiCandidateQueries = extractAiCandidateQueries(queryRows, 25);
 
   return (
-    <div className="space-y-5">
-      <PageToolbar label={range.label} showCompare={false} />
+    <BrandPage theme="seo" label={range.label} showCompare={false}>
 
       {!ready ? (
         <EmptyState
@@ -234,7 +234,7 @@ export default async function SearchConsolePage({
               { label: "Ort. konum", metricKey: "gscPosition", value: formatNumber(avgPos, 1), hint: "Düşük sayı daha iyi" },
             ]}
           />
-          <PanelCard title="Günlük tıklama ve gösterim">
+          <PanelCard title="Günlük tıklama ve gösterim" icon={ChartLine}>
             <GscTrendChart data={trendData} />
           </PanelCard>
           {queryRows.length > 0 ? (
@@ -345,7 +345,7 @@ export default async function SearchConsolePage({
 
         {aiTraffic && aiTraffic.landings.length > 0 ? (
           <div className="space-y-2 pt-2">
-            <h3 className="text-sm font-semibold text-panel-fg">
+            <h3 className="text-base font-bold tracking-tight text-panel-fg">
               Yapay zekadan en çok ziyaret edilen sayfalar
             </h3>
             <ExpandableTable
@@ -365,7 +365,7 @@ export default async function SearchConsolePage({
 
         {aiCandidateQueries.length > 0 ? (
           <div className="space-y-2 pt-2">
-            <h3 className="text-sm font-semibold text-panel-fg">
+            <h3 className="text-base font-bold tracking-tight text-panel-fg">
               AI Overview adayı sorgular (soru &amp; uzun kuyruk)
             </h3>
             <ExpandableTable
@@ -396,6 +396,6 @@ export default async function SearchConsolePage({
           </div>
         ) : null}
       </PageSection>
-    </div>
+    </BrandPage>
   );
 }

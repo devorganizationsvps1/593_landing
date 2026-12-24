@@ -1,10 +1,11 @@
+import { Braces, FilePen, GitBranch, ShieldCheck, Tag, Zap } from "lucide-react";
 import { Suspense } from "react";
 import { headers } from "next/headers";
 import { auth } from "@/auth";
 import { StatusBadge } from "@/components/panel/StatusBadge";
 import SiteVerifyButton from "@/components/panel/SiteVerifyButton";
 import PanelLoadingBlock from "@/components/panel/PanelLoadingBlock";
-import { KPICard } from "@/components/panel/ds";
+import { BrandPage, MetricsCard } from "@/components/panel/brand/BrandUi";
 import { PanelTable } from "@/components/panel/ui";
 import { requireBundle } from "@/lib/panel/data";
 import { fetchGtmSnapshotResolved } from "@/lib/integrations/google/gtm";
@@ -29,6 +30,9 @@ function isQuotaError(message: string) {
     message,
   );
 }
+
+const UNKNOWN = "Kontrol edilemedi";
+const ICON = "size-5 text-[var(--ads-accent)]";
 
 async function GtmConfigSection({
   slug,
@@ -101,13 +105,14 @@ async function GtmConfigSection({
     Boolean(liveError) ||
     gtmJob?.status === "error" ||
     (!publicId && mode !== "mock");
+  const noVersion = configUnknown || !liveVersion || liveVersion === "—";
 
   const siteStatus = mockGtm.siteVerified;
 
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm font-medium text-zinc-800">Konteyner config</p>
+        <h3 className="text-lg font-bold tracking-tight text-panel-fg">Konteyner config</h3>
         <StatusBadge
           status={configUnknown ? "unknown" : "ok"}
           reasons={
@@ -128,10 +133,10 @@ async function GtmConfigSection({
 
       {liveError ? (
         <div
-          className={`rounded-lg border px-4 py-3 text-sm ${
+          className={`rounded-2xl border px-4 py-3 text-sm ${
             isQuotaError(liveError)
               ? "border-amber-300 bg-amber-50 text-amber-950"
-              : "border-zinc-200 bg-zinc-100 text-zinc-700"
+              : "border-panel-border bg-panel-surface text-panel-fg-secondary"
           }`}
         >
           <p className="font-medium">
@@ -150,7 +155,7 @@ async function GtmConfigSection({
       ) : null}
 
       {!liveError && configUnknown ? (
-        <div className="rounded-lg border border-zinc-200 bg-zinc-100 px-4 py-3 text-sm text-zinc-700">
+        <div className="rounded-2xl border border-panel-border bg-panel-surface px-4 py-3 text-sm text-panel-fg-secondary">
           GTM config gösterilemiyor
           {gtmJob?.error ? (
             <span className="mt-1 block text-xs text-zinc-500">
@@ -164,77 +169,40 @@ async function GtmConfigSection({
         </div>
       ) : null}
 
-      {/* Tier 1 — konteyner kimliği / doğrulama */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <KPICard
-          tier={1}
-          kind="count"
-          label="Public ID"
-          accent="var(--panel-google-yellow)"
-          value={configUnknown ? null : publicId || null}
-          goodDirection="neutral"
-        />
-        <KPICard
-          tier={1}
-          kind="count"
-          label="Canlı sürüm"
-          accent="var(--panel-google-yellow)"
-          value={
-            configUnknown || !liveVersion || liveVersion === "—"
-              ? null
-              : liveVersion
-          }
-          goodDirection="neutral"
-        />
-        <KPICard
-          tier={1}
-          metricKey="gtmSiteVerify"
-          kind="status"
-          accent="var(--panel-google-yellow)"
-          value={
-            configUnknown
-              ? null
-              : (VERIFY_LABEL[siteStatus] ?? siteStatus)
-          }
-          goodDirection="neutral"
-        />
-      </div>
+      <MetricsCard
+        main={[
+          { label: "Public ID", value: configUnknown ? UNKNOWN : publicId || UNKNOWN, unknown: configUnknown || !publicId, icon: <Tag className={ICON} /> },
+          {
+            label: "Canlı sürüm",
+            value: noVersion ? UNKNOWN : liveVersion,
+            unknown: noVersion,
+            icon: <GitBranch className={ICON} />,
+          },
+          {
+            label: "Site doğrulama",
+            metricKey: "gtmSiteVerify",
+            value: configUnknown ? UNKNOWN : (VERIFY_LABEL[siteStatus] ?? siteStatus),
+            unknown: configUnknown,
+            icon: <ShieldCheck className={ICON} />,
+          },
+        ]}
+        rest={
+          configUnknown
+            ? []
+            : [
+                { label: "Yayımlanmamış değişiklik", value: unpublishedChanges ? "Var" : "Yok", icon: <FilePen className={ICON} /> },
+                ...(mode === "mock"
+                  ? [
+                      { label: "Trigger", value: String(triggers), icon: <Zap className={ICON} /> },
+                      { label: "Variable", value: String(variables), icon: <Braces className={ICON} /> },
+                    ]
+                  : []),
+              ]
+        }
+      />
 
       {!configUnknown ? (
         <>
-          {/* Tier 2 — workspace detay */}
-          <div
-            className={`grid gap-3 sm:grid-cols-2 ${
-              mode === "mock" ? "lg:grid-cols-3" : ""
-            }`}
-          >
-            <KPICard
-              tier={2}
-              kind="status"
-              label="Yayımlanmamış değişiklik"
-              value={unpublishedChanges ? "Var" : "Yok"}
-              goodDirection="neutral"
-            />
-            {mode === "mock" ? (
-              <>
-                <KPICard
-                  tier={2}
-                  kind="count"
-                  label="Trigger"
-                  value={String(triggers)}
-                  goodDirection="neutral"
-                />
-                <KPICard
-                  tier={2}
-                  kind="count"
-                  label="Variable"
-                  value={String(variables)}
-                  goodDirection="neutral"
-                />
-              </>
-            ) : null}
-          </div>
-
           {tags.length > 0 ? (
             <PanelTable
               headers={[
@@ -308,31 +276,14 @@ export default async function GtmPage() {
           : "unknown";
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-400">
-            Google Tag Manager
-          </p>
-          <h2 className="mt-1 text-xl font-semibold tracking-tight">
-            Konteyner + site doğrulama
-          </h2>
-          <p className="mt-1 text-sm text-zinc-500">
-            Config özeti ayrı; sitede çalışıyor mu testi ayrı (Playwright)
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          {canVerify ? <SiteVerifyButton /> : null}
-        </div>
-      </div>
-
-      <section className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-4">
+    <BrandPage theme="gtm" period={false} right={canVerify ? <SiteVerifyButton /> : undefined}>
+      <section className="space-y-3 rounded-2xl border border-panel-border bg-panel-surface p-5 shadow-panel">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p className="text-sm font-semibold text-amber-950">
+            <h3 className="text-base font-bold tracking-tight text-panel-fg">
               Site tag testi · {VERIFY_LABEL[siteStatus] ?? siteStatus}
-            </p>
-            <p className="mt-1 text-sm leading-6 text-amber-900/80">
+            </h3>
+            <p className="mt-1 text-sm leading-6 text-panel-fg-secondary">
               GTM’de etiket görünmesi, sitede doğru çalıştığı anlamına gelmez.
               Consent (kabul / red / varsayılan) senaryoları Playwright ile
               kontrol edilir.
@@ -344,15 +295,15 @@ export default async function GtmPage() {
           />
         </div>
         {mockGtm.siteVerifySummary ? (
-          <p className="text-sm text-amber-950/90">{mockGtm.siteVerifySummary}</p>
+          <p className="text-sm text-panel-fg-secondary">{mockGtm.siteVerifySummary}</p>
         ) : (
-          <p className="text-sm text-amber-900/70">
+          <p className="text-sm text-panel-fg-secondary">
             Henüz test edilmedi
             {tenant.website ? ` · hedef: ${tenant.website}` : " · website yok"}.
           </p>
         )}
         {mockGtm.siteVerifyCheckedAt ? (
-          <p className="text-[11px] text-amber-800/70">
+          <p className="text-[11px] text-panel-fg-secondary">
             Son test: {formatDateTime(mockGtm.siteVerifyCheckedAt)}
           </p>
         ) : null}
@@ -398,6 +349,6 @@ export default async function GtmPage() {
           />
         </div>
       </Suspense>
-    </div>
+    </BrandPage>
   );
 }

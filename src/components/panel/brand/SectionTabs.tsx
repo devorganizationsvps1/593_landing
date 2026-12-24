@@ -21,7 +21,7 @@ export default function SectionTabs({ label, tabs }: { label: string; tabs: Sect
 
   return (
     <div className="space-y-4">
-      <div role="tablist" aria-label={label} className="flex gap-6 border-b border-panel-border">
+      <div role="tablist" aria-label={label} className="flex gap-1 overflow-x-auto border-b border-panel-border">
         {tabs.map((t, i) => {
           const on = t.id === active;
           return (
@@ -38,14 +38,18 @@ export default function SectionTabs({ label, tabs }: { label: string; tabs: Sect
               tabIndex={on ? 0 : -1}
               onClick={() => setActive(t.id)}
               onKeyDown={(e) => onKeyDown(e, i)}
-              className={`-mb-px min-h-11 border-b-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e91825] sm:text-base ${
+              className={`min-h-11 shrink-0 whitespace-nowrap border-b-2 px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ads-accent)] ${
                 on
-                  ? "border-panel-fg text-panel-fg"
+                  ? "border-[var(--ads-accent)] font-semibold text-[var(--ads-accent)]"
                   : "border-transparent text-panel-fg-secondary hover:text-panel-fg"
               }`}
             >
               {t.label}
-              {t.count != null ? <span className="ml-1.5 text-sm font-normal text-panel-fg-secondary">{t.count}</span> : null}
+              {t.count != null ? (
+                <span className={`ml-1.5 rounded-full px-2 py-0.5 text-xs font-medium tabular-nums ${on ? "bg-[var(--ads-soft)]" : "bg-zinc-100 text-zinc-600"}`}>
+                  {t.count}
+                </span>
+              ) : null}
             </button>
           );
         })}

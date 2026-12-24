@@ -2,8 +2,9 @@
 
 /** Yayındaki kreatifler: her kampanya bir kart, içinde setleri ve reklam görselleri. */
 import { useState } from "react";
+import { Megaphone } from "lucide-react";
 import { MetaAdCard } from "@/components/panel/MetaCampaignHierarchy";
-import { toolChip } from "@/components/panel/ds/buttons";
+import { accentChip } from "@/components/panel/brand/parts";
 import { formatTry } from "@/lib/panel/format";
 import type { CreativeCampaign } from "@/lib/panel/meta-creatives";
 import { displayCampaignName } from "@/lib/panel/metrics/lead";
@@ -28,7 +29,7 @@ export default function MetaCreatives({
     <div className="space-y-3">
       {groups.length > 1 ? (
         <div role="group" aria-label="Kampanya seçimi" className="flex flex-wrap items-center gap-1.5">
-          <button type="button" aria-pressed={selected === null} onClick={() => setCampaign(null)} className={toolChip(selected === null)}>
+          <button type="button" aria-pressed={selected === null} onClick={() => setCampaign(null)} className={accentChip(selected === null)}>
             Tüm kampanyalar
           </button>
           {groups.map((g) => (
@@ -38,7 +39,7 @@ export default function MetaCreatives({
               title={g.name}
               aria-pressed={selected === g.key}
               onClick={() => setCampaign(g.key)}
-              className={`${toolChip(selected === g.key)} max-w-full`}
+              className={`${accentChip(selected === g.key)}`}
             >
               <span className="truncate">{nameOf(g)}</span> ({g.adCount})
             </button>
@@ -51,26 +52,29 @@ export default function MetaCreatives({
         .map((g) => (
           <article
             key={g.key}
-            className="overflow-hidden rounded-panel-lg border border-panel-border bg-panel-surface shadow-panel"
+            className="overflow-hidden rounded-2xl border border-panel-border bg-panel-surface shadow-panel"
           >
-            <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-panel-border bg-panel-surface-muted/50 px-4 py-3 sm:px-5">
-              <div className="min-w-0">
-                <p className="text-xs text-panel-fg-secondary">Kampanya</p>
-                <h3 className="text-sm font-semibold text-panel-fg [overflow-wrap:anywhere]" title={g.name}>
-                  {nameOf(g)}
-                </h3>
+            <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-zinc-100 px-4 py-4 sm:px-5">
+              <div className="flex min-w-0 items-center gap-3">
+                <Megaphone className="size-6 shrink-0 text-[var(--ads-accent)]" strokeWidth={1.9} aria-hidden />
+                <div className="min-w-0">
+                  <p className="text-xs text-panel-fg-secondary">Kampanya</p>
+                  <h3 className="text-base font-bold tracking-tight text-panel-fg [overflow-wrap:anywhere]" title={g.name}>
+                    {nameOf(g)}
+                  </h3>
+                </div>
               </div>
               <p className="text-xs tabular-nums text-panel-fg-secondary">
                 {g.sets.length} set, {g.adCount} kreatif, {formatTry(g.spend, currency)}
               </p>
             </header>
-            <div className="divide-y divide-panel-border">
+            <div className="divide-y divide-zinc-100">
               {g.sets.map((s) => (
                 <section key={s.key} className="px-4 py-4 sm:px-5">
                   <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                     <div className="min-w-0">
                       <p className="text-xs text-panel-fg-secondary">Reklam seti</p>
-                      <h4 className="text-sm font-semibold text-panel-fg [overflow-wrap:anywhere]">{s.name}</h4>
+                      <h4 className="text-sm font-bold text-panel-fg [overflow-wrap:anywhere]">{s.name}</h4>
                     </div>
                     <p className="text-xs tabular-nums text-panel-fg-secondary">
                       {s.ads.length} kreatif, {formatTry(s.spend, currency)}

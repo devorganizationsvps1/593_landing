@@ -1,5 +1,6 @@
+import { Filter } from "lucide-react";
 import { headers } from "next/headers";
-import { MetricsCard, Notice, PageSection, PageToolbar, PanelCard } from "@/components/panel/brand/BrandUi";
+import { MetricsCard, Notice, PageSection, BrandPage, PanelCard } from "@/components/panel/brand/BrandUi";
 import MetaCreatives from "@/components/panel/brand/MetaCreatives";
 import SectionTabs from "@/components/panel/brand/SectionTabs";
 import { TimezoneNotice } from "@/components/panel/TimezoneNotice";
@@ -10,7 +11,7 @@ import {
   ShareChart,
   type ComparePoint,
 } from "@/components/panel/ds/viz";
-import { META_COLOR, deltaPct } from "@/components/panel/ds/chart-theme";
+import { deltaPct } from "@/components/panel/ds/chart-theme";
 import { loadBrandBudgetPlan } from "@/lib/panel/brand-budget";
 import { requireBundle } from "@/lib/panel/data";
 import { withMetaPeriodReach } from "@/lib/panel/meta-reach";
@@ -421,8 +422,7 @@ export default async function MetaPage({
   const dConv = compareOn ? deltaPct(cur.conv, prev.conv) : null;
 
   return (
-    <div className="space-y-5">
-      <PageToolbar label={`${range.label}${lastSyncLabel ? ` · Son güncelleme ${lastSyncLabel}` : ""}`} />
+    <BrandPage theme="meta" label={`${range.label}${lastSyncLabel ? ` · Son güncelleme ${lastSyncLabel}` : ""}`}>
 
       {unknown ? (
         <Notice>
@@ -483,6 +483,7 @@ export default async function MetaPage({
               neutral
               lastIsPartial={partialToday}
               variant="light"
+              color="var(--panel-meta)"
             />
             <CompareBarChart
               title={`Günlük ${resultLabel.toLowerCase()}`}
@@ -556,7 +557,7 @@ export default async function MetaPage({
           </PageSection>
 
           {hasFunnel ? (
-            <PanelCard title="Satın alma hunisi">
+            <PanelCard title="Satın alma hunisi" icon={Filter}>
               <div className="grid gap-3 sm:grid-cols-4">
                 {(
                   [
@@ -574,17 +575,17 @@ export default async function MetaPage({
                     1,
                   );
                   return (
-                    <div key={label}>
-                      <p className="text-[11px] text-zinc-500">{label}</p>
-                      <p className="mt-0.5 text-lg font-semibold tabular-nums text-zinc-900">
+                    <div key={label} className="rounded-xl bg-[var(--ads-soft)] px-4 py-3">
+                      <p className="text-[13px] text-zinc-600">{label}</p>
+                      <p className="mt-0.5 text-lg font-bold tabular-nums text-zinc-900">
                         {formatNumber(value)}
                       </p>
-                      <div className="mt-2 h-1.5 overflow-hidden rounded bg-zinc-100">
+                      <div className="mt-2 h-2 overflow-hidden rounded-full bg-white">
                         <div
-                          className="h-full rounded"
+                          className="h-full rounded-full"
                           style={{
                             width: `${Math.max(4, (value / max) * 100)}%`,
-                            background: META_COLOR,
+                            background: "var(--panel-meta)",
                           }}
                         />
                       </div>
@@ -604,6 +605,6 @@ export default async function MetaPage({
           ) : null}
         </>
       )}
-    </div>
+    </BrandPage>
   );
 }

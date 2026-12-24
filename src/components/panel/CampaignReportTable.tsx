@@ -200,7 +200,7 @@ export function CampaignReportTable({
 
   if (rows.length === 0) {
     return (
-      <p className="rounded-lg border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm text-zinc-600">
+      <p className="rounded-2xl border border-panel-border bg-panel-surface px-5 py-4 text-sm text-panel-fg-secondary shadow-panel">
         {empty}
       </p>
     );
@@ -256,13 +256,13 @@ export function CampaignReportTable({
             key={c.campaignId ?? c.campaign}
             className={flags.length ? "bg-amber-50/70" : undefined}
           >
-            <td className="font-medium text-panel-fg">
+            <td className="font-bold text-panel-fg">
               <span className="inline-flex flex-wrap items-center gap-1.5">
                 <span title={c.campaign}>{displayCampaignName(c.campaign)}</span>
                 {flags.map((f) => (
                   <span
                     key={f}
-                    className="inline-flex rounded-md border border-amber-300 bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900"
+                    className="inline-flex rounded-lg bg-orange-50 px-2 py-0.5 text-[11px] font-semibold text-orange-800"
                   >
                     {f}
                   </span>
@@ -288,7 +288,7 @@ export function CampaignReportTable({
                 delta={p ? deltaPct(c.clicks, p.clicks) : null}
               />
             </td>
-            <td className="num">{formatRate(cd.ctr)}</td>
+            <td className="num font-bold">{formatRate(cd.ctr)}</td>
             {splitOutcomes ? (
               <>
                 <td className="num">

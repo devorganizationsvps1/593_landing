@@ -5,7 +5,7 @@
  * Satır kapalıyken ana rakamlar, açılınca ayrıntı ve alt seviye görünür.
  */
 import { useMemo, useState, type ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Layers, Megaphone, TriangleAlert } from "lucide-react";
 import {
   leadOutcomes,
   pageAverageCost,
@@ -13,9 +13,8 @@ import {
   type CampaignReportRow,
 } from "@/components/panel/CampaignReportTable";
 import CreativeImage from "@/components/panel/CreativeImage";
-import { toolChip } from "@/components/panel/ds/buttons";
+import { accentChip, DeltaPill } from "@/components/panel/brand/parts";
 import { deltaPct } from "@/components/panel/ds/chart-theme";
-import { DeltaBadge } from "@/components/panel/ds/KPICard";
 import { formatLead, formatNumber, formatRate, formatTry } from "@/lib/panel/format";
 import { costPerLead, displayCampaignName } from "@/lib/panel/metrics/lead";
 import type { MockMetaAdPerformance, MockMetaAdsetPerformance } from "@/lib/panel/mock-data";
@@ -82,8 +81,8 @@ function buildTree(
 function Cell({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div>
-      <dt className="text-[11px] text-panel-fg-secondary">{label}</dt>
-      <dd className="mt-0.5 text-sm font-semibold tabular-nums text-panel-fg">{children}</dd>
+      <dt className="text-xs text-panel-fg-secondary">{label}</dt>
+      <dd className="mt-0.5 text-base font-bold tabular-nums text-panel-fg">{children}</dd>
     </div>
   );
 }
@@ -99,20 +98,22 @@ function outcomeParts(t: Totals): string | null {
 function Change({ cur, prev, invert, neutral }: { cur: number | null; prev: number | null; invert?: boolean; neutral?: boolean }) {
   const d = cur != null && prev != null ? deltaPct(cur, prev) : null;
   return d != null ? (
-    <span className="mt-1 block">
-      <DeltaBadge value={d} invert={invert} neutral={neutral} />
+    <span className="mt-1 flex">
+      <DeltaPill value={d} invert={invert} neutral={neutral} />
     </span>
   ) : null;
 }
 
 type Shared = { currency: string; ecommerce: boolean };
 
-/** Kampanya ve set satırı: solda ad, sağda dört ana rakam. */
+/** Kampanya ve set kartı: üstte ad ve durum, altta dört ana rakam. */
 function Row({
+  level,
   id,
   name,
   title,
   badges,
+  flags = [],
   sub,
   totals: t,
   prev,
@@ -121,10 +122,12 @@ function Row({
   ecommerce,
   children,
 }: Shared & {
+  level: "campaign" | "set";
   id: string;
   name: string;
   title?: string;
   badges?: ReactNode;
+  flags?: string[];
   sub?: string;
   totals: Totals;
   prev?: Totals | null;
@@ -132,6 +135,7 @@ function Row({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const Icon = level === "campaign" ? Megaphone : Layers;
   const result = resultOf(t, ecommerce);
   const prevResult = prev ? resultOf(prev, ecommerce) : null;
   const cost = costPerLead(t.spend, result);
@@ -139,25 +143,41 @@ function Row({
   const share = spendTotal > 0 ? (t.spend / spendTotal) * 100 : 0;
   const parts = ecommerce ? null : outcomeParts(t);
   return (
-    <li>
-      <div className="relative grid gap-3 px-4 py-4 pr-12 transition-colors hover:bg-panel-surface-muted/60 sm:px-5 sm:pr-14 lg:grid-cols-[minmax(0,1fr)_31rem] lg:gap-6">
-        <div className="min-w-0">
-          <button
-            type="button"
-            onClick={() => setOpen((v) => !v)}
-            aria-expanded={open}
-            aria-controls={id}
-            title={title}
-            className="block w-full text-left text-sm font-semibold text-panel-fg [overflow-wrap:anywhere] after:absolute after:inset-0"
+    <li
+      className={`overflow-hidden border border-panel-border bg-panel-surface ${level === "campaign" ? "rounded-2xl shadow-panel" : "rounded-xl"}`}
+    >
+      <div className="relative px-4 py-4 transition-colors hover:bg-zinc-50/70 sm:px-5">
+        <div className="flex items-start gap-3 pr-9">
+          <span
+            className="hidden size-12 shrink-0 items-center justify-center rounded-xl bg-[var(--ads-soft)] text-[var(--ads-accent)] sm:flex"
+            aria-hidden
           >
-            {name}
-          </button>
-          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-panel-fg-secondary">
+            <Icon className="size-6" strokeWidth={1.9} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={() => setOpen((v) => !v)}
+              aria-expanded={open}
+              aria-controls={id}
+              title={title}
+              className="block w-full text-left text-base font-bold leading-snug tracking-tight text-panel-fg [overflow-wrap:anywhere] after:absolute after:inset-0"
+            >
+              {name}
+            </button>
+            {sub ? <p className="mt-0.5 text-[13px] text-panel-fg-secondary">{sub}</p> : null}
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+            {flags.map((f) => (
+              <span key={f} className="inline-flex items-center gap-1 rounded-lg bg-orange-50 px-2 py-1 text-xs font-semibold text-orange-800">
+                <TriangleAlert className="size-3.5" strokeWidth={2.2} aria-hidden />
+                {f}
+              </span>
+            ))}
             {badges}
-            {sub}
           </div>
         </div>
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4 lg:text-right">
+        <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-4 sm:gap-x-0 sm:[&>div+div]:border-l sm:[&>div+div]:border-panel-border sm:[&>div+div]:pl-5">
           <Cell label="Harcama">
             {formatTry(t.spend, currency)}
             <span className="block text-xs font-normal text-panel-fg-secondary">
@@ -192,12 +212,12 @@ function Row({
         <ChevronDown
           aria-hidden
           strokeWidth={2}
-          className={`absolute right-4 top-4 size-5 text-panel-fg-muted transition-transform motion-reduce:transition-none sm:right-5 ${open ? "rotate-180" : ""}`}
+          className={`absolute right-4 top-5 size-5 text-panel-fg-muted transition-transform motion-reduce:transition-none sm:right-5 ${open ? "rotate-180" : ""}`}
         />
       </div>
       <div id={id} hidden={!open}>
         {open ? (
-          <div className="space-y-4 border-t border-panel-border bg-panel-surface-muted/50 px-3 py-4 sm:px-5">
+          <div className="space-y-4 border-t border-zinc-100 bg-zinc-50/70 px-3 py-4 sm:px-5">
             <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:flex sm:gap-x-12">
               <Cell label="Gösterim">
                 {formatNumber(t.impr)}
@@ -222,7 +242,7 @@ export function MetaAdCard({ ad, currency, ecommerce }: Shared & { ad: MockMetaA
   const result = resultOf(ad, ecommerce);
   const cost = costPerLead(ad.spend, result);
   return (
-    <li className="overflow-hidden rounded-panel-md border border-panel-border bg-panel-surface">
+    <li className="overflow-hidden rounded-xl border border-panel-border bg-panel-surface">
       <CreativeImage src={ad.imageUrl} fallback={ad.thumbnailUrl} href={ad.permalinkUrl} />
       <div className="p-3">
         <p className="line-clamp-2 text-xs font-semibold leading-snug text-panel-fg" title={ad.adName}>
@@ -248,7 +268,7 @@ export function MetaAdCard({ ad, currency, ecommerce }: Shared & { ad: MockMetaA
             href={ad.permalinkUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="mt-2 inline-block text-xs font-medium text-panel-meta hover:underline"
+            className="mt-2 inline-block text-xs font-semibold text-[var(--ads-accent)] hover:underline"
           >
             Yayında aç
           </a>
@@ -259,7 +279,7 @@ export function MetaAdCard({ ad, currency, ecommerce }: Shared & { ad: MockMetaA
 }
 
 function SubTitle({ children }: { children: ReactNode }) {
-  return <h4 className="mb-2 text-sm font-semibold text-panel-fg">{children}</h4>;
+  return <h4 className="mb-2 text-sm font-bold text-panel-fg">{children}</h4>;
 }
 
 const SORTS = [
@@ -306,7 +326,7 @@ export function MetaCampaignHierarchy({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {liveCount > 0 && liveCount < tree.length ? (
-          <button type="button" aria-pressed={liveOnly} onClick={() => setLiveOnly((v) => !v)} className={toolChip(liveOnly)}>
+          <button type="button" aria-pressed={liveOnly} onClick={() => setLiveOnly((v) => !v)} className={accentChip(liveOnly)}>
             Yalnızca yayındakiler ({liveCount})
           </button>
         ) : null}
@@ -318,7 +338,7 @@ export function MetaCampaignHierarchy({
               type="button"
               aria-pressed={sort === s.id}
               onClick={() => setSort(s.id)}
-              className={toolChip(sort === s.id)}
+              className={accentChip(sort === s.id)}
             >
               {s.id === "result" && ecommerce ? "Satış" : s.label}
             </button>
@@ -326,7 +346,7 @@ export function MetaCampaignHierarchy({
         </div>
       </div>
 
-      <ul className="divide-y divide-panel-border overflow-hidden rounded-panel-lg border border-panel-border bg-panel-surface shadow-panel">
+      <ul className="space-y-3">
         {rows.map((c) => {
           const key = c.campaignId ?? c.campaign;
           const adCount = c.sets.reduce((n, s) => n + s.ads.length, 0);
@@ -334,23 +354,18 @@ export function MetaCampaignHierarchy({
           return (
             <Row
               key={key}
+              level="campaign"
               id={`meta-campaign-${key}`}
               name={displayCampaignName(c.campaign) || c.campaign}
               title={c.campaign}
               badges={
-                <>
-                  <span
-                    className={`rounded-md px-1.5 py-0.5 font-medium ${c.live ? "bg-panel-ok-bg text-panel-ok" : "bg-panel-surface-muted text-panel-fg-secondary"}`}
-                  >
-                    {c.live ? "Yayında" : "Yayında değil"}
-                  </span>
-                  {c.flags.map((f) => (
-                    <span key={f} className="rounded-md bg-panel-warn-bg px-1.5 py-0.5 font-medium text-panel-warn">
-                      {f}
-                    </span>
-                  ))}
-                </>
+                <span
+                  className={`rounded-full px-2.5 py-1 text-xs font-semibold ${c.live ? "bg-emerald-50 text-emerald-700" : "bg-zinc-100 text-zinc-600"}`}
+                >
+                  {c.live ? "Yayında" : "Yayında değil"}
+                </span>
               }
+              flags={c.flags}
               sub={c.live ? `${c.sets.length} set, ${adCount} aktif reklam` : undefined}
               totals={c}
               prev={c.prev}
@@ -361,10 +376,11 @@ export function MetaCampaignHierarchy({
               {c.sets.length > 0 ? (
                 <div>
                   <SubTitle>Reklam setleri</SubTitle>
-                  <ul className="divide-y divide-panel-border overflow-hidden rounded-panel-md border border-panel-border bg-panel-surface">
+                  <ul className="space-y-2.5">
                     {c.sets.map((s) => (
                       <Row
                         key={s.adsetId}
+                        level="set"
                         id={`meta-set-${s.adsetId}`}
                         name={s.adsetName}
                         sub={`${s.ads.length} aktif reklam`}
