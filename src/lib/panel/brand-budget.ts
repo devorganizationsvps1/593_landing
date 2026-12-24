@@ -3,6 +3,7 @@ import { randomBytes } from "crypto";
 import { prisma } from "@/lib/db";
 import type { BudgetDailySpend } from "@/lib/panel/budget-pacing";
 import { getIstanbulTodayYmd } from "@/lib/date/now";
+import { sqlDate } from "@/lib/date/sql";
 import {
   addDaysYmd,
   formatYmdTr,
@@ -928,8 +929,8 @@ async function listDailySpend(
   to: string,
 ): Promise<BudgetDailySpend[]> {
   if (from > to) return [];
-  const fromDate = ymdToUtcDate(from);
-  const toDate = ymdToUtcDate(to);
+  const fromDate = sqlDate(from);
+  const toDate = sqlDate(to);
   return prisma.$queryRaw<BudgetDailySpend[]>`
     SELECT date, SUM(google)::float8 AS google, SUM(meta)::float8 AS meta
     FROM (
@@ -952,8 +953,8 @@ async function listMonthlySpend(
   from: string,
   to: string,
 ): Promise<Array<{ month: string; google: number; meta: number }>> {
-  const fromDate = ymdToUtcDate(from);
-  const toDate = ymdToUtcDate(to);
+  const fromDate = sqlDate(from);
+  const toDate = sqlDate(to);
   return prisma.$queryRaw<Array<{ month: string; google: number; meta: number }>>`
     SELECT month, SUM(google)::float8 AS google, SUM(meta)::float8 AS meta
     FROM (

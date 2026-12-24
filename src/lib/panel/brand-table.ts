@@ -7,6 +7,7 @@ import {
   type SetupCheckRow,
 } from "@/lib/panel/setup-checks";
 import { getIstanbulTodayYmd } from "@/lib/date/now";
+import { sqlDate } from "@/lib/date/sql";
 import { ymdToUtcDate } from "@/lib/date/tr";
 import { currentBudgetMonth, endOfMonthYmd } from "@/lib/panel/brand-budget";
 import {
@@ -17,9 +18,9 @@ import {
 } from "@/lib/panel/budget-pacing";
 import { listAgencyBrands } from "@/lib/panel/data";
 import { resolveAdsCustomerId } from "@/lib/panel/google-ads-customer-map";
-import { hourlyDateFor } from "@/lib/panel/hourly-sync";
 import { withoutDisabledJobs } from "@/lib/panel/integrations";
 import { resolveMetaAccountId } from "@/lib/panel/meta-ad-account-map";
+import { freshHourlyProviders, isSpendKnown } from "@/lib/panel/today-spend";
 // Hook değil — rules-of-hooks yanlış alarmını önlemek için takma ad.
 import { useMockPanelData as isMockPanelData } from "@/lib/integrations/tokens";
 
@@ -55,6 +56,7 @@ export type BrandTableRow = {
   setupChecks: SetupCheckRow[];
   currency: string;
   planned: number | null;
+  /** Hiçbir kanalın `known` değeri yoksa 0 "veri yok" demektir. */
   spent: number;
   paceStatus: BudgetPaceStatus;
   /** Ay sonu tahmini / plan (yüzde). */
@@ -64,10 +66,13 @@ export type BrandTableRow = {
   avgDaily: number | null;
   recommendedDaily: number | null;
   projected: number | null;
-  /** Kanal kırılımı — plan yalnızca marka seviyesinde kanal payı girildiyse. */
+  /**
+   * Kanal kırılımı — plan yalnızca marka seviyesinde kanal payı girildiyse.
+   * known=false: kanalın bu ay harcama verisi alınamadı (0 değil).
+   */
   channels: {
-    meta: { spent: number; planned: number | null };
-    google: { spent: number; planned: number | null };
+    meta: { spent: number; planned: number | null; known: boolean };
+    google: { spent: number; planned: number | null; known: boolean };
   };
   /** Ay başından bugüne günlük harcama (eksik günler 0). */
   daily: DailySpend[];
@@ -202,8 +207,8 @@ export async function loadBrandTable(opts: {
   );
   const cards = await listAgencyBrands(opts);
   const emptyChannels = () => ({
-    meta: { spent: 0, planned: null },
-    google: { spent: 0, planned: null },
+    meta: { spent: 0, planned: null, known: false },
+    google: { spent: 0, planned: null, known: false },
   });
 
   if (isMockPanelData()) {
@@ -276,8 +281,8 @@ export async function loadBrandTable(opts: {
     },
   });
   const ids = tenants.map((t) => t.id);
-  const monthStart = ymdToUtcDate(`${month}-01`);
-  const monthEnd = ymdToUtcDate(endOfMonthYmd(month));
+  const monthStart = sqlDate(`${month}-01`);
+  const monthEnd = sqlDate(endOfMonthYmd(month));
 
   const [budgets, campaignBudgets, spendRows, lastSpendRows, hourlyRows, healthRows] = ids.length
     ? await Promise.all([
@@ -382,20 +387,7 @@ export async function loadBrandTable(opts: {
     const planned = brandMonthly ?? (channel || campaignBy.get(t.id) || null);
 
     const byDate = dailyBy.get(t.id);
-    const todayStart = Date.parse(`${today}T00:00:00+03:00`);
-    // Hesap saat dilimi İstanbul'dan farklı bir güne düşüyorsa saatlik satırlar
-    // başka tarihe yazılır — o sağlayıcı için bugün günlük tablodan okunur.
-    const hourlyOk = new Set(
-      t.syncJobs
-        .filter(
-          (j) =>
-            j.service === "hourly" &&
-            j.lastSuccessAt &&
-            j.lastSuccessAt.getTime() >= todayStart &&
-            hourlyDateFor(t, j.provider) === today,
-        )
-        .map((j) => j.provider),
-    );
+    const hourlyOk = freshHourlyProviders(t, today);
     hourlyOkBy.set(t.id, hourlyOk);
     const hourMap = hourlyBy.get(t.id);
     const hourly: HourlyPoint[] = hourMap
@@ -435,6 +427,10 @@ export async function loadBrandTable(opts: {
         !t.disabledIntegrations.includes("google_ads") && Boolean(resolveAdsCustomerId(t)),
       ),
     };
+    const spendKnown = (p: "meta" | "google", spent: number) =>
+      spent > 0 ||
+      (todayByProvider[p].state !== "n/a" &&
+        isSpendKnown(t.syncJobs, p, { hasRows: false, hasHourly: hourlyOk.has(p) }));
     const pacing = computeBudgetPacing({
       planned,
       spent: spentMeta + spentGoogle,
@@ -603,10 +599,12 @@ export async function loadBrandTable(opts: {
         meta: {
           spent: spentMeta,
           planned: b?.metaBudget != null ? Number(b.metaBudget) : null,
+          known: spendKnown("meta", spentMeta),
         },
         google: {
           spent: spentGoogle,
           planned: b?.googleBudget != null ? Number(b.googleBudget) : null,
+          known: spendKnown("google", spentGoogle),
         },
       },
       daily,

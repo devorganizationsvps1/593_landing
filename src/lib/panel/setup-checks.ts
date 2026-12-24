@@ -65,6 +65,11 @@ const CHECK_INTEGRATION: Record<SetupCheckKey, string[]> = {
   google_ads_conversion: ["google_ads"],
 };
 
+/** Markada çalışması beklenen kontroller; platformu kapalı olanlar düşer. */
+export function expectedSetupChecks(disabled: readonly string[]): SetupCheckKey[] {
+  return SETUP_CHECK_KEYS.filter((key) => !CHECK_INTEGRATION[key].every((i) => disabled.includes(i)));
+}
+
 function hasUtm(s: string | null | undefined): boolean {
   return Boolean(s && /utm_(source|medium|campaign)/i.test(s));
 }
@@ -354,8 +359,8 @@ export async function runSetupChecks(tenantId: string): Promise<void> {
   });
   if (!t) return;
   const off = new Set(t.disabledIntegrations);
-  const skip = (key: SetupCheckKey) =>
-    CHECK_INTEGRATION[key].every((i) => off.has(i));
+  const expected = expectedSetupChecks(t.disabledIntegrations);
+  const skip = (key: SetupCheckKey) => !expected.includes(key);
 
   // Platformu kapalı kontroller listeden düşer.
   const skipped = SETUP_CHECK_KEYS.filter(skip);
@@ -434,7 +439,7 @@ export type SetupCheckRow = {
   checkedAt: string;
 };
 
-/** Marka başına kontrol listesi (sabit sırada; olmayan anahtar "unknown"). */
+/** Marka başına kontrol listesi (sabit sırada; hiç çalışmamış kontrol listede yoktur). */
 export async function loadSetupChecks(
   tenantIds: string[],
 ): Promise<Map<string, SetupCheckRow[]>> {

@@ -3,6 +3,7 @@ import type {
   AccountHealthResult,
   HourlyRow,
 } from "@/lib/integrations/meta/hourly";
+import type { GoogleCampaignStatus } from "@/lib/panel/campaign-status";
 
 /** Hesap seviyesi tek gün, saat kırılımı (Google Ads hesap saat dilimi). */
 export async function fetchGoogleHourlySpend(opts: {
@@ -38,6 +39,26 @@ const CUSTOMER_STATUS: Record<string, string> = {
   CLOSED: "Hesap kapalı",
 };
 
+/** Kaldırılmamış kampanyaların platform durumu; panel "aktif kampanya" sayısını buradan okur. */
+async function fetchGoogleCampaignStatuses(
+  customerId: string,
+): Promise<GoogleCampaignStatus[]> {
+  const { json } = await adsSearch({
+    customerId,
+    query: `SELECT campaign.id, campaign.name, campaign.status, campaign.primary_status
+            FROM campaign
+            WHERE campaign.status != 'REMOVED'`,
+  });
+  return (json.results ?? []).flatMap((r) => {
+    const c = (r as {
+      campaign?: { id?: string; name?: string; status?: string; primaryStatus?: string };
+    }).campaign;
+    return c?.id
+      ? [{ id: c.id, name: c.name ?? c.id, status: c.status ?? "", primaryStatus: c.primaryStatus ?? null }]
+      : [];
+  });
+}
+
 /**
  * Hesap + faturalama durumu: müşteri durumu, onaylı billing setup,
  * hesap bütçesi (limit doldu / süresi bitti).
@@ -45,7 +66,7 @@ const CUSTOMER_STATUS: Record<string, string> = {
 export async function fetchGoogleAccountHealth(
   customerId: string,
 ): Promise<AccountHealthResult> {
-  const [customerRes, setupRes, budgetRes, campaignsRes] = await Promise.all([
+  const [customerRes, setupRes, budgetRes, campaigns] = await Promise.all([
     adsSearch({ customerId, query: "SELECT customer.status FROM customer LIMIT 1" }),
     adsSearch({ customerId, query: "SELECT billing_setup.status FROM billing_setup" }),
     adsSearch({
@@ -58,11 +79,8 @@ export async function fetchGoogleAccountHealth(
                      account_budget.approved_end_time_type
               FROM account_budget`,
     }),
-    // Harcama yoksa sebep: "Aktif kampanya yok" — sorgu düşerse bilinmiyor kalır.
-    adsSearch({
-      customerId,
-      query: "SELECT campaign.id FROM campaign WHERE campaign.status = 'ENABLED'",
-    }).catch(() => null),
+    // Kampanya durumları (salt okunur) — sorgu düşerse bilinmiyor kalır.
+    fetchGoogleCampaignStatuses(customerId).catch(() => null),
   ]);
 
   const status =
@@ -84,14 +102,15 @@ export async function fetchGoogleAccountHealth(
     }).accountBudget ?? {};
     return b;
   });
-  const enabledCampaigns = campaignsRes
-    ? (campaignsRes.json.results ?? []).length
+  const enabledCampaigns = campaigns
+    ? campaigns.filter((c) => c.status === "ENABLED").length
     : null;
   const raw = {
     customerStatus: status,
     billingSetups: setups,
     accountBudgets: budgets,
     enabledCampaigns,
+    ...(campaigns ? { campaigns } : {}),
   };
 
   if (status && CUSTOMER_STATUS[status]) {

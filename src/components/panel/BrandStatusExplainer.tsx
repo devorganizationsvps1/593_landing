@@ -67,7 +67,7 @@ export default function BrandStatusExplainer({
     .map((a) => ({
       tone: ALERT_TONE[a.severity]!,
       text: a.message!,
-      fix: "Aşağıdaki Uyarılar bölümünden sorumlu atayın veya çözüldü olarak işaretleyin.",
+      fix: "Uyarılar sekmesinden sorumlu atayın veya çözüldü olarak işaretleyin.",
     }));
 
   const issueChannels = channels

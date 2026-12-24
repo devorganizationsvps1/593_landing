@@ -1,6 +1,8 @@
 "use client";
 
 import DatePicker from "@/components/panel/ds/DatePicker";
+import SelectBox from "@/components/panel/ds/SelectBox";
+import { ArrowLeftRight, CalendarDays } from "lucide-react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useId, useState } from "react";
 import {
@@ -24,11 +26,14 @@ export default function PeriodFilterBar({
   label,
   showCompare = true,
   defaultCompare = false,
+  boxed = false,
 }: {
   label?: string;
   showCompare?: boolean;
   /** true ise parametre yokken karşılaştırma açıktır; kapatmak compare=0 yazar. */
   defaultCompare?: boolean;
+  /** İkonlu, büyük seçim kutuları (Meta / Google kontrol). */
+  boxed?: boolean;
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -78,11 +83,72 @@ export default function PeriodFilterBar({
     });
   }
 
+  function pickPeriod(v: string) {
+    if (v === "custom") {
+      setCustomOpen(true);
+      return;
+    }
+    setCustomOpen(false);
+    const preset = PRESETS.find((p) => p.period === v);
+    if (preset) go(preset.period, preset.label);
+  }
+
+  const customLabel = boxed
+    ? "inline-flex"
+    : "text-[10px] font-medium uppercase tracking-wide text-zinc-500";
+  const customField = boxed
+    ? "h-11 w-44 rounded-xl border border-zinc-200 bg-white px-3.5 text-sm font-medium text-zinc-900 shadow-panel"
+    : "mt-0.5 w-40 rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-800";
+
+  const periodOptions = (
+    <>
+      {PRESETS.map((p) => (
+        <option key={p.period} value={p.period}>
+          {p.label}
+        </option>
+      ))}
+      <option value="custom">Özel aralık…</option>
+    </>
+  );
+  const compareOptions = (
+    <>
+      <option value="off">Karşılaştırma yok</option>
+      <option value="prev">Önceki dönem</option>
+    </>
+  );
+
   return (
     <div
-      className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between"
+      className={`flex flex-col gap-2 sm:flex-row sm:flex-wrap ${boxed ? "sm:items-center" : "sm:items-end"} sm:justify-between`}
       aria-busy={busy}
     >
+      {boxed ? (
+        <div className="flex flex-wrap items-center gap-2.5">
+          <SelectBox
+            icon={CalendarDays}
+            aria-label="Dönem"
+            className="w-52"
+            disabled={busy}
+            value={active}
+            onChange={(e) => pickPeriod(e.target.value)}
+          >
+            {periodOptions}
+          </SelectBox>
+          {showCompare ? (
+            <SelectBox
+              icon={ArrowLeftRight}
+              aria-label="Karşılaştırma"
+              className="w-56"
+              disabled={busy}
+              value={compareOn ? "prev" : "off"}
+              onChange={(e) => setCompare(e.target.value === "prev")}
+            >
+              {compareOptions}
+            </SelectBox>
+          ) : null}
+          {busy ? <PeriodSpinner /> : null}
+        </div>
+      ) : (
       <div className="flex flex-wrap items-end gap-2">
         <label
           htmlFor={selectId}
@@ -93,24 +159,10 @@ export default function PeriodFilterBar({
             id={selectId}
             disabled={busy}
             value={active === "custom" ? "custom" : active}
-            onChange={(e) => {
-              const v = e.target.value;
-              if (v === "custom") {
-                setCustomOpen(true);
-                return;
-              }
-              setCustomOpen(false);
-              const preset = PRESETS.find((p) => p.period === v);
-              if (preset) go(preset.period, preset.label);
-            }}
+            onChange={(e) => pickPeriod(e.target.value)}
             className="mt-0.5 block min-w-[11rem] rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-800 outline-none focus:border-[#e91825]/40 focus:ring-2 focus:ring-[#e91825]/15"
           >
-            {PRESETS.map((p) => (
-              <option key={p.period} value={p.period}>
-                {p.label}
-              </option>
-            ))}
-            <option value="custom">Özel aralık…</option>
+            {periodOptions}
           </select>
         </label>
 
@@ -123,8 +175,7 @@ export default function PeriodFilterBar({
               onChange={(e) => setCompare(e.target.value === "prev")}
               className="mt-0.5 block min-w-[12rem] rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-800 outline-none focus:border-[#e91825]/40 focus:ring-2 focus:ring-[#e91825]/15"
             >
-              <option value="off">Karşılaştırma yok</option>
-              <option value="prev">Önceki dönem</option>
+              {compareOptions}
             </select>
           </label>
         ) : null}
@@ -136,6 +187,7 @@ export default function PeriodFilterBar({
           </span>
         ) : null}
       </div>
+      )}
 
       {customOpen || active === "custom" ? (
         <form
@@ -149,26 +201,32 @@ export default function PeriodFilterBar({
             go("custom", "Özel aralık", { start: s, end: en });
           }}
         >
-          <label className="text-[10px] font-medium uppercase tracking-wide text-zinc-500">
-            Başlangıç
+          <label className={customLabel}>
+            <span className={boxed ? "sr-only" : undefined}>Başlangıç</span>
             <DatePicker
               name="start"
               defaultValue={active === "custom" ? start : ""}
-              className="mt-0.5 w-40 rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-800"
+              placeholder={boxed ? "Başlangıç" : undefined}
+              className={customField}
             />
           </label>
-          <label className="text-[10px] font-medium uppercase tracking-wide text-zinc-500">
-            Bitiş
+          <label className={customLabel}>
+            <span className={boxed ? "sr-only" : undefined}>Bitiş</span>
             <DatePicker
               name="end"
               defaultValue={active === "custom" ? end : ""}
-              className="mt-0.5 w-40 rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-800"
+              placeholder={boxed ? "Bitiş" : undefined}
+              className={customField}
             />
           </label>
           <button
             type="submit"
             disabled={busy}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#e91825]/40 bg-[#e91825]/10 px-2.5 py-1 text-xs font-medium text-[#e91825] disabled:opacity-60"
+            className={
+              boxed
+                ? "h-11 rounded-xl border border-zinc-200 bg-white px-4 text-sm font-semibold text-zinc-900 shadow-panel transition hover:border-zinc-300 disabled:opacity-60"
+                : "inline-flex items-center gap-1.5 rounded-md border border-[#e91825]/40 bg-[#e91825]/10 px-2.5 py-1 text-xs font-medium text-[#e91825] disabled:opacity-60"
+            }
           >
             Uygula
           </button>

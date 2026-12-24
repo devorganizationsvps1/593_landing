@@ -527,7 +527,7 @@ export default function AgencyBrandTable({
         </span>
       </div>
 
-      <div className="overflow-x-auto rounded-2xl border border-zinc-200 bg-zinc-50 px-2 pb-2">
+      <div className="relative overflow-x-auto rounded-2xl border border-zinc-200 bg-zinc-50 px-2 pb-2">
         <table className="w-full min-w-[980px] border-separate border-spacing-0 text-sm">
           <thead className="bg-zinc-50 text-xs text-zinc-600 [&_th]:border-b [&_th]:border-zinc-200">
             <tr>
@@ -764,6 +764,7 @@ function budgetChannels(r: BrandTableRow) {
 function BudgetMeter({ row: r }: { row: BrandTableRow }) {
   const pct = budgetPct(r);
   const channels = budgetChannels(r);
+  const spendKnown = r.channels.meta.known || r.channels.google.known;
   const channelLines = (
     <ul className="mt-2 space-y-1.5">
       {channels.map((c) => {
@@ -774,7 +775,9 @@ function BudgetMeter({ row: r }: { row: BrandTableRow }) {
             className="flex items-center gap-1.5 text-xs whitespace-nowrap tabular-nums"
           >
             <PlatformBadge platform={c.key} />
-            <span className="font-semibold text-[#141111]">{compactTry(c.spent, r.currency)}</span>
+            <span className="font-semibold text-[#141111]">
+              {c.known ? compactTry(c.spent, r.currency) : "Veri yok"}
+            </span>
             {c.planned ? (
               <span className="truncate text-zinc-400">
                 / {compactTry(c.planned, r.currency)} · %{cPct}
@@ -790,7 +793,7 @@ function BudgetMeter({ row: r }: { row: BrandTableRow }) {
     return (
       <div>
         <p className="text-sm font-medium text-[#141111] tabular-nums">
-          {formatTry(r.spent, r.currency)}
+          {spendKnown ? formatTry(r.spent, r.currency) : "Veri yok"}
         </p>
         <p className="text-xs text-zinc-400">Plan yok</p>
         {channels.length > 1 ? channelLines : null}
@@ -823,10 +826,11 @@ function BudgetMeter({ row: r }: { row: BrandTableRow }) {
     >
       <div className="flex items-baseline justify-between gap-2 whitespace-nowrap">
         <span className="text-sm font-semibold text-[#141111] tabular-nums">
-          {compactTry(r.spent, r.currency)}
+          {spendKnown ? compactTry(r.spent, r.currency) : "Veri yok"}
         </span>
         <span className="text-xs text-zinc-500 tabular-nums">
-          / {compactTry(r.planned, r.currency)} · %{Math.round(pct ?? 0)}
+          / {compactTry(r.planned, r.currency)}
+          {spendKnown ? ` · %${Math.round(pct ?? 0)}` : ""}
         </span>
       </div>
       <div className="relative mt-1.5 flex h-2 w-full gap-[2px] rounded-full bg-zinc-100">

@@ -15,6 +15,7 @@ import { resolveAlert, upsertOpenAlert } from "@/lib/panel/alerts-engine";
 import { resolveAdsCustomerId } from "@/lib/panel/google-ads-customer-map";
 import { resolveMetaAccountId } from "@/lib/panel/meta-ad-account-map";
 import { runSynced } from "@/lib/panel/sync-job";
+import { accountToday } from "@/lib/panel/today-spend";
 
 /** Saatlik satırlar bu kadar gün tutulur (grafik yalnızca bugünü kullanır). */
 const HOURLY_RETENTION_DAYS = 14;
@@ -49,20 +50,6 @@ async function saveHourly(opts: {
       })),
     }),
   ]);
-}
-
-/**
- * Saatlik çekimin "bugün"ü — Meta marka saat diliminde, Google Ads hesap
- * saat diliminde. Tablo da aynı tarihle okur; İstanbul'dan farklıysa saatlik
- * veri İstanbul bugününe yazılmaz.
- */
-export function hourlyDateFor(
-  tenant: { timezone: string; mapping?: { adsTimezone?: string | null } | null },
-  provider: Provider,
-): string {
-  return ymdInTimeZone(
-    provider === "google" ? (tenant.mapping?.adsTimezone ?? tenant.timezone) : tenant.timezone,
-  );
 }
 
 const PROVIDER_LABEL: Record<Provider, string> = { meta: "Meta", google: "Google Ads" };
@@ -149,7 +136,7 @@ export async function runHourlySync(opts?: {
     const off = new Set(t.disabledIntegrations);
     const metaAccountId = off.has("meta") ? null : resolveMetaAccountId(t);
     if (metaAccountId) {
-      const date = hourlyDateFor(t, "meta");
+      const date = accountToday(t, "meta");
       record(
         t.slug,
         "meta_hourly",
@@ -176,7 +163,7 @@ export async function runHourlySync(opts?: {
 
     const customerId = off.has("google_ads") ? null : resolveAdsCustomerId(t);
     if (customerId) {
-      const date = hourlyDateFor(t, "google");
+      const date = accountToday(t, "google");
       record(
         t.slug,
         "google_hourly",

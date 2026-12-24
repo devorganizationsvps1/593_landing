@@ -6,11 +6,13 @@
  * Alt seviyeye "4 set" bağlantısıyla geçilir.
  */
 import { useMemo, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, ExternalLink, Folder, LayoutGrid } from "lucide-react";
-import { Card, dash, Delta, pct, unitMoney } from "@/components/panel/ads-control/ControlParts";
+import { ChevronDown, ChevronRight, ExternalLink, FileText, Folder, Globe, Image as ImageIcon, LayoutGrid, Megaphone, MessageCircle } from "lucide-react";
+import { SocialIcon } from "@/components/panel/ds/social-icons";
+import { Card, dash, Delta, pct, STACK, unitMoney } from "@/components/panel/ads-control/ControlParts";
 import {
   DECISION_CLASS,
   FindingBlock,
+  WarnPill,
   dashOr,
   metaAdsUrl,
 } from "@/components/panel/ads-control/ControlUi";
@@ -423,7 +425,7 @@ function RowDetail({ row: r, level, shared }: { row: Row; level: MetaLevel; shar
             href={url}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 font-semibold text-[#0866FF] hover:underline"
+            className="inline-flex items-center gap-1 font-semibold text-[var(--ads-accent)] hover:underline"
           >
             Meta&apos;da aç
             <ExternalLink className="size-3.5" aria-hidden />
@@ -439,6 +441,32 @@ function LevelIcon({ level }: { level: "campaign" | "adset" }) {
   return <Icon className="size-4 shrink-0 text-zinc-500" strokeWidth={2} aria-hidden />;
 }
 
+/** Kampanyanın götürdüğü yere göre simge kutusu. */
+function DestinationTile({ row: r }: { row: Row }) {
+  const base = "flex size-12 shrink-0 items-center justify-center rounded-xl";
+  if (r.destination === "profile" && !r.structure.mixed) {
+    return (
+      <span className={`${base} bg-orange-50 text-orange-600`} aria-hidden>
+        <SocialIcon platform="instagram" className="size-6" />
+      </span>
+    );
+  }
+  const Icon = r.structure.mixed
+    ? Megaphone
+    : r.destination === "messaging"
+      ? MessageCircle
+      : r.destination === "form"
+        ? FileText
+        : r.destination === "website"
+          ? Globe
+          : Megaphone;
+  return (
+    <span className={`${base} bg-[var(--ads-soft)] text-[var(--ads-accent)]`} aria-hidden>
+      <Icon className="size-6" strokeWidth={1.9} />
+    </span>
+  );
+}
+
 function Thumb({ row }: { row: Row }) {
   return row.thumbnailUrl ? (
     // eslint-disable-next-line @next/next/no-img-element
@@ -452,16 +480,16 @@ function Thumb({ row }: { row: Row }) {
 
 /** Geniş kartta tek satır tablo; dar kartta etiketli kutular. */
 const GRID =
-  "grid grid-cols-2 gap-x-4 gap-y-3 @4xl:grid-cols-[minmax(0,1fr)_5.5rem_6rem_6rem_7.5rem_6.5rem_5.5rem] @4xl:items-center @4xl:gap-x-3";
+  "grid grid-cols-2 gap-x-4 gap-y-3 @4xl:grid-cols-[minmax(0,1fr)_8.5rem_6rem_6rem_7rem_6rem_5.5rem] @4xl:items-center @4xl:gap-x-3";
 
 type Labels = { result: string | null; yield: string | null };
 
 function TableHead({ level, labels }: { level: MetaLevel; labels: Labels }) {
   const right = "text-right";
   return (
-    <div aria-hidden className={`${GRID} hidden border-b border-zinc-200 py-2.5 pl-5 pr-12 text-xs text-zinc-500 @4xl:grid`}>
+    <div aria-hidden className={`${GRID} hidden border-b border-zinc-200 bg-zinc-50 py-2.5 pl-5 pr-12 text-xs font-medium text-zinc-600 @4xl:grid`}>
       <span>{LEVEL_NAME[level]}</span>
-      <span>{level === "campaign" ? "Karar" : "Durum"}</span>
+      <span>Durum</span>
       <span className={right}>Harcama</span>
       <span className={right}>{labels.result ?? "Sonuç"}</span>
       <span className={right}>{labels.yield ?? "Sonuç maliyeti"}</span>
@@ -475,7 +503,7 @@ function Figure({ label, pinned, children }: { label: string; /** Etiket geniş 
   return (
     <div className="@4xl:text-right">
       <p className={`text-[11px] text-zinc-500 ${pinned ? "" : "@4xl:sr-only"}`}>{label}</p>
-      <div className="text-sm font-semibold tabular-nums text-zinc-900">{children}</div>
+      <div className={`text-sm font-bold tabular-nums text-zinc-900 @4xl:items-end ${STACK}`}>{children}</div>
     </div>
   );
 }
@@ -512,29 +540,13 @@ function EntityRow({
   const flagged = children.filter((x) => !isOff(x) && warningCount(x) > 0).length;
   const pad = ["pl-4 sm:pl-5", "pl-4 sm:pl-10", "pl-4 sm:pl-14"][indent];
 
-  return (
-    <li>
-      <div
-        className={`${GRID} relative py-3.5 pr-12 transition-colors hover:bg-zinc-50 ${pad} ${open ? "bg-zinc-50" : ""}`}
-      >
-        <div className="col-span-2 flex min-w-0 items-center gap-3 @4xl:col-span-1">
-          {level === "ad" ? <Thumb row={r} /> : <LevelIcon level={level} />}
-          <div className="min-w-0 flex-1">
-            <button
-              type="button"
-              onClick={() => setOpen((v) => !v)}
-              aria-expanded={open}
-              aria-controls={detailId}
-              className={`block w-full text-left text-sm font-semibold [overflow-wrap:anywhere] after:absolute after:inset-0 ${off ? "text-zinc-500" : "text-zinc-900"}`}
-            >
-              {dashOr(r.name)}
-            </button>
+  const subline = (
             <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-zinc-500">
               {level !== "ad" && children.length > 0 ? (
                 <button
                   type="button"
                   onClick={() => shared.onDrill(level, r.id)}
-                  className="relative z-10 -my-1 inline-flex items-center gap-0.5 py-1 font-medium text-[#0866FF] hover:underline"
+                  className="relative z-10 -my-1 inline-flex items-center gap-0.5 py-1 font-medium text-[var(--ads-accent)] hover:underline"
                 >
                   {children.length} {level === "campaign" ? "set" : "reklam"}
                   {flagged > 0 ? `, ${flagged} uyarılı` : ""}
@@ -547,49 +559,128 @@ function EntityRow({
               {badge?.warn ? <span className="font-medium text-amber-800">{badge.label}</span> : null}
               {r.learning ? <span>Öğreniyor</span> : null}
             </div>
-          </div>
-        </div>
-        <div>
-          <span className="sr-only">{level === "campaign" ? "Karar: " : "Durum: "}</span>
-          {off ? (
-            <span className="text-xs text-zinc-500">{badge?.label}</span>
+  );
+  const status = off ? (
+            <span className="inline-flex whitespace-nowrap rounded-full bg-zinc-200/80 px-3 py-1 text-xs font-semibold text-zinc-700">{badge?.label}</span>
           ) : (
             <span
-              className={`inline-flex rounded-md px-2 py-0.5 text-xs font-semibold ring-1 ${r.decision ? DECISION_CLASS[r.decision] : VERDICT_CLASS[r.assessment.verdict]}`}
+              className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ring-1 ${r.decision ? DECISION_CLASS[r.decision] : VERDICT_CLASS[r.assessment.verdict]}`}
             >
               {r.decision ? DECISION_LABEL[r.decision] : VERDICT_LABEL[r.assessment.verdict]}
             </span>
-          )}
+          );
+  const shareNote =
+    share < 99.5 ? (
+      <span className="block text-[11px] font-normal text-zinc-500">
+        {level === "campaign" ? "toplamın" : level === "adset" ? "kampanyanın" : "setin"} %{formatNumber(share, 0)}
+      </span>
+    ) : null;
+  const detail = (box: string) => (
+    <div id={detailId} hidden={!open}>
+      {open ? (
+        <div className={`border-t border-zinc-100 bg-zinc-50 py-4 pr-4 sm:pr-5 ${box}`}>
+          <RowDetail row={r} level={level} shared={shared} />
+        </div>
+      ) : null}
+    </div>
+  );
+
+  if (level === "campaign") {
+    const figures: Array<{ label: string; value: ReactNode }> = [
+      { label: "Harcama", value: <>{formatTry(r.totals.spend, currency)}{shareNote}</> },
+      { label: out.resultLabel, value: out.resultValue },
+      { label: out.yieldLabel, value: <>{out.yieldValue}<YieldDelta row={r} out={out} /></> },
+      { label: "CTR", value: <>{pct(r.metrics.ctrEff)}<Delta cur={r.metrics.ctrEff} prev={r.prevMetrics?.ctrEff ?? null} /></> },
+    ];
+    return (
+      <li className="overflow-hidden rounded-2xl border border-zinc-200 bg-white">
+        <div className={`relative p-4 transition-colors hover:bg-zinc-50/70 ${open ? "bg-zinc-50/70" : ""}`}>
+          <div className="flex items-start gap-3.5 pr-8">
+            <DestinationTile row={r} />
+            <div className="flex-1">
+              <button
+                type="button"
+                onClick={() => setOpen((v) => !v)}
+                aria-expanded={open}
+                aria-controls={detailId}
+                className="block w-full text-left text-base font-bold tracking-tight text-zinc-900 [overflow-wrap:anywhere] after:absolute after:inset-0"
+              >
+                {dashOr(r.name)}
+              </button>
+              {subline}
+            </div>
+            <span className="shrink-0">
+              <span className="sr-only">Karar: </span>
+              {status}
+            </span>
+          </div>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+            <dl className="grid flex-1 grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4 sm:gap-x-0 sm:divide-x sm:divide-zinc-200">
+              {figures.map((x) => (
+                <div key={x.label} className="sm:px-5 sm:first:pl-0">
+                  <dt className="text-xs text-zinc-600">{x.label}</dt>
+                  <dd className={`mt-0.5 text-base font-bold tabular-nums text-zinc-900 ${STACK}`}>{x.value}</dd>
+                </div>
+              ))}
+            </dl>
+            {warnings > 0 ? (
+              <WarnPill critical={critical}>{warnings} {critical ? "kritik" : "uyarı"}</WarnPill>
+            ) : (
+              <span className="text-xs text-zinc-500">Teşhis yok</span>
+            )}
+          </div>
+          <ChevronDown
+            aria-hidden
+            strokeWidth={2}
+            className={`absolute right-4 top-5 size-5 text-zinc-400 transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
+          />
+        </div>
+        {detail("pl-4 sm:pl-5")}
+      </li>
+    );
+  }
+
+  return (
+    <li>
+      <div
+        className={`${GRID} relative py-3.5 pr-12 transition-colors hover:bg-zinc-50 ${pad} ${open ? "bg-zinc-50" : ""}`}
+      >
+        <div className="col-span-2 flex min-w-0 items-center gap-3 @4xl:col-span-1">
+          {level === "ad" ? <Thumb row={r} /> : <LevelIcon level="adset" />}
+          <div className="min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={() => setOpen((v) => !v)}
+              aria-expanded={open}
+              aria-controls={detailId}
+              className={`block w-full text-left text-sm font-semibold [overflow-wrap:anywhere] after:absolute after:inset-0 ${off ? "text-zinc-500" : "text-zinc-900"}`}
+            >
+              {dashOr(r.name)}
+            </button>
+            {subline}
+          </div>
+        </div>
+        <div>
+          <span className="sr-only">Durum: </span>
+          {status}
         </div>
         <Figure label="Harcama">
           {formatTry(r.totals.spend, currency)}
-          {share < 99.5 ? (
-            <span className="block text-[11px] font-normal text-zinc-500">
-              {level === "campaign" ? "toplamın" : level === "adset" ? "kampanyanın" : "setin"} %{formatNumber(share, 0)}
-            </span>
-          ) : null}
+          {shareNote}
         </Figure>
         <Figure label={out.resultLabel} pinned={labels.result == null}>{out.resultValue}</Figure>
         <Figure label={out.yieldLabel} pinned={labels.yield == null}>
-          <span className="whitespace-nowrap">
-            {out.yieldValue}
-            <YieldDelta row={r} out={out} />
-          </span>
+          {out.yieldValue}
+          <YieldDelta row={r} out={out} />
         </Figure>
         <Figure label="CTR">
-          <span className="whitespace-nowrap">
-            {pct(r.metrics.ctrEff)}
-            <Delta cur={r.metrics.ctrEff} prev={r.prevMetrics?.ctrEff ?? null} />
-          </span>
+          {pct(r.metrics.ctrEff)}
+          <Delta cur={r.metrics.ctrEff} prev={r.prevMetrics?.ctrEff ?? null} />
         </Figure>
         <div className="@4xl:text-right">
           <p className="text-[11px] text-zinc-500 @4xl:sr-only">Teşhis</p>
           {warnings > 0 ? (
-            <span
-              className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${critical ? "bg-red-50 text-red-700" : "bg-amber-100 text-amber-900"}`}
-            >
-              {warnings} {critical ? "kritik" : "uyarı"}
-            </span>
+            <WarnPill critical={critical}>{warnings} {critical ? "kritik" : "uyarı"}</WarnPill>
           ) : (
             <span className="text-xs text-zinc-500">Yok</span>
           )}
@@ -600,13 +691,7 @@ function EntityRow({
           className={`absolute right-4 top-4 size-5 text-zinc-400 transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
         />
       </div>
-      <div id={detailId} hidden={!open}>
-        {open ? (
-          <div className={`border-t border-zinc-100 bg-zinc-50 py-4 pr-4 sm:pr-5 ${pad}`}>
-            <RowDetail row={r} level={level} shared={shared} />
-          </div>
-        ) : null}
-      </div>
+      {detail(pad!)}
     </li>
   );
 }
@@ -684,6 +769,7 @@ export function ControlRowsCard({
   return (
     <Card
       title={title}
+      icon={level === "campaign" ? Megaphone : level === "adset" ? LayoutGrid : ImageIcon}
       right={
         <p className="text-xs tabular-nums text-zinc-500">
           {`${list.length} ${noun}${on.length === 0 ? ", hepsi kapalı" : ""}`} ·{" "}
@@ -693,7 +779,7 @@ export function ControlRowsCard({
       flush
     >
       <div className="@container">
-        <TableHead level={level} labels={labels} />
+        {level === "campaign" ? null : <TableHead level={level} labels={labels} />}
         {shownGroups ? (
           shownGroups.map((g, i) => {
             const newCampaign = level === "ad" && g.campaignName != null && g.campaignId !== shownGroups[i - 1]?.campaignId;
@@ -710,7 +796,7 @@ export function ControlRowsCard({
             );
           })
         ) : (
-          <ul className="divide-y divide-zinc-100">{shown.map((r) => row(r, spendTotal, 0))}</ul>
+          <ul className="space-y-3 p-3 sm:p-4">{shown.map((r) => row(r, spendTotal, 0))}</ul>
         )}
       </div>
       {hidden > 0 || offRows.length > 0 ? (

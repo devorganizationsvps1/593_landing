@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { ArrowDown, ArrowUp, type LucideIcon } from "lucide-react";
+import type { CSSProperties, ReactNode } from "react";
 import {
   CREATIVE_INTEREST_LABEL,
   type AdGoal,
@@ -16,6 +17,16 @@ import { formatNumber, formatTry } from "@/lib/panel/format";
  * `w-*` ile verilir.
  */
 
+/** Sayfa vurgu rengi: Meta mor, Google mavi. Parçalar `--ads-accent` / `--ads-soft` okur. */
+export const ADS_THEME = {
+  meta: { "--ads-accent": "#6D28D9", "--ads-soft": "#F4EFFE" } as CSSProperties,
+  google: { "--ads-accent": "#1A66E0", "--ads-soft": "#EDF4FF" } as CSSProperties,
+};
+export const ADS_LINE = { meta: "#7C3AED", google: "#1A73E8" };
+
+/** Değer ve altında değişim rozeti. */
+export const STACK = "flex flex-col gap-1 [&>[data-delta]]:ml-0 [&>[data-delta]]:w-fit";
+
 /** Birim maliyet (CPC, ziyaret maliyeti, CPM): küçük tutarlar kuruşla gösterilir. */
 export function unitMoney(value: number, currency: string): string {
   if (Math.abs(value) >= 100) return formatTry(value, currency);
@@ -28,7 +39,7 @@ export function unitMoney(value: number, currency: string): string {
 }
 
 export const pct = (v: number | null, d = 2) =>
-  v == null ? "–" : `${formatNumber(v, d)}%`;
+  v == null ? "–" : `%${formatNumber(v, d)}`;
 export const dash = (v: number | null, f: (n: number) => string) =>
   v == null ? "–" : f(v);
 
@@ -68,7 +79,7 @@ export const SEVERITY_DOT: Record<Severity, string> = {
 };
 
 /** Kural kitabı teşhisleri: EĞER → TEŞHİS → AKSİYON. */
-const SEVERITY_RANK: Record<Severity, number> = { critical: 0, warning: 1, positive: 2, info: 3 };
+export const SEVERITY_RANK: Record<Severity, number> = { critical: 0, warning: 1, positive: 2, info: 3 };
 
 export function Findings({
   items,
@@ -211,16 +222,20 @@ export function Delta({
   const up = ch > 0;
   const resolved: "result" | "cost" | "spend" =
     tone ?? (inverse ? "cost" : "result");
-  let color = "text-zinc-500";
-  if (resolved === "result") color = up ? "text-emerald-600" : "text-red-600";
-  if (resolved === "cost") color = up ? "text-red-600" : "text-emerald-600";
+  let color = "bg-zinc-100 text-zinc-600";
+  const good = "bg-emerald-50 text-emerald-700";
+  const bad = "bg-red-50 text-red-700";
+  if (resolved === "result") color = up ? good : bad;
+  if (resolved === "cost") color = up ? bad : good;
+  const Arrow = up ? ArrowUp : ArrowDown;
   return (
     <span
-      className={`ml-1 text-[11px] font-medium tabular-nums ${color}`}
+      data-delta
+      className={`ml-1.5 inline-flex items-center gap-0.5 whitespace-nowrap rounded-full px-2 py-0.5 align-middle text-[11px] font-semibold tabular-nums ${color}`}
       title={`%${formatNumber(Math.abs(ch), 1)}`}
     >
-      {up ? "▲" : "▼"}
-      {formatNumber(Math.abs(ch), 0)}%
+      {up ? "+" : "−"}%{formatNumber(Math.abs(ch), 0)}
+      <Arrow className="size-3" strokeWidth={2.5} aria-hidden />
     </span>
   );
 }
@@ -238,9 +253,9 @@ export function Stat({
   hint?: string;
 }) {
   return (
-    <div className="rounded-xl border border-zinc-200 bg-white px-4 py-3">
-      <p className="text-[11px] uppercase tracking-wide text-zinc-500">{label}</p>
-      <p className="mt-1 text-base font-semibold">
+    <div className="rounded-xl bg-[var(--ads-soft)] px-4 py-3">
+      <p className="text-[13px] text-zinc-600">{label}</p>
+      <p className="mt-0.5 text-lg font-bold tabular-nums text-zinc-900">
         {value}
         {delta}
       </p>
@@ -252,7 +267,7 @@ export function Stat({
 export function Th({ children, right }: { children: ReactNode; right?: boolean }) {
   return (
     <th
-      className={`whitespace-nowrap px-3 py-2 text-[11px] font-medium uppercase tracking-wide text-zinc-500 ${right ? "text-right" : "text-left"}`}
+      className={`whitespace-nowrap bg-zinc-50 px-3 py-2.5 text-xs font-medium text-zinc-600 first:pl-5 last:pr-5 ${right ? "text-right" : "text-left"}`}
     >
       {children}
     </th>
@@ -261,7 +276,7 @@ export function Th({ children, right }: { children: ReactNode; right?: boolean }
 
 export function Td({ children, right }: { children: ReactNode; right?: boolean }) {
   return (
-    <td className={`px-3 py-2 align-top tabular-nums ${right ? "text-right" : "text-left"}`}>
+    <td className={`px-3 py-2.5 align-top tabular-nums first:pl-5 last:pr-5 ${right ? "text-right" : "text-left"}`}>
       {children}
     </td>
   );
@@ -270,12 +285,14 @@ export function Td({ children, right }: { children: ReactNode; right?: boolean }
 /** Başlıklı kart — grafik ve tablo bölümleri. */
 export function Card({
   title,
+  icon: Icon,
   note,
   right,
   children,
   flush,
 }: {
   title: string;
+  icon?: LucideIcon;
   note?: ReactNode;
   right?: ReactNode;
   children: ReactNode;
@@ -283,15 +300,18 @@ export function Card({
   flush?: boolean;
 }) {
   return (
-    <section className="overflow-hidden rounded-2xl border border-zinc-200 bg-white">
-      <header className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-100 px-5 py-3">
-        <div className="min-w-0">
-          <h3 className="text-sm font-semibold">{title}</h3>
-          {note ? <p className="mt-0.5 text-[11px] text-zinc-500">{note}</p> : null}
+    <section className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-panel">
+      <header className="flex flex-wrap items-center justify-between gap-3 px-5 pb-3 pt-4">
+        <div className="flex min-w-0 items-center gap-3">
+          {Icon ? <Icon className="size-6 shrink-0 text-[var(--ads-accent)]" strokeWidth={1.9} aria-hidden /> : null}
+          <div>
+            <h3 className="text-base font-bold tracking-tight text-zinc-900">{title}</h3>
+            {note ? <p className="mt-0.5 text-xs text-zinc-500">{note}</p> : null}
+          </div>
         </div>
         {right}
       </header>
-      <div className={flush ? "" : "px-5 py-4"}>{children}</div>
+      <div className={flush ? "border-t border-zinc-100" : "px-5 pb-5 pt-1"}>{children}</div>
     </section>
   );
 }
@@ -338,7 +358,7 @@ export function SegmentedBar({
       <div
         role="img"
         aria-label={`${ariaLabel}: ${parts.map((p) => `${p.label} %${Math.round(share(p.value))}`).join(", ")}`}
-        className="flex h-9 w-full gap-0.5"
+        className="flex h-11 w-full gap-0.5 overflow-hidden rounded-xl"
       >
         {parts.map((p) => {
           const pct = share(p.value);
@@ -355,13 +375,13 @@ export function SegmentedBar({
             opacity: dim ? 0.28 : 1,
           };
           const inner =
-            pct >= 14 ? (
+            pct >= 14 && !showLegend ? (
               <span className="truncate">{label}</span>
-            ) : pct >= 7 ? (
-              <span className="truncate">%{Math.round(pct)}</span>
+            ) : pct >= (showLegend ? 4 : 7) ? (
+              <span className={showLegend ? "w-full text-center text-sm" : "truncate"}>%{Math.round(pct)}</span>
             ) : null;
           const cls =
-            "flex min-w-[3px] items-center overflow-hidden rounded px-2 text-left text-[11px] font-semibold transition";
+            "flex min-w-[3px] items-center overflow-hidden px-1.5 text-left text-xs font-semibold transition";
           return onSelect ? (
             <button
               key={p.key}
@@ -381,16 +401,98 @@ export function SegmentedBar({
         })}
       </div>
       {showLegend ? (
-        <ul className="mt-3 flex flex-wrap gap-x-6 gap-y-1.5">
+        <ul className="mt-3 flex flex-wrap justify-between gap-x-6 gap-y-1.5">
           {parts.map((p) => (
-            <li key={p.key} className="flex items-center gap-2 text-xs">
-              <span className="size-2.5 shrink-0 rounded-sm" style={{ background: p.color }} />
+            <li key={p.key} className="flex items-center gap-2 text-sm">
+              <span className="size-3 shrink-0 rounded-full" style={{ background: p.color }} />
               <span className="text-zinc-600">{p.label}</span>
               <span className="font-semibold tabular-nums text-zinc-900">{format(p.value)}</span>
             </li>
           ))}
         </ul>
       ) : null}
+    </div>
+  );
+}
+
+/** Bir bütünün parçaları halka olarak; ad, tutar ve pay yandaki listede yazar. */
+export function DonutShare({
+  segments,
+  format,
+  ariaLabel,
+  activeKey,
+  total,
+  totalLabel,
+}: {
+  segments: Segment[];
+  format: (v: number) => string;
+  ariaLabel: string;
+  /** Seçili olmayan dilimler soluk. */
+  activeKey?: string | "all";
+  /** Ortada yazan tutar. */
+  total: string;
+  totalLabel: string;
+}) {
+  const parts = segments.filter((s) => s.value > 0);
+  const sum = parts.reduce((s, p) => s + p.value, 0);
+  if (sum <= 0) return <p className="text-sm text-zinc-500">Bu dönemde harcama yok.</p>;
+  const share = (v: number) => (v / sum) * 100;
+  const dim = (key: string) =>
+    activeKey != null && activeKey !== "all" && activeKey !== key && !key.startsWith(`${activeKey}-`);
+  const arcs = parts.map((p, i) => ({
+    ...p,
+    share: share(p.value),
+    start: parts.slice(0, i).reduce((s, x) => s + share(x.value), 0),
+  }));
+  return (
+    <div className="flex flex-col items-center gap-6 sm:flex-row sm:gap-10">
+      <div className="relative size-48 shrink-0">
+        <svg
+          viewBox="0 0 100 100"
+          role="img"
+          aria-label={`${ariaLabel}: ${arcs.map((p) => `${p.label} %${Math.round(p.share)}`).join(", ")}`}
+          className="size-full -rotate-90"
+        >
+          {arcs.map((p) => (
+            <circle
+              key={p.key}
+              cx="50"
+              cy="50"
+              r="43"
+              fill="none"
+              stroke={p.color}
+              strokeWidth="12"
+              pathLength={100}
+              strokeDasharray={`${arcs.length > 1 ? Math.max(0.6, p.share - 0.6) : 100} 100`}
+              strokeDashoffset={-p.start}
+              opacity={dim(p.key) ? 0.28 : 1}
+            >
+              <title>{`${p.label}: ${format(p.value)}`}</title>
+            </circle>
+          ))}
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+          <span className="text-2xl font-bold tracking-tight tabular-nums text-zinc-900">{total}</span>
+          <span className="text-[13px] text-zinc-600">{totalLabel}</span>
+        </div>
+      </div>
+      <ul className="w-full max-w-2xl flex-1 divide-y divide-zinc-100">
+        {arcs.map((p) => (
+          <li key={p.key} className={`flex items-center gap-3 py-3 ${dim(p.key) ? "opacity-50" : ""}`}>
+            <span className="size-3 shrink-0 rounded-full" style={{ background: p.color }} aria-hidden />
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm text-zinc-700">{p.label}</span>
+              <span className="block text-lg font-bold tabular-nums text-zinc-900">{format(p.value)}</span>
+            </span>
+            <span
+              className="rounded-full px-3 py-1 text-[13px] font-bold tabular-nums text-zinc-900"
+              style={{ background: `color-mix(in srgb, ${p.color} 16%, white)` }}
+            >
+              %{formatNumber(p.share, 0)}
+            </span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -651,7 +753,7 @@ export function Pills<T extends string>({
           type="button"
           aria-pressed={active === o.id}
           onClick={() => onChange(o.id)}
-          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${active === o.id ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-300 bg-white text-zinc-700 hover:border-zinc-400"}`}
+          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium ${active === o.id ? "border-[var(--ads-accent)] bg-[var(--ads-soft)] text-[var(--ads-accent)]" : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-400"}`}
         >
           {o.color ? <span className="size-2 rounded-full" style={{ background: o.color }} /> : null}
           {o.label}

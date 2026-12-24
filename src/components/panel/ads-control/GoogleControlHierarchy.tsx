@@ -1,14 +1,16 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Megaphone, Search, ShoppingBag, Sparkles, SquarePlay } from "lucide-react";
 import {
   dash,
   Findings,
   GOAL_COLOR,
   SERIES_A,
   SERIES_B,
+  SEVERITY_RANK,
   ShareMeter,
+  STACK,
   Td,
   Th,
   ThinSegments,
@@ -32,12 +34,25 @@ import {
 } from "@/lib/panel/ads-control/google-rules";
 import type { GAssetGroupCreative } from "@/lib/panel/ads-control/google-creatives";
 import { buildAdGroupTree, type GTreeAdGroup } from "@/lib/panel/ads-control/google-tree";
-import type { Severity } from "@/lib/panel/ads-control/rules";
 import { formatConv, formatNumber, formatTry } from "@/lib/panel/format";
 
-const SEVERITY_RANK: Record<Severity, number> = { critical: 0, warning: 1, positive: 2, info: 3 };
-
 export type CampaignColumn = { head: string; cell: (r: GCampaignRow) => ReactNode };
+
+function ChannelTile({ channel }: { channel: string | null }) {
+  const Icon =
+    channel === "SEARCH" ? Search
+    : channel === "PERFORMANCE_MAX" ? Sparkles
+    : channel === "SHOPPING" ? ShoppingBag
+    : channel === "VIDEO" ? SquarePlay
+    : Megaphone;
+  return (
+    <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-800" aria-hidden>
+      <Icon className="size-5" strokeWidth={2} />
+    </span>
+  );
+}
+
+const ROW_GRID = "lg:grid lg:grid-cols-[minmax(0,1fr)_34rem] lg:gap-6";
 
 /** Arama gösterim payı: kazanılan + bütçeden kayıp + sıralamadan kayıp = %100. */
 function LostShare({ budget, rank }: { budget: number | null; rank: number | null }) {
@@ -193,6 +208,14 @@ export function GoogleControlHierarchy({
     });
 
   return (
+    <>
+    <div aria-hidden className={`hidden border-b border-zinc-200 bg-zinc-50 py-2.5 pl-5 pr-14 text-xs font-medium text-zinc-600 ${ROW_GRID}`}>
+      <span>Kampanya</span>
+      <span className="grid grid-cols-4 gap-x-4">
+        <span>Maliyet</span>
+        {inRow.map((col) => <span key={col.head}>{col.head}</span>)}
+      </span>
+    </div>
     <ul className="divide-y divide-zinc-100">
       {campaigns.map((c) => {
         const isOpen = open.has(c.id);
@@ -207,10 +230,12 @@ export function GoogleControlHierarchy({
           : (tree.get(c.id) ?? []);
         return (
           <li key={c.id}>
-            <div className="relative grid gap-3 px-4 py-4 pr-12 transition-colors hover:bg-zinc-50 sm:px-5 sm:pr-14 lg:grid-cols-[minmax(0,1fr)_33rem] lg:gap-6">
-              <div>
+            <div className={`relative grid gap-4 px-4 py-4 pr-12 transition-colors hover:bg-zinc-50/70 sm:px-5 sm:pr-14 ${ROW_GRID}`}>
+              <div className="flex items-start gap-3.5">
+              <ChannelTile channel={c.channelType} />
+              <div className="flex-1">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ring-1 ${DECISION_CLASS[c.decision]}`}>
+                  <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${DECISION_CLASS[c.decision]}`}>
                     {G_DECISION_LABEL[c.decision]}
                   </span>
                   <span className="text-xs text-zinc-500">
@@ -223,7 +248,7 @@ export function GoogleControlHierarchy({
                   onClick={() => toggle(c.id)}
                   aria-expanded={isOpen}
                   aria-controls={detailId}
-                  className="mt-1.5 block w-full text-left text-sm font-semibold text-zinc-900 [overflow-wrap:anywhere] after:absolute after:inset-0"
+                  className="mt-1.5 block w-full text-left text-base font-bold tracking-tight text-zinc-900 [overflow-wrap:anywhere] after:absolute after:inset-0"
                 >
                   {c.name}
                 </button>
@@ -236,12 +261,13 @@ export function GoogleControlHierarchy({
                   </p>
                 ) : null}
               </div>
-              <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4 lg:text-right">
+              </div>
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
                 <div>
-                  <dt className="text-[11px] text-zinc-500">Maliyet</dt>
-                  <dd className="mt-0.5 text-sm font-semibold tabular-nums text-zinc-900">
+                  <dt className="text-xs text-zinc-600 lg:sr-only">Maliyet</dt>
+                  <dd className="mt-0.5 text-base font-bold tabular-nums text-zinc-900">
                     {formatTry(c.totals.cost, currency)}
-                    <span className="flex lg:justify-end">
+                    <span className="flex">
                       <ShareMeter
                         share={spendTotal > 0 ? (c.totals.cost / spendTotal) * 100 : 0}
                         color={GOAL_COLOR[goal]}
@@ -251,8 +277,8 @@ export function GoogleControlHierarchy({
                 </div>
                 {inRow.map((col) => (
                   <div key={col.head}>
-                    <dt className="text-[11px] text-zinc-500">{col.head}</dt>
-                    <dd className="mt-0.5 text-sm font-semibold tabular-nums text-zinc-900">{col.cell(c)}</dd>
+                    <dt className="text-xs text-zinc-600 lg:sr-only">{col.head}</dt>
+                    <dd className={`mt-0.5 text-base font-bold tabular-nums text-zinc-900 ${STACK}`}>{col.cell(c)}</dd>
                   </div>
                 ))}
               </dl>
@@ -285,5 +311,6 @@ export function GoogleControlHierarchy({
         );
       })}
     </ul>
+    </>
   );
 }

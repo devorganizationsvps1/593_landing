@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ArrowLeft, Link2, RefreshCw } from "lucide-react";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
@@ -15,6 +16,16 @@ import BrandPanelLinkActions from "@/components/panel/BrandPanelLinkActions";
 import BrandPanelPassword from "@/components/panel/BrandPanelPassword";
 import { StatusBadge } from "@/components/panel/StatusBadge";
 import TenantSettingsForm from "@/components/panel/TenantSettingsForm";
+import AgencyBrandPerformance from "@/components/panel/AgencyBrandPerformance";
+import BrandCampaignTable, {
+  PROVIDER_LABEL,
+  ProviderMark,
+  controlHref,
+} from "@/components/panel/brands/BrandCampaignTable";
+import BrandHeaderMenu from "@/components/panel/brands/BrandHeaderMenu";
+import BrandImage from "@/components/panel/brands/BrandImage";
+import BrandOverview, { SetupSteps, type ChannelRow } from "@/components/panel/brands/BrandOverview";
+import { StatusPill, TYPE_LABEL } from "@/components/panel/brands/brand-parts";
 import BrandStatusExplainer from "@/components/panel/BrandStatusExplainer";
 import BrandSocialAccounts from "@/components/panel/BrandSocialAccounts";
 import BrandDetailTabs from "@/components/panel/BrandDetailTabs";
@@ -22,10 +33,18 @@ import { oauthAvailability } from "@/lib/social/oauth-providers";
 import { metaOAuthAvailability } from "@/lib/social/meta-oauth";
 import { PanelTable } from "@/components/panel/ui";
 import { prisma } from "@/lib/db";
+import { loadPlatformCampaigns } from "@/lib/panel/brand-directory";
 import {
-  brandInitials,
-  resolveBrandCover,
-} from "@/lib/panel/brand-logos";
+  buildCampaignRows,
+  buildSetupSteps,
+  conversionParts,
+  dailyTrend,
+  totalsOf,
+  withTodaySpend,
+} from "@/lib/panel/brand-overview";
+import { countCampaigns, type AdProvider } from "@/lib/panel/campaign-status";
+import { isSpendKnown, loadTodaySpend, spendSyncedThrough } from "@/lib/panel/today-spend";
+import { canAccessAdsPublish } from "@/lib/panel/ads-publish/access-policy";
 import { loadBrandBudgetPlan, tenantHasBudgetPlan } from "@/lib/panel/brand-budget";
 import { getBrandMissingIntegrations } from "@/lib/panel/brand-onboarding";
 import { resolveAdsCustomerId } from "@/lib/panel/google-ads-customer-map";
@@ -34,13 +53,15 @@ import { listAuditLogs, listStaffOptions } from "@/lib/panel/audit-query";
 import { meetingInclude, serializeMeeting } from "@/lib/panel/meetings";
 import { listBrandNotes, type SerializedNote } from "@/lib/panel/brand-notes";
 import { listBrandReports, type SerializedReport } from "@/lib/panel/brand-report";
-import { loadSetupChecks, type SetupCheckRow } from "@/lib/panel/setup-checks";
+import { SETUP_CHECK_LABEL, expectedSetupChecks, loadSetupChecks, type SetupCheckRow } from "@/lib/panel/setup-checks";
 import { listNotifications, type SerializedNotification } from "@/lib/panel/notify";
 import { fixedTeamOrderBy, fixedTeamWhere } from "@/lib/panel/teams";
 import { getTenantBundle } from "@/lib/panel/data";
-import { formatDateTime, formatNumber, formatTry } from "@/lib/panel/format";
+import { formatDateTime, formatTry } from "@/lib/panel/format";
 import { isStaffRole, rootDomain } from "@/lib/panel/host";
 import { can } from "@/lib/panel/permissions";
+import { getIstanbulTodayYmd } from "@/lib/date/now";
+import { formatYmdTr } from "@/lib/date/tr";
 import { resolvePanelDateRange } from "@/lib/panel/period";
 import { loadTenantSettingsInitial } from "@/lib/panel/tenant-settings";
 import { loadTenantStatus } from "@/lib/panel/tenant-status";
@@ -67,82 +88,6 @@ function latestProviderSync(
     }
   }
   return best ? formatDateTime(best) : "Henüz çekilmedi";
-}
-
-function IconSpend({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden>
-      <path
-        d="M12 3v18M16.5 7.5C16.5 5.57 14.49 4 12 4S7.5 5.57 7.5 7.5 9.51 11 12 11s4.5 1.57 4.5 3.5S14.49 18 12 18s-4.5-1.57-4.5-3.5"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function IconConvert({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden>
-      <path
-        d="M7 7h11M18 7l-3-3M18 7l-3 3M17 17H6M6 17l3-3M6 17l3 3"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function IconClock({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden>
-      <circle cx="12" cy="12" r="8.25" stroke="currentColor" strokeWidth="1.75" />
-      <path
-        d="M12 8v4.5l3 1.5"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function IconCheck({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden>
-      <circle cx="12" cy="12" r="8.25" stroke="currentColor" strokeWidth="1.75" />
-      <path
-        d="M8.5 12.5 11 15l4.5-5"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function IconLink({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden>
-      <path
-        d="M10 13a5 5 0 0 0 7.07 0l2.12-2.12a5 5 0 0 0-7.07-7.07L10.5 5.43"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-      />
-      <path
-        d="M14 11a5 5 0 0 0-7.07 0L4.81 13.12a5 5 0 0 0 7.07 7.07L13.5 18.57"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
 }
 
 function IconAlert({ className }: { className?: string }) {
@@ -239,13 +184,6 @@ export default async function BrandDetailPage({ params, searchParams }: Props) {
     clientOk = count > 0;
   }
 
-  const isUnknown = bundle.health === "unknown";
-  const cover = resolveBrandCover({
-    slug: bundle.tenant.slug,
-    name: bundle.tenant.name,
-    coverUrl: bundle.tenant.coverUrl,
-  });
-
   const openAlerts = bundle.alerts.filter((a) => !a.resolved);
   const { thresholds, syncJobs } = bundle;
   const { initial: loadedSettings, existsInDb } =
@@ -273,7 +211,7 @@ export default async function BrandDetailPage({ params, searchParams }: Props) {
     ? await Promise.all([
         prisma.tenant.findUnique({
           where: { id: bundle.tenant.id },
-          select: { ownerId: true, disabledIntegrations: true },
+          select: { ownerId: true, disabledIntegrations: true, metaCurrency: true },
         }),
         listStaffOptions(),
         listAuditLogs({ tenantId: bundle.tenant.id, take: 10 }),
@@ -333,82 +271,158 @@ export default async function BrandDetailPage({ params, searchParams }: Props) {
     budgetOk,
   });
 
-  const setupMissing = setupRows.filter((r) => r.status === "missing");
-  const setupOk =
-    missing.length === 0 && setupMissing.length === 0 && setupRows.length > 0;
+  const today = await getIstanbulTodayYmd();
+  const [platformBy, hourlyBy, self] = await Promise.all([
+    loadPlatformCampaigns([bundle.tenant.id]),
+    loadTodaySpend([bundle.tenant.id], today),
+    prisma.user.findFirst({
+      where: session.user.email ? { email: session.user.email } : { id: session.user.id ?? "" },
+      select: { name: true, email: true, role: true },
+    }),
+  ]);
+  const { slug: tenantSlug, currency } = bundle.tenant;
+  const platform = platformBy.get(bundle.tenant.id) ?? { list: [], known: [], unknown: [] };
+  const campaigns = buildCampaignRows(bundle, platform);
+  const setup = buildSetupSteps({
+    checks: setupRows,
+    expected: expectedSetupChecks(disabledIntegrations).map((key) => ({ key, label: SETUP_CHECK_LABEL[key] })),
+    missing,
+  });
+  const utm = setupRows.find((r) => r.key === "utm");
+
+  const accountIds: Record<AdProvider, string | null> = {
+    meta: resolveMetaAccountId(bundle.tenant),
+    google: resolveAdsCustomerId(bundle.tenant),
+  };
+  const hourly =
+    range.startDate <= today && range.endDate >= today ? (hourlyBy.get(bundle.tenant.id) ?? {}) : {};
+  const daily = withTodaySpend(bundle.dailySpend, today, hourly);
+  const periods = {
+    meta: { cur: bundle.metaCurrent, prev: bundle.metaPrevious },
+    google: { cur: bundle.current, prev: bundle.previous },
+  };
+  const channels = (["meta", "google"] as const).map((provider): ChannelRow => {
+    const state = disabledIntegrations.includes(provider === "meta" ? "meta" : "google_ads")
+      ? "off"
+      : accountIds[provider]
+        ? "connected"
+        : "none";
+    const hasRows = periods[provider].cur.campaigns.length > 0;
+    const known =
+      hasRows ||
+      (state === "connected" &&
+        isSpendKnown(syncJobs, provider, { hasRows, hasHourly: hourly[provider] != null }));
+    return { provider, state, spend: known ? daily.reduce((sum, d) => sum + d[provider], 0) : null };
+  });
+  const totalsFor = (when: "cur" | "prev") => {
+    const of = ({ provider, spend }: ChannelRow) => {
+      const { account, campaigns: list } = periods[provider][when];
+      if (spend == null) return null;
+      return when === "cur" ? { ...account, spend } : list.length > 0 ? account : null;
+    };
+    return totalsOf(of(channels[0]!), of(channels[1]!));
+  };
+  const totals = totalsFor("cur");
+  const previous = totalsFor("prev");
+  const syncedThrough = channels
+    .filter((c) => c.spend != null)
+    .map((c) => spendSyncedThrough(syncJobs, c.provider))
+    .filter((d) => d != null)
+    .sort()[0];
+  const zones = {
+    meta: bundle.tenant.timezone,
+    google: bundle.tenant.mapping.adsTimezone ?? bundle.tenant.timezone,
+  };
+  const dataNotes = [
+    previous
+      ? `Karşılaştırma: ${formatYmdTr(bundle.previous.from)} – ${formatYmdTr(bundle.previous.to)} (aynı uzunlukta önceki dönem)${
+          range.endDate === today ? ". Bugün henüz tamamlanmadı" : ""
+        }`
+      : null,
+    ...channels.flatMap((c) => [
+      c.state === "connected" && c.spend == null && totals
+        ? `${PROVIDER_LABEL[c.provider]} verisi alınamadı, toplamlara dahil değil`
+        : null,
+      c.state === "connected" && zones[c.provider] !== "Europe/Istanbul"
+        ? `${PROVIDER_LABEL[c.provider]} günleri ${zones[c.provider]} saatine göre raporlanır`
+        : null,
+    ]),
+    ownerRow?.metaCurrency && ownerRow.metaCurrency !== currency
+      ? `Meta hesabı ${ownerRow.metaCurrency}, marka ${currency} kullanıyor; tutarlar kur çevrimi yapılmadan toplanır`
+      : null,
+  ].filter((n) => n != null);
+  const lastSync = syncJobs.reduce<string | null>(
+    (last, j) => (j.lastSuccessAt && (!last || j.lastSuccessAt > last) ? j.lastSuccessAt : last),
+    null,
+  );
 
   return (
-    <div className="space-y-6">
-      <p className="text-xs text-panel-fg-secondary">
-        <Link href="/brands" className="text-panel-accent hover:underline">
-          ← Markalar
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link href="/brands" className="inline-flex items-center gap-1.5 text-sm font-semibold text-panel-accent hover:underline">
+          <ArrowLeft className="size-4" aria-hidden />
+          Markalar
         </Link>
-      </p>
-
-      <div className="flex flex-wrap items-start gap-4">
-        <div className="size-20 shrink-0 overflow-hidden rounded-panel-lg border border-panel-border bg-panel-surface-muted sm:size-24">
-          {cover ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={cover.src}
-              alt=""
-              className={
-                cover.fit === "cover"
-                  ? "h-full w-full object-cover"
-                  : "h-full w-full object-contain p-3"
-              }
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center text-2xl font-semibold text-panel-fg-muted">
-              {brandInitials(bundle.tenant.name)}
-            </div>
-          )}
+        <div className="flex items-center gap-3">
+          <p className="flex items-center gap-2 text-[13px] tabular-nums text-panel-fg-secondary">
+            <RefreshCw className="size-4" aria-hidden />
+            Son güncelleme: {lastSync ? formatDateTime(lastSync) : "henüz yok"}
+          </p>
+          <BrandHeaderMenu slug={tenantSlug} panelUrl={panelUrl} />
         </div>
+      </div>
 
-        <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-semibold tracking-tight text-panel-fg">
-            {bundle.tenant.name}
-          </h1>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            {bundle.tenant.visible ? null : (
-              <span className="rounded-md border border-panel-border bg-panel-surface-muted px-2 py-1 text-xs font-semibold text-panel-fg-secondary">
-                Devre dışı
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex min-w-0 flex-1 basis-96 items-start gap-4 sm:gap-5">
+          <BrandImage
+            slug={tenantSlug}
+            name={bundle.tenant.name}
+            coverUrl={bundle.tenant.coverUrl ?? null}
+            className="size-20 sm:size-28"
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <h1 className="text-[28px] font-bold leading-tight tracking-tight text-panel-fg">{bundle.tenant.name}</h1>
+              <StatusPill tone={bundle.tenant.visible ? "ok" : "muted"}>
+                {bundle.tenant.visible ? "Aktif" : "Devre dışı"}
+              </StatusPill>
+            </div>
+            <p className="mt-1 text-sm text-panel-fg-secondary">
+              {TYPE_LABEL[bundle.tenant.type]} · {tenantSlug}
+            </p>
+            <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+              <span className="flex min-w-0 items-center gap-1.5">
+                <Link2 className="size-4 shrink-0 text-panel-fg-secondary" aria-hidden />
+                <a href={panelUrl} target="_blank" rel="noreferrer" className="break-all font-medium text-panel-fg hover:underline">
+                  {panelHost}
+                </a>
+                <BrandPanelLinkActions panelHost={panelHost} panelUrl={panelUrl} />
               </span>
-            )}
-            <span className="rounded-md bg-panel-surface-muted px-2 py-1 text-xs font-medium text-panel-fg-secondary">
-              {bundle.tenant.type === "ecommerce" ? "E-ticaret" : "Lead"}
-            </span>
-            <code className="text-xs text-panel-fg-muted">{bundle.tenant.slug}</code>
-            {existsInDb ? (
-              <BrandOwnerSelect
-                tenantSlug={bundle.tenant.slug}
-                ownerId={ownerRow?.ownerId ?? null}
-                staff={staffOptions}
-                disabled={!can(session.user.role, "brands.edit")}
-              />
-            ) : null}
-          </div>
-          <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2 text-xs text-panel-fg-secondary">
-            <IconLink className="size-3.5 shrink-0 text-panel-fg-muted" />
-            <a
-              href={panelUrl}
-              className="min-w-0 break-all font-mono text-panel-fg hover:underline"
-              target="_blank"
-              rel="noreferrer"
-            >
-              {panelHost}
-            </a>
-            <BrandPanelLinkActions panelHost={panelHost} panelUrl={panelUrl} />
-            {existsInDb &&
-            clientOk &&
-            can(session.user.role, "brands.viewPanelPassword") ? (
-              <BrandPanelPassword tenantSlug={bundle.tenant.slug} />
+              {existsInDb ? (
+                <BrandOwnerSelect
+                  tenantSlug={tenantSlug}
+                  ownerId={ownerRow?.ownerId ?? null}
+                  staff={staffOptions}
+                  disabled={!can(session.user.role, "brands.edit")}
+                />
+              ) : null}
+              {utm ? (
+                <StatusPill
+                  tone={utm.status === "ok" ? "ok" : utm.status === "missing" ? "warn" : "muted"}
+                  title={utm.detail ?? undefined}
+                >
+                  UTM: {utm.status === "ok" ? "Aktif" : utm.status === "missing" ? "Eksik" : "Kontrol edilemedi"}
+                </StatusPill>
+              ) : null}
+            </div>
+            {existsInDb && clientOk && can(session.user.role, "brands.viewPanelPassword") ? (
+              <BrandPanelPassword tenantSlug={tenantSlug} />
             ) : null}
           </div>
         </div>
 
         <BrandDetailHeaderActions
-          tenantSlug={bundle.tenant.slug}
+          tenantSlug={tenantSlug}
           metaLastSynced={latestProviderSync(syncJobs, "meta")}
           googleLastSynced={latestProviderSync(syncJobs, "google")}
           active={bundle.tenant.visible}
@@ -435,46 +449,15 @@ export default async function BrandDetailPage({ params, searchParams }: Props) {
         </a>
       ) : null}
 
-      {tenantStatus ? (
-        <BrandStatusExplainer status={tenantStatus} openAlerts={openAlerts} />
-      ) : null}
-
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <div className="min-w-0 rounded-panel-md border border-panel-border bg-panel-surface px-4 py-3 shadow-panel">
-          <p className="flex items-center gap-1.5 text-xs font-medium text-panel-fg-secondary">
-            <IconSpend className="size-3.5 shrink-0 text-panel-fg-muted" />
-            Harcama
-          </p>
-          <p className="mt-2 text-xl font-semibold tracking-tight text-panel-fg tabular-nums">
-            {isUnknown
-              ? "—"
-              : formatTry(bundle.periodSpend, bundle.tenant.currency)}
-          </p>
-        </div>
-        <div className="min-w-0 rounded-panel-md border border-panel-border bg-panel-surface px-4 py-3 shadow-panel">
-          <p className="flex items-center gap-1.5 text-xs font-medium text-panel-fg-secondary">
-            <IconConvert className="size-3.5 shrink-0 text-panel-fg-muted" />
-            Dönüşüm
-          </p>
-          <p className="mt-2 text-xl font-semibold tracking-tight text-panel-fg tabular-nums">
-            {isUnknown ? "—" : formatNumber(bundle.periodConv)}
-          </p>
-        </div>
-        <div className="col-span-2 min-w-0 rounded-panel-md border border-panel-border bg-panel-surface px-4 py-3 shadow-panel sm:col-span-1">
-          <p className="flex items-center gap-1.5 text-xs font-medium text-panel-fg-secondary">
-            <IconClock className="size-3.5 shrink-0 text-panel-fg-muted" />
-            Son kontrol
-          </p>
-          <p className="mt-2 text-base font-semibold tracking-tight text-panel-fg tabular-nums">
-            {formatDateTime(bundle.lastCheckAt)}
-          </p>
-        </div>
-      </div>
-
       <BrandDetailTabs
         defaultTab="genel"
         tabs={[
           { id: "genel", label: "Genel" },
+          { id: "kampanyalar", label: `Kampanyalar (${campaigns.length})` },
+          { id: "hesaplar", label: "Reklam Hesapları" },
+          ...(canAccessAdsPublish(self)
+            ? [{ id: "performans" as const, label: "Performans" }]
+            : []),
           { id: "butce", label: "Bütçe" },
           {
             id: "uyarilar",
@@ -482,78 +465,142 @@ export default async function BrandDetailPage({ params, searchParams }: Props) {
             badge: openAlerts.length || null,
           },
           { id: "icerik", label: "İçerik" },
-          { id: "baglanti", label: "Bağlantılar" },
+          { id: "baglanti", label: "UTM & Entegrasyon" },
           { id: "ayarlar", label: "Ayarlar" },
         ]}
         panels={{
           genel: (
-            <div className="space-y-4">
-              <section className="rounded-panel-md border border-panel-border bg-panel-surface p-4 shadow-panel">
+            <BrandOverview
+              slug={tenantSlug}
+              currency={currency}
+              periodLabel={range.label}
+              totals={totals}
+              previous={previous}
+              trend={dailyTrend(daily, range.startDate, range.endDate, syncedThrough ?? null)}
+              channels={channels}
+              campaigns={campaigns}
+              campaignCount={countCampaigns(platform)}
+              conversions={conversionParts(bundle)}
+              notes={dataNotes}
+              setup={setup}
+              attention={
+                tenantStatus ? (
+                  <BrandStatusExplainer status={tenantStatus} openAlerts={openAlerts} />
+                ) : null
+              }
+            />
+          ),
+          kampanyalar: (
+            <section className="rounded-panel-lg border border-panel-border bg-panel-surface p-4 shadow-panel sm:p-5">
+              <h3 className="text-base font-bold tracking-tight text-panel-fg">Reklam kampanyaları</h3>
+              <p className="mb-4 mt-1 text-xs text-panel-fg-secondary">
+                {range.label} · Meta ve Google kampanyaları: dönemde harcaması olanlar ve platformda aktif olanlar. Ajans kampanyaları Kampanyalar ekranındadır.
+              </p>
+              <BrandCampaignTable
+                rows={campaigns}
+                slug={tenantSlug}
+                currency={currency}
+                emptyText="Bu dönemde harcaması olan reklam kampanyası yok."
+              />
+            </section>
+          ),
+          hesaplar: (
+            <div className="space-y-5">
+              <div className="grid gap-4 md:grid-cols-2">
+                {channels.map((c) => {
+                  const health = bundle.accounts?.[c.provider];
+                  return (
+                    <section
+                      key={c.provider}
+                      className="space-y-3 rounded-panel-lg border border-panel-border bg-panel-surface p-4 shadow-panel sm:p-5"
+                    >
+                      <div className="flex items-center gap-3">
+                        <ProviderMark provider={c.provider} className="size-8" />
+                        <h3 className="flex-1 text-base font-bold text-panel-fg">{PROVIDER_LABEL[c.provider]}</h3>
+                        <StatusPill tone={c.state === "connected" ? "ok" : c.state === "none" ? "warn" : "muted"}>
+                          {c.state === "connected" ? "Bağlı" : c.state === "none" ? "Bağlı değil" : "Kullanılmıyor"}
+                        </StatusPill>
+                      </div>
+                      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+                        <dt className="text-panel-fg-secondary">Hesap</dt>
+                        <dd className="break-all text-right font-mono text-xs leading-5 text-panel-fg">{accountIds[c.provider] ?? "—"}</dd>
+                        <dt className="text-panel-fg-secondary">Hesap durumu</dt>
+                        <dd className="text-right text-panel-fg" title={health?.detail ?? undefined}>{health?.label ?? "—"}</dd>
+                        <dt className="text-panel-fg-secondary">Dönem harcaması</dt>
+                        <dd className="text-right font-semibold tabular-nums text-panel-fg">{c.spend == null ? "Veri yok" : formatTry(c.spend, currency)}</dd>
+                        <dt className="text-panel-fg-secondary">Son çekim</dt>
+                        <dd className="text-right tabular-nums text-panel-fg">{latestProviderSync(syncJobs, c.provider)}</dd>
+                      </dl>
+                      <Link href={controlHref(c.provider, tenantSlug)} className="inline-block text-sm font-semibold text-panel-accent hover:underline">
+                        Kontrol ekranını aç
+                      </Link>
+                    </section>
+                  );
+                })}
+              </div>
+              <section className="space-y-3 rounded-panel-md border border-panel-border bg-panel-surface p-4 shadow-panel">
                 <h3 className="flex items-center gap-2 text-sm font-semibold text-panel-fg">
-                  <IconCheck className="size-4 text-panel-fg-muted" />
-                  Kurulum
-                  {setupOk ? (
-                    <span className="text-xs font-medium text-panel-ok">Tamam</span>
-                  ) : missing.length + setupMissing.length > 0 ? (
-                    <span className="text-xs font-medium text-panel-warn">
-                      {missing.length + setupMissing.length} eksik
-                    </span>
-                  ) : null}
+                  <IconSync className="size-4 text-panel-fg-muted" />
+                  Veri çekimi ({syncJobs.length})
                 </h3>
-                <div className="mt-3 space-y-2">
-                  {missing.length > 0 ? (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {missing.map((m) => (
-                        <span
-                          key={m}
-                          className="rounded bg-panel-warn-bg px-1.5 py-0.5 text-xs font-medium text-panel-warn ring-1 ring-amber-200"
-                        >
-                          {m}
-                        </span>
-                      ))}
-                      <a
-                        href="#ayarlar"
-                        className="text-xs font-medium text-panel-accent hover:underline"
+                <p className="text-xs text-panel-fg-secondary">
+                  <Link
+                    href="/brands/sync"
+                    className="text-panel-accent hover:underline"
+                  >
+                    Tüm markalar
+                  </Link>
+                </p>
+                {syncJobs.length === 0 ? (
+                  <p className="text-sm text-panel-fg-secondary">
+                    Henüz sync kaydı yok.
+                  </p>
+                ) : (
+                  <PanelTable
+                    headers={[
+                      "Provider",
+                      "Servis",
+                      "Durum",
+                      "Son başarı",
+                      "Hata",
+                    ]}
+                  >
+                    {syncJobs.map((j) => (
+                      <tr
+                        key={`${j.provider}-${j.service}-${j.objective ?? "default"}`}
+                        className="text-panel-fg"
                       >
-                        Eksikleri tamamla
-                      </a>
-                    </div>
-                  ) : null}
-                  <ul className="grid gap-1 sm:grid-cols-2">
-                    {setupRows.map((r) => (
-                      <li
-                        key={r.key}
-                        className="flex items-center gap-1.5 text-xs"
-                        title={r.detail ?? undefined}
-                      >
-                        <span
-                          className={
-                            r.status === "ok"
-                              ? "font-bold text-panel-ok"
-                              : r.status === "missing"
-                                ? "font-bold text-panel-critical"
-                                : "text-panel-fg-muted"
-                          }
-                        >
-                          {r.status === "ok"
-                            ? "✓"
-                            : r.status === "missing"
-                              ? "✕"
-                              : "?"}
-                        </span>
-                        <span className="text-panel-fg-secondary">{r.label}</span>
-                      </li>
+                        <td className="px-3 py-2.5 capitalize">{j.provider}</td>
+                        <td className="px-3 py-2.5 font-mono text-xs">
+                          {j.service}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <span
+                            className={
+                              j.status === "success"
+                                ? "text-panel-ok"
+                                : j.status === "error"
+                                  ? "text-panel-critical"
+                                  : "text-panel-fg-muted"
+                            }
+                          >
+                            {SYNC_LABEL[j.status]}
+                          </span>
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2.5 text-xs text-panel-fg-secondary">
+                          {formatDateTime(j.lastSuccessAt)}
+                        </td>
+                        <td className="max-w-xs px-3 py-2.5 text-xs text-panel-critical">
+                          {j.status === "error" ? (j.error ?? "—") : "—"}
+                        </td>
+                      </tr>
                     ))}
-                    {setupRows.length === 0 ? (
-                      <li className="text-xs text-panel-fg-muted">
-                        UTM, GA4, Pixel/CAPI — senkron sonrası dolar
-                      </li>
-                    ) : null}
-                  </ul>
-                </div>
+                  </PanelTable>
+                )}
               </section>
             </div>
           ),
+          performans: canAccessAdsPublish(self) ? <AgencyBrandPerformance slug={tenantSlug} /> : null,
           butce: (
             <BrandBudgetPlanner plan={budgetPlan} existsInDb={existsInDb} />
           ),
@@ -666,15 +713,17 @@ export default async function BrandDetailPage({ params, searchParams }: Props) {
                 teams={noteTeams}
                 canEdit={can(session.user.role, "brands.edit")}
               />
-              <BrandReportPanel
-                tenantSlug={bundle.tenant.slug}
-                defaultFrom={range.startDate}
-                defaultTo={range.endDate}
-                frequency={reportSettings?.reportFrequency ?? "none"}
-                emails={reportSettings?.reportEmails ?? []}
-                recent={recentReports}
-                canEdit={can(session.user.role, "brands.edit")}
-              />
+              <div id="rapor" className="scroll-mt-20">
+                <BrandReportPanel
+                  tenantSlug={bundle.tenant.slug}
+                  defaultFrom={range.startDate}
+                  defaultTo={range.endDate}
+                  frequency={reportSettings?.reportFrequency ?? "none"}
+                  emails={reportSettings?.reportEmails ?? []}
+                  recent={recentReports}
+                  canEdit={can(session.user.role, "brands.edit")}
+                />
+              </div>
               <BrandMeetingsList
                 meetings={recentMeetings.map(serializeMeeting)}
                 tenantSlug={bundle.tenant.slug}
@@ -688,6 +737,15 @@ export default async function BrandDetailPage({ params, searchParams }: Props) {
           ),
           baglanti: (
             <div className="space-y-5">
+              <section className="space-y-4 rounded-panel-md border border-panel-border bg-panel-surface p-4 shadow-panel sm:p-5">
+                <h3 className="text-sm font-semibold text-panel-fg">Kurulum kontrolü · %{setup.pct}</h3>
+                <SetupSteps steps={setup.steps} details />
+                {setupRows.length === 0 ? (
+                  <p className="text-xs text-panel-fg-secondary">
+                    UTM, GA4 ve Pixel/CAPI kontrolleri ilk veri çekiminden sonra dolar.
+                  </p>
+                ) : null}
+              </section>
               {existsInDb ? (
                 <BrandIntegrationToggles
                   tenantSlug={bundle.tenant.slug}
@@ -711,66 +769,6 @@ export default async function BrandDetailPage({ params, searchParams }: Props) {
                   metaOAuth={metaOAuthAvailability()}
                 />
               ) : null}
-              <section className="space-y-3 rounded-panel-md border border-panel-border bg-panel-surface p-4 shadow-panel">
-                <h3 className="flex items-center gap-2 text-sm font-semibold text-panel-fg">
-                  <IconSync className="size-4 text-panel-fg-muted" />
-                  Veri çekimi ({syncJobs.length})
-                </h3>
-                <p className="text-xs text-panel-fg-secondary">
-                  <Link
-                    href="/brands/sync"
-                    className="text-panel-accent hover:underline"
-                  >
-                    Tüm markalar
-                  </Link>
-                </p>
-                {syncJobs.length === 0 ? (
-                  <p className="text-sm text-panel-fg-secondary">
-                    Henüz sync kaydı yok.
-                  </p>
-                ) : (
-                  <PanelTable
-                    headers={[
-                      "Provider",
-                      "Servis",
-                      "Durum",
-                      "Son başarı",
-                      "Hata",
-                    ]}
-                  >
-                    {syncJobs.map((j) => (
-                      <tr
-                        key={`${j.provider}-${j.service}-${j.objective ?? "default"}`}
-                        className="text-panel-fg"
-                      >
-                        <td className="px-3 py-2.5 capitalize">{j.provider}</td>
-                        <td className="px-3 py-2.5 font-mono text-xs">
-                          {j.service}
-                        </td>
-                        <td className="px-3 py-2.5">
-                          <span
-                            className={
-                              j.status === "success"
-                                ? "text-panel-ok"
-                                : j.status === "error"
-                                  ? "text-panel-critical"
-                                  : "text-panel-fg-muted"
-                            }
-                          >
-                            {SYNC_LABEL[j.status]}
-                          </span>
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-2.5 text-xs text-panel-fg-secondary">
-                          {formatDateTime(j.lastSuccessAt)}
-                        </td>
-                        <td className="max-w-xs px-3 py-2.5 text-xs text-panel-critical">
-                          {j.status === "error" ? (j.error ?? "—") : "—"}
-                        </td>
-                      </tr>
-                    ))}
-                  </PanelTable>
-                )}
-              </section>
               {existsInDb ? (
                 <section className="space-y-3 rounded-panel-md border border-panel-border bg-panel-surface p-4 shadow-panel">
                   <h3 className="text-sm font-semibold text-panel-fg">

@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { RefreshCw } from "lucide-react";
 import { useRouter } from "next/navigation";
+import ActionMenu from "@/components/panel/ds/ActionMenu";
 import { GoogleLogo, MetaLogo } from "@/components/panel/ds/platform-icons";
 
 export type SyncProvider = "meta" | "google";
@@ -408,10 +410,13 @@ export default function SyncButton({
   appearance = "plain",
   caption,
   retry = false,
+  trigger,
 }: {
   provider: SyncProvider;
   tenantSlug?: string;
   retry?: boolean;
+  /** Verilirse düğme yerine bu çizilir (örn. menü satırından başlatma). */
+  trigger?: (start: () => void, pending: boolean) => ReactNode;
   label?: string;
   compact?: boolean;
   /** plain = mevcut stil; meta/google = detay header kutuları */
@@ -520,31 +525,35 @@ export default function SyncButton({
 
   return (
     <>
-      <div className="flex flex-col items-stretch gap-1">
-        {caption ? (
-          <p className="text-center text-[10px] tabular-nums leading-tight text-zinc-500">
-            {caption}
-          </p>
-        ) : null}
-        <button
-          type="button"
-          onClick={onClick}
-          disabled={pending}
-          className={buttonClass}
-        >
-          {appearance === "meta" ? <MetaLogo className="size-4 shrink-0" /> : null}
-          {appearance === "google" ? (
-            <GoogleLogo className="size-4 shrink-0" />
+      {trigger ? (
+        trigger(() => void onClick(), pending)
+      ) : (
+        <div className="flex flex-col items-stretch gap-1">
+          {caption ? (
+            <p className="text-center text-[10px] tabular-nums leading-tight text-zinc-500">
+              {caption}
+            </p>
           ) : null}
-          {pending
-            ? "Çekiliyor…"
-            : branded
-              ? provider === "meta"
-                ? "Meta verilerini güncelle"
-                : "Google verilerini güncelle"
-              : (label ?? defaultLabel)}
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={onClick}
+            disabled={pending}
+            className={buttonClass}
+          >
+            {appearance === "meta" ? <MetaLogo className="size-4 shrink-0" /> : null}
+            {appearance === "google" ? (
+              <GoogleLogo className="size-4 shrink-0" />
+            ) : null}
+            {pending
+              ? "Çekiliyor…"
+              : branded
+                ? provider === "meta"
+                  ? "Meta verilerini güncelle"
+                  : "Google verilerini güncelle"
+                : (label ?? defaultLabel)}
+          </button>
+        </div>
+      )}
 
       <SyncStatusDialog
         open={dialogOpen}
@@ -559,21 +568,35 @@ export default function SyncButton({
   );
 }
 
-/** Ajans Markalar — toplu Meta / Google (marka detay ile aynı markalı butonlar). */
-export function BulkSyncToolbar() {
+/** Ajans Markalar — tüm aktif markalar için toplu Meta / Google çekimi. */
+export function BulkSyncMenu() {
   return (
-    <div className="flex flex-wrap items-end justify-end gap-2.5 sm:gap-3">
-      <SyncButton
-        provider="meta"
-        appearance="meta"
-        caption="Tüm aktif markalar"
-      />
-      <SyncButton
-        provider="google"
-        appearance="google"
-        caption="Tüm aktif markalar"
-      />
-    </div>
+    <SyncButton
+      provider="meta"
+      trigger={(startMeta, metaPending) => (
+        <SyncButton
+          provider="google"
+          trigger={(startGoogle, googlePending) => {
+            const pending = metaPending || googlePending;
+            return (
+              <ActionMenu
+                label="Verileri güncelle"
+                disabled={pending}
+                items={[
+                  { label: "Meta · tüm aktif markalar", run: startMeta },
+                  { label: "Google · tüm aktif markalar", run: startGoogle },
+                  { label: "Veri çekimi ekranı", href: "/brands/sync" },
+                ]}
+                className="inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 text-sm font-semibold text-zinc-900 shadow-panel transition hover:border-zinc-300 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <RefreshCw className={`size-4 ${pending ? "animate-spin" : ""}`} aria-hidden />
+                {pending ? "Çekiliyor…" : "Verileri güncelle"}
+              </ActionMenu>
+            );
+          }}
+        />
+      )}
+    />
   );
 }
 

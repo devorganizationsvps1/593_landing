@@ -6,10 +6,24 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { chipClass } from "@/components/panel/ds/buttons";
+import {
+  Bell,
+  ChartNoAxesColumn,
+  Images,
+  Layers,
+  LayoutGrid,
+  Link2,
+  Megaphone,
+  Settings,
+  Wallet,
+  type LucideIcon,
+} from "lucide-react";
 
 export type BrandDetailTabId =
   | "genel"
+  | "kampanyalar"
+  | "hesaplar"
+  | "performans"
   | "butce"
   | "uyarilar"
   | "icerik"
@@ -22,14 +36,20 @@ type TabDef = {
   badge?: number | null;
 };
 
-const HASH_MAP: Record<string, BrandDetailTabId> = {
-  "#uyarilar": "uyarilar",
-  "#ayarlar": "ayarlar",
-  "#butce": "butce",
-  "#icerik": "icerik",
-  "#baglanti": "baglanti",
-  "#genel": "genel",
+const ICONS: Record<BrandDetailTabId, LucideIcon> = {
+  genel: LayoutGrid,
+  kampanyalar: Megaphone,
+  hesaplar: Link2,
+  performans: ChartNoAxesColumn,
+  butce: Wallet,
+  uyarilar: Bell,
+  icerik: Images,
+  baglanti: Layers,
+  ayarlar: Settings,
 };
+
+/** Sekme içindeki bir bölüme giden adresler. */
+const SECTION_TAB: Record<string, BrandDetailTabId> = { rapor: "icerik" };
 
 /**
  * Marka detay — tek seferde bir bölüm. Hash (#uyarilar, #ayarlar) ile açılır.
@@ -45,13 +65,23 @@ export default function BrandDetailTabs({
 }) {
   const [active, setActive] = useState<BrandDetailTabId>(defaultTab);
 
+  // Metin: veri yenilenince dizi değişir ama sekmeler aynıysa yeniden kaydırılmaz.
+  const ids = tabs.map((t) => t.id).join(" ");
+
   const syncHash = useCallback(() => {
-    if (typeof window === "undefined") return;
-    const fromHash = HASH_MAP[window.location.hash];
-    if (fromHash && tabs.some((t) => t.id === fromHash)) {
-      setActive(fromHash);
-    }
-  }, [tabs]);
+    const hash = window.location.hash.slice(1);
+    const id = SECTION_TAB[hash] ?? hash;
+    if (!id || !ids.split(" ").includes(id)) return;
+    setActive(id as BrandDetailTabId);
+    // Bölüm sekmeyle birlikte çizildiği için kaydırma bir sonraki karede yapılır.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() =>
+        document
+          .getElementById(SECTION_TAB[hash] ? hash : "marka-sekmeleri")
+          ?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      ),
+    );
+  }, [ids]);
 
   useEffect(() => {
     syncHash();
@@ -59,21 +89,8 @@ export default function BrandDetailTabs({
     return () => window.removeEventListener("hashchange", syncHash);
   }, [syncHash]);
 
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    if (active === "uyarilar" || active === "ayarlar") {
-      requestAnimationFrame(() => {
-        document.getElementById(active)?.scrollIntoView({
-          behavior: "smooth",
-          block: "start",
-        });
-      });
-    }
-  }, [active]);
-
   function select(id: BrandDetailTabId) {
     setActive(id);
-    if (typeof window === "undefined") return;
     if (id === "genel") {
       if (window.location.hash) {
         window.history.replaceState(
@@ -90,27 +107,39 @@ export default function BrandDetailTabs({
   return (
     <div className="space-y-4">
       <div
-        className="flex flex-wrap gap-1.5 border-b border-panel-border pb-3"
+        id="marka-sekmeleri"
+        className="flex scroll-mt-20 gap-1 overflow-x-auto border-y border-panel-border py-2"
         role="tablist"
         aria-label="Marka bölümleri"
       >
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={active === t.id}
-            className={chipClass(active === t.id)}
-            onClick={() => select(t.id)}
-          >
-            {t.label}
-            {t.badge != null && t.badge > 0 ? (
-              <span className="ml-1 rounded-full bg-panel-accent px-1.5 py-0.5 text-[10px] font-bold text-white">
-                {t.badge}
-              </span>
-            ) : null}
-          </button>
-        ))}
+        {tabs.map((t) => {
+          const Icon = ICONS[t.id];
+          const on = active === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-panel-md px-3.5 text-sm font-semibold transition ${
+                on ? "bg-panel-accent text-white" : "text-panel-fg hover:bg-panel-surface-muted"
+              }`}
+              onClick={() => select(t.id)}
+            >
+              <Icon className="size-[18px]" strokeWidth={1.75} aria-hidden />
+              {t.label}
+              {t.badge != null && t.badge > 0 ? (
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[11px] font-bold tabular-nums ${
+                    on ? "bg-white text-panel-accent" : "bg-panel-accent text-white"
+                  }`}
+                >
+                  {t.badge}
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
       </div>
 
       <div role="tabpanel" id={active} className="scroll-mt-24 space-y-5">

@@ -1,8 +1,24 @@
 "use client";
 
-import { Suspense, useState, type ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
+import { Suspense, useRef, useState, type ReactNode } from "react";
+import {
+  Activity,
+  ChartNoAxesColumn,
+  ChevronDown,
+  ChevronRight,
+  CircleCheck,
+  Gavel,
+  Info,
+  KeyRound,
+  Layers,
+  ListChecks,
+  MapPin,
+  Search,
+  Store,
+  TriangleAlert,
+} from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { GoogleAdsMark } from "@/components/panel/ds/BrandMarks";
 import { EmptyState } from "@/components/panel/ds/EmptyState";
 import { deltaPct, shortDay } from "@/components/panel/ds/chart-theme";
 import {
@@ -15,10 +31,11 @@ import PeriodFilterBar from "@/components/panel/PeriodFilterBar";
 import { toolChip, toolPrimary } from "@/components/panel/ds/buttons";
 import SyncButton from "@/components/panel/SyncButton";
 import {
+  ADS_LINE,
+  ADS_THEME,
   Card,
   dash,
   Delta,
-  Findings,
   FindingsRow,
   GOAL_COLOR,
   GoalTag,
@@ -27,6 +44,7 @@ import {
   SegmentedBar,
   SERIES_A,
   SERIES_B,
+  SEVERITY_RANK,
   ShareMeter,
   Stat,
   Td,
@@ -34,11 +52,12 @@ import {
   unitMoney,
 } from "@/components/panel/ads-control/ControlParts";
 import {
+  AdsHeader,
   BrandSelect,
   CountTabs,
   DecisionFilter,
   KpiPanel,
-  ReadOnlyBadge,
+  SeverityLabel,
   comparePeriodNote,
   type KpiItem,
 } from "@/components/panel/ads-control/ControlUi";
@@ -146,6 +165,59 @@ const hasWarning = (r: { findings: Finding[] }) =>
   r.findings.some((f) => f.severity === "critical" || f.severity === "warning");
 
 const warnLabel = (n: number) => (n > 0 ? `${n} kampanyada uyarı` : null);
+
+/** Teşhisin dayandığı satırların sekmesi; karşılığı olmayan teşhiste düğme çıkmaz. */
+function findingTab(code: string): TabId | null {
+  if (code.startsWith("g-kw-")) return "keywords";
+  if (code === "g-irrelevant-share") return "terms";
+  if (code.startsWith("g-auction-")) return "auction";
+  return null;
+}
+
+/** Hesap geneli teşhisler: önem sırasıyla, ilgili sekmeye geçiş düğmesiyle. */
+function AccountFindings({ items, onOpen }: { items: Finding[]; onOpen: (tab: TabId) => void }) {
+  const sorted = [...items].sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
+  return (
+    <ul className="divide-y divide-zinc-100">
+      {sorted.map((f) => {
+        const target = findingTab(f.code);
+        const [Icon, tone] =
+          f.severity === "critical"
+            ? [TriangleAlert, "bg-red-50 text-red-600"]
+            : f.severity === "warning"
+              ? [TriangleAlert, "bg-orange-50 text-orange-600"]
+              : f.severity === "positive"
+                ? [CircleCheck, "bg-emerald-50 text-emerald-600"]
+                : [Info, "bg-[var(--ads-soft)] text-[var(--ads-accent)]"];
+        return (
+          <li key={f.code} className="flex flex-wrap items-center gap-x-4 gap-y-3 py-3.5 last:pb-0 sm:flex-nowrap">
+            <span className={`flex size-11 shrink-0 items-center justify-center rounded-xl ${tone}`} aria-hidden>
+              <Icon className="size-5" strokeWidth={2} />
+            </span>
+            <div className="flex-1 basis-56">
+              <p className="flex flex-wrap items-center gap-2 text-sm font-bold text-zinc-900">
+                {f.title}
+                <SeverityLabel severity={f.severity} />
+              </p>
+              <p className="mt-0.5 text-[13px] text-zinc-600">{f.action}</p>
+            </div>
+            {target ? (
+              <button
+                type="button"
+                onClick={() => onOpen(target)}
+                aria-label={`İncele: ${f.title}`}
+                className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg bg-zinc-100 px-3 text-[13px] font-semibold text-zinc-900 transition hover:bg-zinc-200/70"
+              >
+                İncele
+                <ChevronRight className="size-4" aria-hidden />
+              </button>
+            ) : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 /** Uzun listeler ilk bu kadar satırla açılır. */
 const PAGE_ROWS = 25;
@@ -347,6 +419,7 @@ function Overview({
           <Card
             key={currency}
             title={`Markalar · ${currency}`}
+            icon={Store}
             note={`${spenders} marka harcadı · toplam ${formatTry(total, currency)} · ${formatConv(conv)} dönüşüm`}
             flush
           >
@@ -471,13 +544,12 @@ export default function GoogleControlBoard({
   const summary = snapshot?.summary ?? null;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6" style={ADS_THEME.google}>
       <header className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-xl font-semibold tracking-tight text-zinc-900">Google Ads kontrol</h2>
-            <ReadOnlyBadge />
-          </div>
+        <AdsHeader
+          mark={<GoogleAdsMark className="size-12 shrink-0" />}
+          title="Google Ads"
+          right={
           <Pills
             ariaLabel="Görünüm"
             active={view}
@@ -487,9 +559,10 @@ export default function GoogleControlBoard({
               { id: "all" as GoogleView, label: "Tüm markalar" },
             ]}
           />
-        </div>
-        <div className="flex flex-wrap items-end justify-between gap-3 border-y border-zinc-200 py-3">
-          <div className="flex flex-wrap items-end gap-3">
+          }
+        />
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 pt-4">
+          <div className="flex flex-wrap items-center gap-2.5">
             {view === "brand" && snapshot && brand ? (
               <BrandSelect
                 value={brand.slug}
@@ -499,7 +572,7 @@ export default function GoogleControlBoard({
             ) : null}
             {/* Bu ekran her zaman önceki dönemle kıyaslar; kıyas seçici burada etkisizdir. */}
             <Suspense fallback={null}>
-              <PeriodFilterBar label={rangeLabel} showCompare={false} />
+              <PeriodFilterBar label={rangeLabel} showCompare={false} boxed />
             </Suspense>
           </div>
           {view === "brand" && brand ? (
@@ -573,6 +646,7 @@ function BrandView({
   const [channelFilter, setChannelFilter] = useState<ChannelFilter>("all");
   const [decisionFilter, setDecisionFilter] = useState<GDecision | "all">("all");
   const [onlyWarnings, setOnlyWarnings] = useState(false);
+  const tabsRef = useRef<HTMLDivElement>(null);
 
   const kind: TenantKind = snapshot.brand?.kind ?? "ecommerce";
   const present = snapshot.goals.map((g) => g.goal);
@@ -635,13 +709,12 @@ function BrandView({
         <EmptyState title="Bu dönemde harcama yok" description="Seçilen dönemde bu markanın Google Ads harcaması bulunmuyor." />
       ) : (
         <>
-          <section aria-label="Dönem özeti" className="overflow-hidden rounded-2xl border border-zinc-200 bg-white">
+          <section aria-label="Dönem özeti" className="space-y-6">
             {snapshot.goals.length > 1 ? (
-              <div className="space-y-3 border-b border-zinc-100 px-4 py-4 sm:px-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-zinc-900">
-                    Toplam harcama {formatTry(snapshot.goals.reduce((s, g) => s + g.cur.cost, 0), cur)}
-                  </h3>
+              <Card
+                title={`Toplam harcama ${formatTry(snapshot.goals.reduce((s, g) => s + g.cur.cost, 0), cur)}`}
+                icon={Layers}
+                right={
                   <Pills
                     ariaLabel="Hedef filtresi"
                     active={active}
@@ -651,11 +724,13 @@ function BrandView({
                       ...snapshot.goals.map((g) => ({ id: g.goal as GoalFilter, label: label(g.goal), color: GOAL_COLOR[g.goal] })),
                     ]}
                   />
-                </div>
+                }
+              >
                 <SegmentedBar
                   ariaLabel="Maliyetin hedeflere dağılımı"
                   format={(v) => formatTry(v, cur)}
                   activeKey={active}
+                  showLegend
                   segments={snapshot.goals.map((g) => ({
                     key: g.goal,
                     label: label(g.goal),
@@ -663,9 +738,9 @@ function BrandView({
                     color: GOAL_COLOR[g.goal],
                   }))}
                 />
-              </div>
+              </Card>
             ) : null}
-            <div className="divide-y divide-zinc-100">
+            <div className="space-y-6">
               {visibleGoals.map((g) => (
                 <KpiPanel
                   key={g.goal}
@@ -688,12 +763,22 @@ function BrandView({
           </section>
 
           {snapshot.generalFindings.length > 0 ? (
-            <Card title="Hesap geneli teşhisler">
-              <Findings items={snapshot.generalFindings} fluid />
+            <Card title="Hesap teşhisleri" note="Hesap geneli bulgular ve öneriler" icon={Activity}>
+              <AccountFindings
+                items={snapshot.generalFindings}
+                onOpen={(t) => {
+                  setTab(t);
+                  setGoalFilter("all");
+                  setOnlyWarnings(false);
+                  tabsRef.current?.scrollIntoView({ block: "start" });
+                }}
+              />
             </Card>
           ) : null}
 
-          <CountTabs idPrefix="google" tabs={tabs} active={tab} onChange={setTab} />
+          <div ref={tabsRef} className="scroll-mt-20">
+            <CountTabs idPrefix="google" tabs={tabs} active={tab} onChange={setTab} />
+          </div>
 
           <div role="tabpanel" id="google-panel" aria-labelledby={`google-tab-${tab}`} className="space-y-4">
             {tab !== "winners" && tab !== "auction" ? (
@@ -744,6 +829,7 @@ function BrandView({
                   return (
                     <Card
                       key={g.goal}
+                      icon={ChartNoAxesColumn}
                       title={`${label(g.goal)} · ${list.length} kampanya`}
                       note={benchmarkNote(g, kind, cur)}
                       flush
@@ -774,7 +860,7 @@ function BrandView({
               />
             ) : null}
             {tab === "geo" ? (
-              <Card title="Bölgeler" flush>
+              <Card title="Bölgeler" icon={MapPin} flush>
                 <RowsTable
                   key="geo"
                   rows={inWarnings(inChannel(inGoal(snapshot.geos)))}
@@ -787,7 +873,7 @@ function BrandView({
               </Card>
             ) : null}
             {tab === "auction" ? (
-              <Card title="Açık artırma (Search)" flush>
+              <Card title="Açık artırma (Search)" icon={Gavel} flush>
                 <AuctionTable
                   rows={snapshot.auctions}
                   emptyText={
@@ -799,7 +885,7 @@ function BrandView({
               </Card>
             ) : null}
             {tab === "terms" ? (
-              <Card title="Arama terimleri" note="Duraklatılmış kampanyalar dönem harcamasıyla dahil" flush>
+              <Card title="Arama terimleri" icon={Search} note="Duraklatılmış kampanyalar dönem harcamasıyla dahil" flush>
                 <RowsTable
                   key="terms"
                   rows={inWarnings(inGoal(snapshot.terms))}
@@ -811,7 +897,7 @@ function BrandView({
               </Card>
             ) : null}
             {tab === "keywords" ? (
-              <Card title="Anahtar kelimeler" note="Kalite puanı 1–10 · duraklatılmış kampanyalar dönem harcamasıyla dahil" flush>
+              <Card title="Anahtar kelimeler" icon={KeyRound} note="Kalite puanı 1–10 · duraklatılmış kampanyalar dönem harcamasıyla dahil" flush>
                 <RowsTable
                   key="keywords"
                   rows={inWarnings(inGoal(snapshot.keywords))}
@@ -836,6 +922,7 @@ function BrandView({
 
           <div className="grid gap-4 xl:grid-cols-2 xl:[&>*:last-child:nth-child(odd)]:col-span-2">
             <CompareTrendChart
+              color={ADS_LINE.google}
               title={active === "all" ? "Günlük maliyet (tüm hedefler)" : `${label(active)}: günlük maliyet`}
               data={cost.points}
               format="money"
@@ -861,7 +948,7 @@ function BrandView({
           </div>
 
           <div className="grid items-start gap-4 xl:grid-cols-2">
-            <Card title="Marka ve marka dışı arama">
+            <Card title="Marka ve marka dışı arama" icon={Layers}>
               <SegmentedBar
                 ariaLabel="Maliyetin marka ve marka dışı dağılımı"
                 format={(v) => formatTry(v, cur)}
@@ -879,6 +966,7 @@ function BrandView({
             {quality && quality.actions.length > 0 ? (
               <Card
                 title="Dönüşüm işlemleri"
+                icon={ListChecks}
                 note={
                   quality.pageVisits > 0
                     ? `${formatConv(quality.qualified)} dönüşüm · ${formatConv(quality.pageVisits)} sayfa ziyareti dahil edilmedi`

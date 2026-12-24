@@ -3,13 +3,33 @@
 /**
  * Kontrol ekranı sunum bileşenleri — hesaplama yok, yalnızca görüntü.
  */
-import { useMemo, useState, type ReactNode } from "react";
-import { Lock } from "lucide-react";
-import { toolChip } from "@/components/panel/ds/buttons";
+import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  Coins,
+  Eye,
+  FileText,
+  Heart,
+  Lock,
+  MessageCircle,
+  MousePointer2,
+  Percent,
+  Radio,
+  Repeat2,
+  ShoppingCart,
+  Store,
+  Tag,
+  Target,
+  TrendingUp,
+  TriangleAlert,
+  Wallet,
+  type LucideIcon,
+} from "lucide-react";
+import SelectBox from "@/components/panel/ds/SelectBox";
+import { SocialIcon } from "@/components/panel/ds/social-icons";
 import type { Finding, Severity } from "@/lib/panel/ads-control/rules";
 import { RULE_THRESHOLDS } from "@/lib/panel/ads-control/rules";
 import { formatNumber, formatTry } from "@/lib/panel/format";
-import { inkOn, type Segment } from "./ControlParts";
+import { inkOn, STACK, type Segment } from "./ControlParts";
 
 export const SEVERITY_LABEL: Record<Severity, string> = {
   critical: "Kritik",
@@ -56,14 +76,33 @@ export function LevelBadge({
 
 export function ReadOnlyBadge() {
   return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[11px] font-medium text-zinc-600">
-      <Lock className="size-3" aria-hidden strokeWidth={2} />
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 text-xs font-medium text-zinc-600">
+      <Lock className="size-3.5" aria-hidden strokeWidth={2} />
       Salt okunur
     </span>
   );
 }
 
-/** Marka seçici — avatar + nötr çerçeve. */
+/** Sayfa başlığı: platform simgesi, ad ve salt okunur rozeti. */
+export function AdsHeader({ mark, title, right }: { mark: ReactNode; title: string; right?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex items-center gap-4">
+        {mark}
+        <div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h2 className="text-[28px] font-bold leading-tight tracking-tight text-zinc-900">{title}</h2>
+            <ReadOnlyBadge />
+          </div>
+          <p className="text-sm text-zinc-600">Performans ve optimizasyon merkezi</p>
+        </div>
+      </div>
+      {right}
+    </div>
+  );
+}
+
+/** Marka seçici. */
 export function BrandSelect({
   value,
   options,
@@ -75,34 +114,20 @@ export function BrandSelect({
   onChange: (slug: string) => void;
   ariaLabel?: string;
 }) {
-  const current = options.find((o) => o.slug === value);
-  const initials = (current?.name ?? "?")
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase() ?? "")
-    .join("");
-
   return (
-    <label className="inline-flex items-center gap-2 rounded-xl border border-zinc-200 bg-white px-2.5 py-1.5 shadow-sm">
-      <span
-        className="flex size-8 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-[11px] font-semibold text-zinc-700"
-        aria-hidden
-      >
-        {initials || "?"}
-      </span>
-      <select
-        aria-label={ariaLabel}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="max-w-[12rem] border-0 bg-transparent py-0.5 text-sm font-medium text-zinc-900 outline-none sm:max-w-[16rem]"
-      >
-        {options.map((b) => (
-          <option key={b.slug} value={b.slug}>
-            {b.name}
-          </option>
-        ))}
-      </select>
-    </label>
+    <SelectBox
+      icon={Store}
+      aria-label={ariaLabel}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="w-full sm:w-72"
+    >
+      {options.map((b) => (
+        <option key={b.slug} value={b.slug}>
+          {b.name}
+        </option>
+      ))}
+    </SelectBox>
   );
 }
 
@@ -132,8 +157,7 @@ export function MetricDelta({
       className={`ml-1 text-[11px] font-medium tabular-nums ${color}`}
       title={`%${formatNumber(Math.abs(ch), 1)}`}
     >
-      {up ? "▲" : "▼"}
-      {formatNumber(Math.abs(ch), 0)}%
+      {up ? "+" : "−"}%{formatNumber(Math.abs(ch), 0)}
     </span>
   );
 }
@@ -687,7 +711,7 @@ export function CountTabs<T extends string>({
   idPrefix: string;
 }) {
   return (
-    <div role="tablist" aria-label="Analiz seviyesi" className="flex overflow-x-auto border-b border-zinc-200">
+    <div role="tablist" aria-label="Analiz seviyesi" className="flex gap-1 overflow-x-auto border-b border-zinc-200">
       {tabs.map((t) => (
         <button
           key={t.id}
@@ -697,11 +721,11 @@ export function CountTabs<T extends string>({
           aria-selected={active === t.id}
           aria-controls={`${idPrefix}-panel`}
           onClick={() => onChange(t.id)}
-          className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm ${active === t.id ? "border-zinc-900 font-semibold text-zinc-900" : "border-transparent text-zinc-600 hover:text-zinc-900"}`}
+          className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm ${active === t.id ? "border-[var(--ads-accent)] font-semibold text-[var(--ads-accent)]" : "border-transparent text-zinc-600 hover:text-zinc-900"}`}
         >
           {t.label}
           {t.count != null ? (
-            <span className="ml-1.5 text-xs font-normal tabular-nums text-zinc-500">{t.count}</span>
+            <span className={`ml-1.5 rounded-full px-2 py-0.5 text-xs font-medium tabular-nums ${active === t.id ? "bg-[var(--ads-soft)]" : "bg-zinc-100 text-zinc-600"}`}>{t.count}</span>
           ) : null}
         </button>
       ))}
@@ -711,7 +735,47 @@ export function CountTabs<T extends string>({
 
 export type KpiItem = { label: string; value: string; delta?: ReactNode; hint?: string };
 
-/** Hedef başına KPI şeridi: ilk iki değer (harcama + ana KPI) öne çıkar. */
+type KpiTone = "accent" | "orange" | "gray";
+const TILE: Record<KpiTone, string> = {
+  accent: "bg-[var(--ads-soft)] text-[var(--ads-accent)]",
+  orange: "bg-orange-50 text-orange-600",
+  gray: "bg-zinc-100 text-zinc-700",
+};
+
+/** Metrik adına göre simge; yalnız süs, tanınmayan ad nötr simge alır. */
+function kpiIcon(label: string): { icon: LucideIcon | "instagram"; tone: KpiTone } {
+  const l = label.toLocaleLowerCase("tr");
+  // Türkçe küçültme "Instagram"ı "ınstagram" yapar.
+  if (/[ıi]nstagram/.test(l)) return { icon: "instagram", tone: "orange" };
+  if (/^(harcama|maliyet)$/.test(l)) return { icon: Wallet, tone: "accent" };
+  if (l.includes("tbm")) return { icon: Tag, tone: "accent" };
+  if (/maliyet|cpa|cpm|ebm/.test(l)) return { icon: Coins, tone: "orange" };
+  if (/roas|ciro/.test(l)) return { icon: TrendingUp, tone: "accent" };
+  if (l.includes("form")) return { icon: FileText, tone: "gray" };
+  if (l.includes("mesaj")) return { icon: MessageCircle, tone: "accent" };
+  if (l.includes("satın alma")) return { icon: ShoppingCart, tone: "accent" };
+  if (/oran|cvr|ulaşma/.test(l) && !l.includes("etkileşim")) return { icon: Percent, tone: "accent" };
+  if (/ctr|tıklama/.test(l)) return { icon: MousePointer2, tone: "accent" };
+  if (l.includes("etkileşim")) return { icon: Heart, tone: "orange" };
+  if (l.includes("sıklık")) return { icon: Repeat2, tone: "gray" };
+  if (/gösterim|ziyaret/.test(l)) return { icon: Eye, tone: "accent" };
+  if (/dönüşüm|lead/.test(l)) return { icon: Target, tone: "accent" };
+  return { icon: Radio, tone: "gray" };
+}
+
+/** Uyarı sayısı rozeti; önem yazıyla da belirtilir. */
+export function WarnPill({ critical = false, children }: { critical?: boolean; children: ReactNode }) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-semibold tabular-nums ${critical ? "bg-red-50 text-red-700" : "bg-orange-50 text-orange-800"}`}
+    >
+      <TriangleAlert className="size-3.5 shrink-0" strokeWidth={2.2} aria-hidden />
+      {children}
+    </span>
+  );
+}
+
+/** Hedef başına KPI kutuları; ilk kutu (harcama) vurgulu. */
 export function KpiPanel({
   label,
   sub,
@@ -731,34 +795,50 @@ export function KpiPanel({
   onWarnClick: () => void;
 }) {
   return (
-    <div className="px-4 py-4 sm:px-5">
+    <div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="flex flex-wrap items-center gap-x-2 text-sm font-semibold text-zinc-900">
+        <p className="flex flex-wrap items-center gap-x-2 text-[15px] font-bold text-zinc-900">
           <span className="size-2.5 rounded-full" style={{ background: color }} aria-hidden />
           {label}
-          <span className="text-xs font-normal text-zinc-500">{sub}</span>
+          <span className="text-[13px] font-normal text-zinc-600">{sub}</span>
         </p>
         {warnLabel ? (
-          <button type="button" onClick={onWarnClick} className={toolChip(true, "amber")}>
-            {warnLabel}
+          <button type="button" onClick={onWarnClick} className="rounded-lg transition hover:brightness-95">
+            <WarnPill>{warnLabel}</WarnPill>
           </button>
         ) : (
           <span className="text-xs text-zinc-500">{emptyLabel}</span>
         )}
       </div>
-      <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-[repeat(auto-fit,minmax(7.5rem,1fr))]">
-        {items.map((k, i) => (
-          <div key={k.label}>
-            <dt className="text-xs text-zinc-500">{k.label}</dt>
-            <dd
-              className={`mt-0.5 font-semibold tracking-tight tabular-nums text-zinc-900 ${i < 2 ? "text-xl sm:text-2xl" : "text-base sm:pt-1.5 sm:text-lg"}`}
+      <dl
+        className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-[repeat(var(--kpis),minmax(0,1fr))]"
+        style={{ "--kpis": items.length } as CSSProperties}
+      >
+        {items.map((k, i) => {
+          const { icon: Icon, tone } = kpiIcon(k.label);
+          return (
+            <div
+              key={k.label}
+              className={`rounded-2xl border p-4 shadow-panel ${i === 0 ? "border-[color-mix(in_srgb,var(--ads-accent)_35%,white)] bg-[var(--ads-soft)]" : "border-zinc-200 bg-white"}`}
             >
-              <span className="whitespace-nowrap">{k.value}</span>
-              {k.delta}
-            </dd>
-            {k.hint ? <dd className="mt-0.5 text-[11px] text-zinc-500">{k.hint}</dd> : null}
-          </div>
-        ))}
+              <dt className="text-[13px] leading-snug text-zinc-700">
+                <span className={`mb-2.5 flex size-10 items-center justify-center rounded-xl ${i === 0 ? "bg-white text-[var(--ads-accent)]" : TILE[tone]}`} aria-hidden>
+                  {Icon === "instagram" ? (
+                    <SocialIcon platform="instagram" className="size-5" />
+                  ) : (
+                    <Icon className="size-5" strokeWidth={1.9} />
+                  )}
+                </span>
+                {k.label}
+              </dt>
+              <dd className={`mt-0.5 text-[22px] font-bold leading-tight tracking-tight tabular-nums text-zinc-900 ${STACK}`}>
+                <span className="whitespace-nowrap">{k.value}</span>
+                {k.delta}
+              </dd>
+              {k.hint ? <dd className="mt-1.5 text-[11px] leading-snug text-zinc-500">{k.hint}</dd> : null}
+            </div>
+          );
+        })}
       </dl>
     </div>
   );

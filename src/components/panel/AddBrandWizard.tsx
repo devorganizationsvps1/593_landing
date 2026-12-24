@@ -399,22 +399,17 @@ export default function AddBrandWizard({
 
   return (
     <>
-      <div className="flex flex-col items-stretch gap-1">
-        <p className="text-center text-[10px] leading-tight text-zinc-500">
-          Ajans
-        </p>
-        <button
-          type="button"
-          onClick={() => {
-            reset();
-            setOpen(true);
-          }}
-          className="inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#e91825] px-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#d01420]"
-        >
-          <Plus className="size-4 shrink-0" aria-hidden strokeWidth={2.25} />
-          Yeni marka
-        </button>
-      </div>
+      <button
+        type="button"
+        onClick={() => {
+          reset();
+          setOpen(true);
+        }}
+        className="inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#e91825] px-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#d01420]"
+      >
+        <Plus className="size-4 shrink-0" aria-hidden strokeWidth={2.25} />
+        Yeni marka
+      </button>
 
       {open ? (
         <div className="fixed inset-0 m-0 z-50 flex items-end justify-center bg-zinc-900/40 p-4 sm:items-center">

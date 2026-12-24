@@ -1,9 +1,9 @@
 import { prisma } from "@/lib/db";
+import { sqlDate } from "@/lib/date/sql";
 import {
   addDaysYmd,
   istanbulYmd,
   startOfIstanbulMonthYmd,
-  ymdToUtcDate,
 } from "@/lib/date/tr";
 import { displayCampaignName } from "@/lib/panel/brand-budget";
 import { isIntegrationDisabled } from "@/lib/panel/integrations";
@@ -137,11 +137,11 @@ export async function loadActiveCampaigns(opts: {
   const includesToday = endDate >= today;
   const month = today.slice(0, 7);
 
-  const dToday = ymdToUtcDate(today);
-  const dStart = ymdToUtcDate(startDate);
-  const dEnd = ymdToUtcDate(endDate);
-  const dMonth = ymdToUtcDate(monthStart);
-  const dWindow = ymdToUtcDate(windowStart);
+  const dToday = sqlDate(today);
+  const dStart = sqlDate(startDate);
+  const dEnd = sqlDate(endDate);
+  const dMonth = sqlDate(monthStart);
+  const dWindow = sqlDate(windowStart);
 
   const [tenants, metaRows, googleRows, metaAds, aliases, campaignBudgets, tenantBudgets] =
     await Promise.all([

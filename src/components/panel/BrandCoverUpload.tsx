@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { useRouter } from "next/navigation";
-import { ImagePlus } from "lucide-react";
 import { brandInitials } from "@/lib/panel/brand-logos";
 
 export default function BrandCoverUpload({
@@ -12,16 +11,20 @@ export default function BrandCoverUpload({
   fallbackSrc,
   variant = "settings",
   onChanged,
+  pickerRef,
 }: {
   tenantSlug: string;
   brandName: string;
   coverUrl?: string | null;
   fallbackSrc?: string | null;
-  variant?: "settings" | "card" | "toolbar";
+  variant?: "settings" | "card" | "menu";
+  /** variant="menu": dosya seçiciyi dışarıdan (menü satırından) açmak için. */
+  pickerRef?: RefObject<HTMLInputElement | null>;
   onChanged?: (coverUrl: string | null) => void;
 }) {
   const router = useRouter();
-  const inputRef = useRef<HTMLInputElement>(null);
+  const ownRef = useRef<HTMLInputElement>(null);
+  const inputRef = pickerRef ?? ownRef;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [localCover, setLocalCover] = useState(coverUrl ?? null);
@@ -124,21 +127,12 @@ export default function BrandCoverUpload({
     />
   );
 
-  if (variant === "toolbar") {
+  if (variant === "menu") {
     return (
       <>
         {fileInput}
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => inputRef.current?.click()}
-          title={localCover ? "Kapağı değiştir" : "Kapak ekle"}
-          className="inline-flex min-w-0 flex-1 items-center justify-center gap-1 rounded-md border border-zinc-200 bg-white px-1.5 py-1 text-[10px] font-medium text-zinc-600 transition hover:border-zinc-300 hover:text-zinc-900 disabled:opacity-60"
-        >
-          <ImagePlus className="size-3 shrink-0" aria-hidden />
-          <span className="truncate">{busy ? "Yükleniyor…" : "Kapak"}</span>
-        </button>
-        {error ? <p className="w-full text-[10px] text-red-600">{error}</p> : null}
+        {busy ? <p role="status" className="text-xs text-zinc-600">Kapak yükleniyor…</p> : null}
+        {error ? <p role="alert" className="text-xs text-red-700">{error}</p> : null}
       </>
     );
   }

@@ -1,8 +1,9 @@
 "use client";
 
 import { Suspense, useMemo, useRef, useState } from "react";
-import { ChevronRight, X } from "lucide-react";
+import { ChevronRight, Filter, Layers, X } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { MetaMark } from "@/components/panel/ds/BrandMarks";
 import { EmptyState } from "@/components/panel/ds/EmptyState";
 import { deltaPct, shortDay } from "@/components/panel/ds/chart-theme";
 import {
@@ -31,22 +32,24 @@ import type {
 } from "@/lib/panel/ads-control/load";
 import { buildMetaTree } from "@/lib/panel/ads-control/meta-tree";
 import {
+  ADS_LINE,
+  ADS_THEME,
   Card,
   dash,
   Delta,
+  DonutShare,
   Funnel,
   GOAL_COLOR,
   pct,
   Pills,
-  SegmentedBar,
   unitMoney,
 } from "@/components/panel/ads-control/ControlParts";
 import {
+  AdsHeader,
   BrandSelect,
   CountTabs,
   DecisionFilter,
   KpiPanel,
-  ReadOnlyBadge,
   comparePeriodNote,
   type KpiItem,
 } from "@/components/panel/ads-control/ControlUi";
@@ -60,6 +63,12 @@ import { CreativeAnalysis } from "@/components/panel/ads-control/CreativeAnalysi
 import { toolChip } from "@/components/panel/ds/buttons";
 import type { WinnerItem } from "@/lib/panel/ads-control/winners-memory";
 import { formatConv, formatNumber, formatTry } from "@/lib/panel/format";
+
+const HEADER_MARK = (
+  <span className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-[#7C3AED]" aria-hidden>
+    <MetaMark className="size-9 [&>path]:fill-white" />
+  </span>
+);
 
 type GoalFilter = "all" | AdGoal;
 type TabId = "campaigns" | "adsets" | "ads" | "creatives";
@@ -224,11 +233,8 @@ export default function ControlBoard({
 
   if (!brand || !summary) {
     return (
-      <div className="space-y-6">
-        <div>
-          <h2 className="text-xl font-semibold tracking-tight text-zinc-900">Meta kontrol</h2>
-          <p className="mt-1 text-sm text-zinc-500">Salt okunur analiz · reklam değiştirmez</p>
-        </div>
+      <div className="space-y-6" style={ADS_THEME.meta}>
+        <AdsHeader mark={HEADER_MARK} title="Meta Ads" />
         <EmptyState title="Meta verisi yok" description="Bağlı Meta reklam hesabı olan marka bulunamadı." />
       </div>
     );
@@ -446,17 +452,14 @@ export default function ControlBoard({
   );
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6" style={ADS_THEME.meta}>
       <header className="space-y-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-xl font-semibold tracking-tight text-zinc-900">Meta kontrol</h2>
-          <ReadOnlyBadge />
-        </div>
-        <div className="flex flex-wrap items-end justify-between gap-3 border-y border-zinc-200 py-3">
-          <div className="flex flex-wrap items-end gap-3">
+        <AdsHeader mark={HEADER_MARK} title="Meta Ads" />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <BrandSelect value={brand.slug} options={snapshot.brands} onChange={pickBrand} />
             <Suspense fallback={null}>
-              <PeriodFilterBar defaultCompare />
+              <PeriodFilterBar defaultCompare boxed />
             </Suspense>
             <button
               type="button"
@@ -486,12 +489,13 @@ export default function ControlBoard({
         <EmptyState title="Bu dönemde harcama yok" description="Seçilen dönemde bu markanın Meta harcaması bulunmuyor." />
       ) : (
         <>
-          <section aria-label="Dönem özeti" className="overflow-hidden rounded-2xl border border-zinc-200 bg-white">
+          <section aria-label="Dönem özeti" className="space-y-6">
             {barSegments.length > 1 ? (
-              <div className="space-y-3 border-b border-zinc-100 px-4 py-4 sm:px-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-zinc-900">Toplam harcama {formatTry(spendTotal, cur)}</h3>
-                  {snapshot.goals.length > 1 ? (
+              <Card
+                title="Hedef bazlı bütçe dağılımı"
+                icon={Layers}
+                right={
+                  snapshot.goals.length > 1 ? (
                     <Pills
                       ariaLabel="Hedef filtresi"
                       active={activeFilter}
@@ -501,17 +505,20 @@ export default function ControlBoard({
                         ...snapshot.goals.map((g) => ({ id: g.goal as GoalFilter, label: label(g.goal), color: GOAL_COLOR[g.goal] })),
                       ]}
                     />
-                  ) : null}
-                </div>
-                <SegmentedBar
+                  ) : null
+                }
+              >
+                <DonutShare
                   ariaLabel="Harcamanın hedeflere dağılımı"
                   format={(v) => formatTry(v, cur)}
                   activeKey={activeFilter}
                   segments={barSegments}
+                  total={formatTry(spendTotal, cur)}
+                  totalLabel="Toplam harcama"
                 />
-              </div>
+              </Card>
             ) : null}
-            <div className="divide-y divide-zinc-100">
+            <div className="space-y-6">
               {panels.map((p) => {
                 const sets = snapshot.adsets.filter(inPanel(p.goal, p.kind));
                 const ads = snapshot.ads.filter(inPanel(p.goal, p.kind));
@@ -585,13 +592,13 @@ export default function ControlBoard({
               <>
                 {activeScope && scopeCampaign ? (
                   <nav aria-label="Seçili üst seviye" className="flex flex-wrap items-center gap-x-1.5 gap-y-2 text-sm">
-                    <button type="button" onClick={() => { setScope(null); setTab("campaigns"); }} className="text-[#0866FF] hover:underline">
+                    <button type="button" onClick={() => { setScope(null); setTab("campaigns"); }} className="text-[var(--ads-accent)] hover:underline">
                       Kampanyalar
                     </button>
                     <ChevronRight className="size-4 text-zinc-400" aria-hidden />
                     {scopeSet ? (
                       <>
-                        <button type="button" onClick={() => drill("campaign", scopeCampaign.id)} className="text-left text-[#0866FF] [overflow-wrap:anywhere] hover:underline">
+                        <button type="button" onClick={() => drill("campaign", scopeCampaign.id)} className="text-left text-[var(--ads-accent)] [overflow-wrap:anywhere] hover:underline">
                           {scopeCampaign.name}
                         </button>
                         <ChevronRight className="size-4 text-zinc-400" aria-hidden />
@@ -640,6 +647,7 @@ export default function ControlBoard({
 
           <div className="grid gap-4 xl:grid-cols-2 xl:[&>*:last-child:nth-child(odd)]:col-span-2">
             <CompareTrendChart
+              color={ADS_LINE.meta}
               title={activeFilter === "all" ? "Günlük harcama" : `${label(activeFilter)} · harcama`}
               data={spend.points}
               format="money"
@@ -663,7 +671,7 @@ export default function ControlBoard({
             ))}
           </div>
           {funnelSteps ? (
-            <Card title="Satış hunisi" note="Yalnızca satın alma hedefli setler · ⚠ zayıf geçiş eşiğinin altı">
+            <Card title="Satış hunisi" icon={Filter} note="Yalnızca satın alma hedefli setler · ⚠ zayıf geçiş eşiğinin altı">
               <Funnel steps={funnelSteps} />
             </Card>
           ) : null}
