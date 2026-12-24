@@ -28,7 +28,7 @@ export function ChannelCard({
   const rows: Array<{ label: string; value: string; metricKey: string; delta?: number | null; neutral?: boolean }> = [
     { label: "Harcama", metricKey: "spend", value: formatTry(channel.spend, currency), delta: channel.spendDelta, neutral: true },
     {
-      label: googleLeadMode ? "Nitelikli dönüşüm" : leadMode ? "Lead" : "Dönüşüm",
+      label: leadMode && !googleLeadMode ? "Lead" : "Dönüşüm",
       metricKey: "conversions",
       value: leadMode ? formatLead(channel.conv) : formatNumber(channel.conv, 0),
       delta: channel.convDelta,
@@ -95,8 +95,8 @@ export function ChannelCard({
           </dl>
           {googleLeadMode ? (
             <p className="mt-4 text-xs text-panel-fg-secondary">
-              {channel.costPerResult == null ? "Bu dönemde nitelikli dönüşüm yok. " : ""}
-              Nitelikli dönüşüm: telefon, form ve arama. Sayfa ziyareti hariç.
+              {channel.costPerResult == null ? "Bu dönemde dönüşüm yok. " : ""}
+              Dönüşüm: telefon, form ve arama. Sayfa ziyareti hariç.
             </p>
           ) : null}
         </>

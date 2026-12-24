@@ -865,8 +865,8 @@ export async function loadGoogleControlSnapshot(opts: {
         generalFindings.push({
           code: "g-page-visit",
           severity: "warning",
-          title: `${n1(demand.pageVisits)} dönüşüm randevu sayfası ziyareti; nitelikli ${n1(demand.qualified)}`,
-          action: "Karar nitelikli dönüşüme göre verilir. Sayfa ziyareti ikincil işlem olarak işaretlenir.",
+          title: `${n1(demand.pageVisits)} randevu sayfası ziyareti dönüşüme dahil edilmedi; dönüşüm ${n1(demand.qualified)}`,
+          action: "Karar sayfa ziyareti hariç dönüşüme göre verilir. Sayfa ziyareti ikincil işlem olarak işaretlenir.",
         });
       }
     }

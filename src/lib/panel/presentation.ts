@@ -481,7 +481,7 @@ export function buildPresentation(
           ...google,
           conv: demand.qualified,
           costPerResult: costPerLead(google.spend, demand.qualified),
-          costPerResultLabel: "Nitelikli dönüşüm maliyeti",
+          costPerResultLabel: "Dönüşüm maliyeti",
           convDelta: demand.comparable
             ? deltaPct(demand.qualified, google.prevConv)
             : null,
@@ -538,7 +538,7 @@ export function buildPresentation(
             fill: CONV_COLORS.whatsapp,
           },
           {
-            name: "Google nitelikli",
+            name: "Google dönüşüm",
             value: leadParts?.googleQualified ?? 0,
             fill: GOOGLE_COLOR,
           },
@@ -600,7 +600,7 @@ export function buildPresentation(
 export const METRIC_HELP = {
   spend: "Reklama harcanan tutar",
   clicks: "Reklama tıklayan kişi sayısı",
-  conv: "E-ticarette yalnızca satın alım; lead’de Meta mesaj + form, artı Google nitelikli dönüşüm. Sayfa ziyareti lead değildir.",
+  conv: "E-ticarette yalnızca satın alım; lead’de Meta mesaj + form, artı Google dönüşümü. Sayfa ziyareti lead değildir.",
   roas: "Her 1 TL harcamaya karşılık gelen ciro",
   cpa: "Bir satışın ortalama maliyeti",
   cpl: "Bir lead’in ortalama maliyeti",

@@ -5,6 +5,7 @@ import {
   googleTotalsAsCreative,
   percentileRank,
   scoreCreatives,
+  sortCreatives,
   type CreativeMetricRow,
 } from "./creative-scores";
 
@@ -95,5 +96,37 @@ describe("googleTotalsAsCreative", () => {
     expect(t.impressions).toBe(2000);
     expect(t.linkClicks).toBe(40);
     expect(t.videoPlay).toBe(0);
+  });
+});
+
+describe("sortCreatives", () => {
+  const mk = (id: string, spend: number, hook: number, clicks: number, conversions: number, extra: Partial<CreativeMetricRow> = {}) =>
+    row(id, {
+      totals: totals({ spend, impressions: 2000, videoPlay: 2000 * (hook / 100), linkClicks: clicks, conversions }),
+      ...extra,
+    });
+  const rows = [
+    mk("a", 300, 10, 90, 1),
+    mk("b", 900, 30, 20, 4),
+    mk("c", 600, 20, 50, 2),
+    mk("gorsel", 700, 0, 100, 3, { format: "image" }),
+    mk("trafik", 500, 5, 10, 9, { goal: "traffic" }),
+  ];
+  const order = (key: Parameters<typeof sortCreatives>[1], list = rows, min = 250) =>
+    sortCreatives(list, key, scoreCreatives(list, "lead", min), "lead").map((r) => r.id);
+
+  it("her ölçütte yüksekten düşüğe sıralar", () => {
+    expect(order("spend")).toEqual(["b", "gorsel", "c", "trafik", "a"]);
+    expect(order("click")).toEqual(["gorsel", "a", "c", "b", "trafik"]);
+  });
+
+  it("kancada görseli, dönüşümde trafik reklamını sona koyar", () => {
+    expect(order("hook")).toEqual(["b", "c", "a", "trafik", "gorsel"]);
+    expect(order("conversion").at(-1)).toBe("trafik");
+    expect(order("conversion")[0]).toBe("b");
+  });
+
+  it("puan yoksa ham orana göre sıralar", () => {
+    expect(order("hook", rows, 10_000)).toEqual(["b", "c", "a", "trafik", "gorsel"]);
   });
 });

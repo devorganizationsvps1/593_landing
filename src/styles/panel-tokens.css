@@ -69,6 +69,8 @@
 
   /* Spacing */
   --panel-sidebar-w: 260px;
+  /* Marka paneli: menü kısa, kenar çubuğu daha dar. */
+  --panel-sidebar-w-tenant: 212px;
   /* Üst çubuk ve kenar çubuğu logo bloğu aynı yükseklikte — çizgiler hizalı */
   --panel-header-h: 64px;
   --panel-content-max: 1280px;

@@ -214,6 +214,42 @@ export function scoreCreatives(
   return out;
 }
 
+export type CreativeSortKey = "spend" | "hook" | "click" | "conversion";
+
+/**
+ * Yüksekten düşüğe sıralar. Puanı olmayan kreatifler sonda kalır;
+ * eşitlikte ham oran, sonra harcama belirler.
+ */
+export function sortCreatives(
+  rows: readonly CreativeMetricRow[],
+  key: CreativeSortKey,
+  scores: ReadonlyMap<string, CreativeScores>,
+  kind: TenantKind,
+): CreativeMetricRow[] {
+  const raw = (r: CreativeMetricRow): number => {
+    if (key === "spend") return r.totals.spend;
+    const rates = rawRates(r, kind);
+    if (key === "click") return rates.linkCtr ?? -1;
+    if (key === "conversion") {
+      return (r.goal ?? "sales") === "sales" ? (rates.cvr ?? -1) : -1;
+    }
+    const isVideo =
+      r.format === "video" || (r.format === "unknown" && r.totals.videoPlay >= 100);
+    return isVideo ? (rates.hookRate ?? -1) : -1;
+  };
+  return rows
+    .map((row) => ({
+      row,
+      score: key === "spend" ? 0 : (scores.get(row.id)?.[key].value ?? -1),
+      raw: raw(row),
+    }))
+    .sort(
+      (a, b) =>
+        b.score - a.score || b.raw - a.raw || b.row.totals.spend - a.row.totals.spend,
+    )
+    .map((x) => x.row);
+}
+
 export const SCORE_LABEL = {
   hook: "Kanca puanı",
   hold: "Tutma puanı",

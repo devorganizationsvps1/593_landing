@@ -336,7 +336,7 @@ function Overview({
     <div className="space-y-4">
       <p className="text-xs text-zinc-500">
         Dönem {overview.startDate} → {overview.endDate} · marka analiziyle aynı aralık ·{" "}
-        {overview.conversionColumn}. Lead hesapta üst sayı nitelikli dönüşümdür; sayfa ziyareti ayrıca yazılır.
+        {overview.conversionColumn}. Lead hesapta sayfa ziyareti dönüşüme dahil değildir, ayrıca yazılır.
       </p>
       {[...byCurrency.entries()].map(([currency, list]) => {
         const sorted = [...list].sort((a, b) => b.cost - a.cost);
@@ -347,7 +347,7 @@ function Overview({
           <Card
             key={currency}
             title={`Markalar · ${currency}`}
-            note={`${spenders} marka harcadı · toplam ${formatTry(total, currency)} · ${formatConv(conv)} nitelikli dönüşüm`}
+            note={`${spenders} marka harcadı · toplam ${formatTry(total, currency)} · ${formatConv(conv)} dönüşüm`}
             flush
           >
             <div className="divide-y divide-zinc-100">
@@ -369,7 +369,7 @@ function Overview({
                       </span>
                     </span>
                     <span className="text-sm tabular-nums text-zinc-900 sm:text-right">
-                      <span className="font-semibold">{formatConv(brand.conversions)}</span> nitelikli
+                      <span className="font-semibold">{formatConv(brand.conversions)}</span> dönüşüm
                       {brand.pageVisits > 0 ? (
                         <span className="block text-[11px] text-zinc-500">{formatConv(brand.pageVisits)} sayfa ziyareti hariç</span>
                       ) : null}
@@ -382,7 +382,7 @@ function Overview({
                     </p>
                     {brand.pageVisits > 0 ? (
                       <p className="px-5 pt-3 text-[11px] text-amber-800">
-                        Üst sayı nitelikli dönüşüm. Kampanya satırı kayıtlı toplamdır; {formatConv(brand.pageVisits)} sayfa ziyareti satırlara dağılmış olabilir.
+                        Üst sayıya sayfa ziyareti dahil değildir. Kampanya satırı kayıtlı toplamdır; {formatConv(brand.pageVisits)} sayfa ziyareti satırlara dağılmış olabilir.
                       </p>
                     ) : null}
                     {brand.campaigns.length === 0 ? (
@@ -881,8 +881,8 @@ function BrandView({
                 title="Dönüşüm işlemleri"
                 note={
                   quality.pageVisits > 0
-                    ? `${formatConv(quality.qualified)} nitelikli · ${formatConv(quality.pageVisits)} sayfa ziyareti nitelikli dönüşümden çıkarıldı`
-                    : `${formatConv(quality.qualified)} nitelikli · sayfa ziyareti yok`
+                    ? `${formatConv(quality.qualified)} dönüşüm · ${formatConv(quality.pageVisits)} sayfa ziyareti dahil edilmedi`
+                    : `${formatConv(quality.qualified)} dönüşüm · sayfa ziyareti yok`
                 }
               >
                 <ul className="divide-y divide-zinc-100 text-sm">

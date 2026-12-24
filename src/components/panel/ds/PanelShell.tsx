@@ -178,7 +178,10 @@ export default function PanelShell({
   return (
     <div className="panel-root flex min-h-dvh">
       {/* Desktop sidebar */}
-      <aside className="sticky top-0 hidden h-dvh w-[var(--panel-sidebar-w)] shrink-0 flex-col border-r border-panel-border bg-panel-surface lg:flex">
+      <aside className={`sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-panel-border bg-panel-surface lg:flex ${
+          variant === "tenant" ? "w-[var(--panel-sidebar-w-tenant)]" : "w-[var(--panel-sidebar-w)]"
+        }`}
+      >
         <div className="flex h-full min-h-0 flex-col">
           <SidebarChrome
             variant={variant}
@@ -331,7 +334,7 @@ function SidebarChrome({
       </nav>
 
       <div className="mt-auto border-t border-panel-border px-4 py-4">
-        <p className="truncate text-xs font-medium text-panel-fg">{userEmail}</p>
+        <p className="truncate text-xs font-medium text-panel-fg" title={userEmail}>{userEmail}</p>
         <p className="mt-0.5 text-[11px] text-panel-fg-muted">{userRoleLabel}</p>
         <button
           type="button"

@@ -134,7 +134,7 @@ export default function PresentationDashboard({
       value: bothUnknown ? null : isLead ? formatLead(model.totalConv) : formatNumber(model.totalConv, 0),
       delta: convDelta,
       hint: model.leadParts
-        ? `${formatLead(model.leadParts.metaLead)} Meta, ${formatLead(model.leadParts.googleQualified)} Google nitelikli`
+        ? `${formatLead(model.leadParts.metaLead)} Meta, ${formatLead(model.leadParts.googleQualified)} Google`
         : undefined,
     },
     {

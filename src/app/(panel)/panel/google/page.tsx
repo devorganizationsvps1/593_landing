@@ -215,8 +215,8 @@ export default async function GooglePage({
   }));
   const allConv = cur.allConv ?? null;
 
-  const resultLabel = ecommerce ? "Satış" : "Nitelikli dönüşüm";
-  const costLabel = ecommerce ? "Satış maliyeti" : "Nitelikli dönüşüm maliyeti";
+  const resultLabel = ecommerce ? "Satış" : "Dönüşüm";
+  const costLabel = ecommerce ? "Satış maliyeti" : "Dönüşüm maliyeti";
   const reasons = ch.reasons;
   const prevCpl = convComparable ? costPerLead(prev.spend, prev.conv) : null;
   const cplDelta =
@@ -289,7 +289,7 @@ export default async function GooglePage({
               <p className="text-xs">
                 {ecommerce
                   ? null
-                  : `Nitelikli dönüşüm: telefon, form ve arama. Sayfa ziyareti lead sayılmaz${
+                  : `Dönüşüm: telefon, form ve arama. Sayfa ziyareti dahil değildir${
                       pageVisits > 0 ? ` (${formatLead(pageVisits)} ziyaret)` : ""
                     }. `}
                 {accountNote}

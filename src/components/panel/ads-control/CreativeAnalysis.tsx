@@ -4,7 +4,8 @@
  * Kreatif analiz — kazanan hafıza ile birleşik kart grid.
  * Kampanya/set/reklam hiyerarşisi ayrı sekmede kalır.
  */
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import {
   CREATIVE_FORMAT_LABEL,
   type TenantKind,
@@ -12,9 +13,11 @@ import {
 import {
   SCORE_LABEL,
   scoreCreatives,
+  sortCreatives,
   type CreativeMetricRow,
   type CreativeScore,
   type CreativeScores,
+  type CreativeSortKey,
   type ScoreTone,
 } from "@/lib/panel/ads-control/creative-scores";
 import { outcomeLabel } from "@/lib/panel/ads-control/outcome-label";
@@ -25,7 +28,6 @@ import { Card, Pills } from "@/components/panel/ads-control/ControlParts";
 import { WinnersMemory } from "@/components/panel/ads-control/WinnersMemory";
 
 type FormatFilter = "all" | "video" | "image";
-type SortKey = "spend" | "hook" | "click" | "conversion";
 
 const TONE_BAR: Record<ScoreTone, string> = {
   good: "bg-emerald-500",
@@ -90,16 +92,91 @@ function KpiCell({ label, value }: { label: string; value: string }) {
   );
 }
 
+type Share = { label: string; share: number };
+
+const visibleShares = (items: Share[]) => items.filter((s) => s.share >= 0.5);
+
+type Slide = { title: string; body: ReactNode };
+
+/** Bölümler arası boşluk (gap-4), px. */
+const SLIDE_GAP = 16;
+
+/** Kart altındaki bölümler: kaydırarak ya da oklarla gezilir. */
+function CardSlider({ slides }: { slides: Slide[] }) {
+  const track = useRef<HTMLDivElement>(null);
+  const [index, setIndex] = useState(0);
+  const go = (i: number) => {
+    const el = track.current;
+    el?.scrollTo({ left: i * (el.clientWidth + SLIDE_GAP) });
+  };
+  const arrow =
+    "flex size-7 items-center justify-center rounded-full border border-zinc-200 text-zinc-700 hover:border-zinc-400 disabled:opacity-35 disabled:hover:border-zinc-200";
+  return (
+    <div>
+      <div className="flex items-center justify-between gap-2">
+        <p aria-live="polite" className="min-w-0 truncate text-xs font-semibold text-zinc-800">
+          {slides[index]?.title}
+        </p>
+        {slides.length > 1 ? (
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              aria-label="Önceki bölüm"
+              disabled={index === 0}
+              onClick={() => go(index - 1)}
+              className={arrow}
+            >
+              <ChevronLeft className="size-4" aria-hidden />
+            </button>
+            <span className="text-[11px] tabular-nums text-zinc-500">
+              {index + 1}/{slides.length}
+            </span>
+            <button
+              type="button"
+              aria-label="Sonraki bölüm"
+              disabled={index === slides.length - 1}
+              onClick={() => go(index + 1)}
+              className={arrow}
+            >
+              <ChevronRight className="size-4" aria-hidden />
+            </button>
+          </div>
+        ) : null}
+      </div>
+      <div
+        ref={track}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          if (el.clientWidth > 0) setIndex(Math.round(el.scrollLeft / (el.clientWidth + SLIDE_GAP)));
+        }}
+        className="mt-2 flex gap-4 snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] motion-safe:scroll-smooth [&::-webkit-scrollbar]:hidden"
+      >
+        {slides.map((s, i) => (
+          <div
+            key={s.title}
+            role="group"
+            aria-label={s.title}
+            aria-hidden={i !== index}
+            className="w-full shrink-0 snap-start space-y-3"
+          >
+            {s.body}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function ShareRows({
   title,
   items,
   limit = 3,
 }: {
   title: string;
-  items: Array<{ label: string; share: number }>;
+  items: Share[];
   limit?: number;
 }) {
-  const rows = items.filter((s) => s.share >= 0.5).slice(0, limit);
+  const rows = visibleShares(items).slice(0, limit);
   if (rows.length === 0) return null;
   const max = Math.max(...rows.map((r) => r.share), 1);
   return (
@@ -159,6 +236,74 @@ function CreativeCard({
       ? ((t.linkClicks > 0 ? t.linkClicks : t.clicks) / t.impressions) * 100
       : null;
 
+  const seg = row.topAudience?.segments;
+  const slides: Slide[] = [
+    {
+      title: "Performans",
+      body: (
+        <>
+          <div className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg bg-zinc-50 px-2.5 py-2">
+            <KpiCell
+              label={out.yieldLabel}
+              value={
+                kind === "ecommerce" && t.convValue > 0
+                  ? t.spend > 0
+                    ? `${formatNumber(t.convValue / t.spend, 2)}x`
+                    : "—"
+                  : out.yieldValue
+              }
+            />
+            <KpiCell label="Harcama" value={formatTry(t.spend, currency)} />
+            {ctr != null ? (
+              <KpiCell label="Bağlantı TO" value={`%${formatNumber(ctr, 2)}`} />
+            ) : null}
+            <KpiCell label={out.resultLabel} value={out.resultValue} />
+          </div>
+          <div className="space-y-1.5">
+            {showVideoScores ? (
+              <>
+                <ScoreBar label={SCORE_LABEL.hook} score={scores.hook} />
+                <ScoreBar label={SCORE_LABEL.hold} score={scores.hold} />
+              </>
+            ) : null}
+            <ScoreBar label={SCORE_LABEL.click} score={scores.click} />
+            {(row.goal ?? "sales") === "sales" ? (
+              <ScoreBar label={SCORE_LABEL.conversion} score={scores.conversion} />
+            ) : null}
+          </div>
+        </>
+      ),
+    },
+  ];
+  if (seg && visibleShares([...seg.age, ...seg.gender]).length > 0) {
+    slides.push({
+      title: "Yaş ve cinsiyet",
+      body: (
+        <>
+          <ShareRows title="Yaş" items={seg.age} />
+          <ShareRows title="Cinsiyet" items={seg.gender} />
+        </>
+      ),
+    });
+  }
+  if (seg && visibleShares([...seg.placement, ...seg.device]).length > 0) {
+    slides.push({
+      title: "Yerleşim ve cihaz",
+      body: (
+        <>
+          <ShareRows title="Yerleşim" items={seg.placement} limit={2} />
+          <ShareRows title="Cihaz" items={seg.device} limit={2} />
+        </>
+      ),
+    });
+  }
+  if (slides.length === 1 && row.topAudience?.summary) {
+    slides.push({
+      title: "Kitle",
+      body: <p className="text-[11px] text-zinc-600">{row.topAudience.summary}</p>,
+    });
+  }
+
   return (
     <article
       className={`overflow-hidden rounded-xl border bg-white shadow-sm ${
@@ -202,70 +347,7 @@ function CreativeCard({
           ) : null}
         </div>
 
-        <div className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg bg-zinc-50 px-2.5 py-2">
-          {kind === "ecommerce" && t.convValue > 0 ? (
-            <KpiCell
-              label={out.yieldLabel}
-              value={
-                t.spend > 0
-                  ? `${formatNumber(t.convValue / t.spend, 2)}x`
-                  : "—"
-              }
-            />
-          ) : (
-            <KpiCell label={out.yieldLabel} value={out.yieldValue} />
-          )}
-          <KpiCell label="Harcama" value={formatTry(t.spend, currency)} />
-          {ctr != null ? (
-            <KpiCell label="Bağlantı TO" value={`%${formatNumber(ctr, 2)}`} />
-          ) : null}
-          <KpiCell label={out.resultLabel} value={out.resultValue} />
-        </div>
-
-        {row.topAudience ? (
-          <div className="space-y-2 border-t border-zinc-100 pt-2.5">
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
-              Kitle
-            </p>
-            <ShareRows title="Yaş" items={row.topAudience.segments.age} />
-            <ShareRows
-              title="Cinsiyet"
-              items={row.topAudience.segments.gender}
-            />
-            <ShareRows
-              title="Yerleşim"
-              items={row.topAudience.segments.placement}
-              limit={2}
-            />
-            <ShareRows
-              title="Cihaz"
-              items={row.topAudience.segments.device}
-              limit={2}
-            />
-            {row.topAudience.segments.age.length +
-              row.topAudience.segments.gender.length +
-              row.topAudience.segments.placement.length +
-              row.topAudience.segments.device.length ===
-            0 ? (
-              <p className="text-[11px] text-zinc-600">
-                {row.topAudience.summary}
-              </p>
-            ) : null}
-          </div>
-        ) : null}
-
-        <div className="space-y-1.5 border-t border-zinc-100 pt-2.5">
-          {showVideoScores ? (
-            <>
-              <ScoreBar label={SCORE_LABEL.hook} score={scores.hook} />
-              <ScoreBar label={SCORE_LABEL.hold} score={scores.hold} />
-            </>
-          ) : null}
-          <ScoreBar label={SCORE_LABEL.click} score={scores.click} />
-          {(row.goal ?? "sales") === "sales" ? (
-            <ScoreBar label={SCORE_LABEL.conversion} score={scores.conversion} />
-          ) : null}
-        </div>
+        <CardSlider slides={slides} />
 
         {row.changeWindow ? (
           <p className="border-t border-zinc-100 pt-2 text-[11px] text-zinc-500">
@@ -303,7 +385,7 @@ export function CreativeAnalysis({
   winners?: WinnerItem[];
 }) {
   const [formatFilter, setFormatFilter] = useState<FormatFilter>("all");
-  const [sort, setSort] = useState<SortKey>(platform === "meta" ? "hook" : "click");
+  const [sort, setSort] = useState<CreativeSortKey>(platform === "meta" ? "hook" : "click");
 
   const metaWinners = useMemo(
     () => winners.filter((w) => w.kind === "meta_creative"),
@@ -325,6 +407,10 @@ export function CreativeAnalysis({
     [rows, kind, minSpend],
   );
 
+  // Görselde kanca puanı yoktur; bu filtrede tıklamaya göre sıralanır.
+  const hookAvailable = platform === "meta" && formatFilter !== "image";
+  const activeSort: CreativeSortKey = sort === "hook" && !hookAvailable ? "click" : sort;
+
   const filtered = useMemo(() => {
     let list = rows;
     if (formatFilter === "video") {
@@ -338,17 +424,8 @@ export function CreativeAnalysis({
           (r.format === "unknown" && r.totals.videoPlay < 100),
       );
     }
-    const scoreVal = (row: CreativeMetricRow, key: SortKey): number => {
-      if (key === "spend") return row.totals.spend;
-      return scoreMap.get(row.id)?.[key]?.value ?? -1;
-    };
-    return [...list].sort((a, b) => {
-      const wa = winnerById.has(a.id) ? 1 : 0;
-      const wb = winnerById.has(b.id) ? 1 : 0;
-      if (wb !== wa) return wb - wa;
-      return scoreVal(b, sort) - scoreVal(a, sort);
-    });
-  }, [rows, formatFilter, sort, scoreMap, winnerById]);
+    return sortCreatives(list, activeSort, scoreMap, kind);
+  }, [rows, formatFilter, activeSort, scoreMap, kind]);
 
   const showVideoScores = platform === "meta";
   const showFormatFilter = platform === "meta";
@@ -382,19 +459,22 @@ export function CreativeAnalysis({
               ]}
             />
           ) : null}
-          <Pills
-            ariaLabel="Sıralama"
-            active={sort}
-            onChange={setSort}
-            options={[
-              { id: "spend" as SortKey, label: "Harcama" },
-              ...(showVideoScores
-                ? [{ id: "hook" as SortKey, label: "Kanca" }]
-                : []),
-              { id: "click" as SortKey, label: "Tıklama" },
-              { id: "conversion" as SortKey, label: "Dönüşüm" },
-            ]}
-          />
+          <div className="flex items-center gap-2 sm:ml-2">
+            <span className="text-xs text-zinc-500">Sırala</span>
+            <Pills
+              ariaLabel="Yüksekten düşüğe sırala"
+              active={activeSort}
+              onChange={setSort}
+              options={[
+                { id: "spend" as CreativeSortKey, label: "Harcama" },
+                ...(hookAvailable
+                  ? [{ id: "hook" as CreativeSortKey, label: "Kanca" }]
+                  : []),
+                { id: "click" as CreativeSortKey, label: "Tıklama" },
+                { id: "conversion" as CreativeSortKey, label: "Dönüşüm" },
+              ]}
+            />
+          </div>
         </div>
       </div>
 
