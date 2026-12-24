@@ -1,19 +1,13 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/panel/audit";
-import { isPanelCampaignStatus } from "@/lib/panel/panel-campaigns";
+import { parseCampaignFields } from "@/lib/panel/panel-campaign-rules";
+import { isCampaignAssignee, toCampaignData, toYmd } from "@/lib/panel/panel-campaigns";
 import { requirePermissionApi } from "@/lib/panel/staff-auth";
 
 export const runtime = "nodejs";
 
-const HEADLINE_MAX = 80;
-const DETAIL_MAX = 80;
-
 type Ctx = { params: Promise<{ id: string }> };
-
-function cleanLine(value: unknown, max: number): string {
-  return typeof value === "string" ? value.trim().slice(0, max) : "";
-}
 
 /** Kampanya metnini veya durumunu günceller. Reklam hesabına dokunmaz. */
 export async function PATCH(request: Request, ctx: Ctx) {
@@ -29,47 +23,46 @@ export async function PATCH(request: Request, ctx: Ctx) {
       headline: true,
       detail: true,
       status: true,
+      type: true,
+      startsOn: true,
+      endsOn: true,
+      assigneeId: true,
     },
   });
   if (!existing) {
     return NextResponse.json({ error: "Kampanya bulunamadı" }, { status: 404 });
   }
 
-  let body: {
-    tenantId?: string;
-    headline?: string;
-    detail?: string;
-    status?: string;
-  };
-  try {
-    body = (await request.json()) as typeof body;
-  } catch {
+  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body || typeof body !== "object") {
     return NextResponse.json({ error: "JSON gerekli" }, { status: 400 });
   }
 
-  const data: {
-    tenantId?: string;
-    headline?: string;
-    detail?: string;
-    status?: typeof existing.status;
-  } = {};
-
-  if (body.headline !== undefined) {
-    const headline = cleanLine(body.headline, HEADLINE_MAX);
-    if (!headline) {
-      return NextResponse.json({ error: "Kampanya metni gerekli" }, { status: 400 });
-    }
-    data.headline = headline;
+  const before = {
+    headline: existing.headline,
+    detail: existing.detail,
+    status: existing.status,
+    type: existing.type,
+    startsOn: toYmd(existing.startsOn),
+    endsOn: toYmd(existing.endsOn),
+    assigneeId: existing.assigneeId,
+  };
+  const parsed = parseCampaignFields(body, before);
+  if (!parsed.fields) {
+    return NextResponse.json({ error: parsed.error }, { status: 400 });
   }
-  if (body.detail !== undefined) data.detail = cleanLine(body.detail, DETAIL_MAX);
-  if (body.status !== undefined) {
-    if (!isPanelCampaignStatus(body.status)) {
-      return NextResponse.json({ error: "Durum geçersiz" }, { status: 400 });
-    }
-    data.status = body.status;
+  const fields: typeof parsed.fields & { tenantId?: string } = { ...parsed.fields };
+
+  // Değişmeyen sorumlu yeniden doğrulanmaz; ekipten ayrılan kişi kaydı kilitlemesin.
+  if (
+    fields.assigneeId &&
+    fields.assigneeId !== existing.assigneeId &&
+    !(await isCampaignAssignee(fields.assigneeId))
+  ) {
+    return NextResponse.json({ error: "Sorumlu bulunamadı" }, { status: 404 });
   }
   if (body.tenantId !== undefined) {
-    const tenantId = body.tenantId.trim();
+    const tenantId = typeof body.tenantId === "string" ? body.tenantId.trim() : "";
     const tenant = await prisma.tenant.findFirst({
       where: { id: tenantId, visible: true },
       select: { id: true },
@@ -77,26 +70,22 @@ export async function PATCH(request: Request, ctx: Ctx) {
     if (!tenant) {
       return NextResponse.json({ error: "Marka bulunamadı" }, { status: 404 });
     }
-    data.tenantId = tenant.id;
+    fields.tenantId = tenant.id;
   }
 
-  if (Object.keys(data).length === 0) {
+  if (Object.keys(fields).length === 0) {
     return NextResponse.json({ ok: true });
   }
 
-  await prisma.panelCampaign.update({ where: { id }, data });
+  await prisma.panelCampaign.update({ where: { id }, data: toCampaignData(fields) });
   await audit(session, {
     action: "panel_campaign.update",
     entity: "panel_campaign",
     entityId: id,
-    tenantId: data.tenantId ?? existing.tenantId,
-    summary: data.headline ?? existing.headline,
-    before: {
-      headline: existing.headline,
-      detail: existing.detail,
-      status: existing.status,
-    },
-    after: data,
+    tenantId: fields.tenantId ?? existing.tenantId,
+    summary: fields.headline ?? existing.headline,
+    before,
+    after: fields,
   });
 
   return NextResponse.json({ ok: true });

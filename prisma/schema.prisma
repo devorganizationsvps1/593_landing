@@ -438,6 +438,7 @@ model User {
   adChangeApprovals       AdChangeApproval[]
   panelNotices            PanelNotice[]
   panelCampaignsCreated   PanelCampaign[]             @relation("PanelCampaignCreator")
+  panelCampaignsAssigned  PanelCampaign[]             @relation("PanelCampaignAssignee")
   attendanceResponses     AttendanceResponse[]
 }
 
@@ -1267,6 +1268,13 @@ enum PanelCampaignStatus {
   past
 }
 
+enum PanelCampaignType {
+  percent
+  fixed_price
+  gift
+  other
+}
+
 model PanelCampaign {
   id          String              @id @default(cuid())
   tenantId    String
@@ -1275,12 +1283,18 @@ model PanelCampaign {
   /// Kartın ikinci satırı. Örn. "%50 İndirim"
   detail      String              @default("")
   status      PanelCampaignStatus @default(draft)
+  type        PanelCampaignType?
+  /// Kampanyanın geçerli olduğu günler (ikisi de dahil). Boş = belirtilmedi.
+  startsOn    DateTime?           @db.Date
+  endsOn      DateTime?           @db.Date
+  assigneeId  String?
   createdById String?
   createdAt   DateTime            @default(now())
   updatedAt   DateTime            @updatedAt
 
   tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   createdBy User?  @relation("PanelCampaignCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  assignee  User?  @relation("PanelCampaignAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
 
   @@index([tenantId, status])
   @@index([status])

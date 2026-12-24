@@ -1,492 +1,644 @@
 "use client";
 
+import {
+  Archive,
+  CalendarDays,
+  FileText,
+  Filter,
+  House,
+  Kanban,
+  Megaphone,
+  Plus,
+  Search,
+  Table2,
+  type LucideIcon,
+} from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useMemo, useState, type ReactNode } from "react";
+import CampaignCalendar from "@/components/panel/campaigns/CampaignCalendar";
+import CampaignForm, { type CampaignDraft } from "@/components/panel/campaigns/CampaignForm";
+import CampaignKanban from "@/components/panel/campaigns/CampaignKanban";
+import CampaignTable from "@/components/panel/campaigns/CampaignTable";
+import type { CampaignActions } from "@/components/panel/campaigns/campaign-ui";
+import DatePicker from "@/components/panel/ds/DatePicker";
+import FilterListbox from "@/components/panel/ds/FilterListbox";
+import { BrandLogo, PersonAvatar } from "@/components/panel/ds/ListboxVisuals";
 import { alertDialog, confirmDialog } from "@/components/panel/ds/confirm";
-import { resolveBrandCover } from "@/lib/panel/brand-logos";
+import {
+  CAMPAIGN_STAGES,
+  ENDING_SOON_DAYS,
+  PANEL_CAMPAIGN_TYPES,
+  STAGE_LABEL,
+  TYPE_LABEL,
+  addDays,
+  campaignStage,
+  endingInDays,
+  foldText,
+  overlapsRange,
+  stageChangeIssue,
+  startedThisWeek,
+  statusForStage,
+  type CampaignStage,
+} from "@/lib/panel/panel-campaign-rules";
 import type {
   PanelCampaignBrand,
+  PanelCampaignPerson,
   PanelCampaignRow,
-  PanelCampaignStatus,
 } from "@/lib/panel/panel-campaigns";
-import { ChevronDown, Copy, Pencil, Plus, Trash2 } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
 
-type Tab = "active" | "off" | "draft";
+type StageFilter = CampaignStage | "all";
+type View = "list" | "kanban" | "calendar";
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: "active", label: "Aktif Kampanyalar" },
-  { id: "off", label: "Off Kampanyalar" },
-  { id: "draft", label: "Taslak Kampanyalar" },
+const VIEWS: { id: View; label: string; icon: LucideIcon }[] = [
+  { id: "list", label: "Liste", icon: Table2 },
+  { id: "kanban", label: "Kanban", icon: Kanban },
+  { id: "calendar", label: "Takvim", icon: CalendarDays },
 ];
 
-const TAB_TITLE: Record<Tab, string> = {
-  active: "Aktif Kampanyalar",
-  off: "Off Kampanyalar",
-  draft: "Taslak Kampanyalar",
-};
+const RANGES = [
+  { value: "month", label: "Bu ay" },
+  { value: "next-month", label: "Gelecek ay" },
+  { value: "next-30", label: "Önümüzdeki 30 gün" },
+  { value: "custom", label: "Özel aralık" },
+];
 
-type Draft = {
-  id: string | null;
-  tenantId: string;
-  headline: string;
-  detail: string;
-  status: PanelCampaignStatus;
-};
+const NO_FILTERS = { query: "", brandId: "all", range: "", from: "", to: "", type: "", assigneeId: "" };
 
-function BrandMark({ brand }: { brand: PanelCampaignBrand }) {
-  const media = resolveBrandCover({
-    slug: brand.slug,
-    name: brand.name,
-    coverUrl: brand.coverUrl,
+const control =
+  "min-h-11 w-full rounded-panel-md border border-panel-border bg-panel-surface text-[13px] font-medium text-panel-fg shadow-panel";
+
+function blankDraft(tenantId: string, status: CampaignDraft["status"]): CampaignDraft {
+  return { id: null, tenantId, headline: "", detail: "", status, type: "", startsOn: "", endsOn: "", assigneeId: "" };
+}
+
+function rangeDates(range: string, today: string): { from: string; to: string } {
+  if (range === "next-30") return { from: today, to: addDays(today, 30) };
+  const monthStart = (ymd: string) => `${ymd.slice(0, 7)}-01`;
+  const start = monthStart(today);
+  const next = monthStart(addDays(start, 31));
+  if (range === "month") return { from: start, to: addDays(next, -1) };
+  if (range === "next-month") return { from: next, to: addDays(monthStart(addDays(next, 31)), -1) };
+  return { from: "", to: "" };
+}
+
+async function send(url: string, method: string, body?: unknown) {
+  const res = await fetch(url, {
+    method,
+    headers: body ? { "content-type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
   });
-  return (
-    <span className="flex h-[4.5rem] w-[7.5rem] items-center justify-center overflow-hidden rounded-xl border border-zinc-200 bg-zinc-50 px-2">
-      {media ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={media.src}
-          alt=""
-          className={`max-h-12 max-w-full ${media.fit === "contain" ? "object-contain" : "object-cover"}`}
-        />
-      ) : (
-        <span className="text-center text-[11px] font-semibold leading-tight text-zinc-500">
-          {brand.name}
-        </span>
-      )}
-    </span>
-  );
+  if (!res.ok) {
+    const payload = (await res.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(payload?.error || "İşlem tamamlanamadı");
+  }
 }
 
-function StatusSwitch({
-  on,
-  disabled,
-  onToggle,
-}: {
-  on: boolean;
-  disabled: boolean;
-  onToggle: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      disabled={disabled}
-      onClick={onToggle}
-      className="inline-flex items-center gap-2 disabled:opacity-50"
-    >
-      <span
-        className={`relative h-6 w-11 rounded-full transition ${on ? "bg-emerald-500" : "bg-zinc-300"}`}
-      >
-        <span
-          className={`absolute top-0.5 size-5 rounded-full bg-white shadow transition ${on ? "left-5" : "left-0.5"}`}
-        />
-      </span>
-      <span className={`text-sm font-medium ${on ? "text-emerald-600" : "text-zinc-500"}`}>
-        {on ? "Aktif" : "Off"}
-      </span>
-    </button>
-  );
-}
+const messageOf = (err: unknown) => (err instanceof Error ? err.message : "İşlem tamamlanamadı");
 
 export default function CampaignCatalog({
   campaigns,
   brands,
+  staff,
+  today,
   canEdit,
+  initial,
 }: {
   campaigns: PanelCampaignRow[];
   brands: PanelCampaignBrand[];
+  staff: PanelCampaignPerson[];
+  /** İstanbul'a göre bugün, YYYY-MM-DD. */
+  today: string;
   canEdit: boolean;
+  /** Marka sayfasındaki kısayollardan gelen açılış durumu. */
+  initial: { brandId: string | null; calendar: boolean; create: boolean };
 }) {
   const router = useRouter();
-  const [tab, setTab] = useState<Tab>("active");
-  const [brandId, setBrandId] = useState("");
-  const [pastOpen, setPastOpen] = useState(false);
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  const filtered = useMemo(
-    () => campaigns.filter((c) => !brandId || c.brand.id === brandId),
-    [campaigns, brandId],
+  const [view, setView] = useState<View>(initial.calendar ? "calendar" : "list");
+  const [stage, setStage] = useState<StageFilter>(initial.brandId ? "all" : "active");
+  const [filters, setFilters] = useState({ ...NO_FILTERS, brandId: initial.brandId ?? "all" });
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
+  const [draft, setDraft] = useState<CampaignDraft | null>(() =>
+    initial.create && canEdit ? blankDraft(initial.brandId ?? "", "draft") : null,
   );
-  const current = filtered.filter((c) => c.status === tab);
-  const past = filtered.filter((c) => c.status === "past");
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
-  async function request(url: string, method: string, body?: unknown) {
-    const res = await fetch(url, {
-      method,
-      headers: body ? { "content-type": "application/json" } : undefined,
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    if (!res.ok) {
-      const payload = (await res.json().catch(() => null)) as { error?: string } | null;
-      throw new Error(payload?.error || "İşlem tamamlanamadı");
+  // Durum dışındaki filtreler; sekme sayıları bu listeden çıkar.
+  const matching = useMemo(() => {
+    const q = foldText(filters.query.trim());
+    const { from, to } = filters.range === "custom" ? filters : rangeDates(filters.range, today);
+    return campaigns.filter(
+      (c) =>
+        (filters.brandId === "all" || c.brand.id === filters.brandId) &&
+        (!filters.type || c.type === filters.type) &&
+        (!filters.assigneeId || c.assignee?.id === filters.assigneeId) &&
+        ((!from && !to) || overlapsRange(c, from, to)) &&
+        (!q || foldText(`${c.headline} ${c.detail} ${c.brand.name}`).includes(q)),
+    );
+  }, [campaigns, filters, today]);
+
+  const count = (list: PanelCampaignRow[], s: CampaignStage) =>
+    list.filter((c) => campaignStage(c, today) === s).length;
+  const visible =
+    stage === "all" ? matching : matching.filter((c) => campaignStage(c, today) === stage);
+  const picked = visible.filter((c) => selected.has(c.id));
+
+  const startedCount = campaigns.filter((c) => startedThisWeek(c, today)).length;
+  const endingCount = campaigns.filter((c) => endingInDays(c, today) != null).length;
+  const extraCount =
+    (filters.type ? 1 : 0) + (filters.assigneeId ? 1 : 0) + (filters.range === "custom" ? 1 : 0);
+  const isFiltered = JSON.stringify(filters) !== JSON.stringify(NO_FILTERS);
+
+  function resetList() {
+    setPage(1);
+    setSelected(new Set());
+  }
+  function changeFilters(patch: Partial<typeof NO_FILTERS>) {
+    setFilters((f) => ({ ...f, ...patch }));
+    resetList();
+  }
+  function changeStage(next: StageFilter) {
+    setStage(next);
+    resetList();
+  }
+
+  /** Kayıtları sırayla işler; biri hata verse de kalanlar sürer. */
+  async function run(rows: PanelCampaignRow[], job: (row: PanelCampaignRow) => Promise<void>) {
+    setBusyIds(new Set(rows.map((r) => r.id)));
+    const failed: string[] = [];
+    for (const row of rows) {
+      try {
+        await job(row);
+      } catch (err) {
+        failed.push(rows.length > 1 ? `${row.headline}: ${messageOf(err)}` : messageOf(err));
+      }
     }
+    setBusyIds(new Set());
+    setSelected(new Set());
     router.refresh();
+    if (failed.length > 0) await alertDialog(failed.join("\n"));
+    return failed.length === 0;
   }
 
-  async function setStatus(row: PanelCampaignRow, status: PanelCampaignStatus) {
-    setBusyId(row.id);
-    try {
-      await request(`/api/panel/campaigns/${row.id}`, "PATCH", { status });
-    } catch (err) {
-      await alertDialog(err instanceof Error ? err.message : "Durum güncellenemedi");
-    } finally {
-      setBusyId(null);
+  function openForm(next: CampaignDraft, error: string | null = null) {
+    setFormError(error);
+    setDraft(next);
+  }
+
+  function toDraft(row: PanelCampaignRow): CampaignDraft {
+    return {
+      id: row.id,
+      tenantId: row.brand.id,
+      headline: row.headline,
+      detail: row.detail,
+      status: row.status,
+      type: row.type ?? "",
+      startsOn: row.startsOn ?? "",
+      endsOn: row.endsOn ?? "",
+      assigneeId: row.assignee?.id ?? "",
+    };
+  }
+
+  const patchStatus = (target: CampaignStage) => (row: PanelCampaignRow) =>
+    send(`/api/panel/campaigns/${row.id}`, "PATCH", { status: statusForStage(target) });
+  const deleteRow = (row: PanelCampaignRow) => send(`/api/panel/campaigns/${row.id}`, "DELETE");
+
+  const actions: CampaignActions = {
+    canEdit,
+    busyIds,
+    onEdit: (row) => openForm(toDraft(row)),
+    onMove: (row, target) => {
+      const issue = stageChangeIssue(row, target, today);
+      // Tarihler izin vermiyorsa düzeltilebilmesi için form açılır.
+      if (issue) openForm({ ...toDraft(row), status: statusForStage(target) }, issue);
+      else void run([row], patchStatus(target));
+    },
+    onDuplicate: async (row) => {
+      const copy = toDraft(row);
+      // Ekipten ayrılmış sorumlu yeni kayda taşınmaz.
+      const assigneeId = staff.some((s) => s.id === copy.assigneeId) ? copy.assigneeId : "";
+      const ok = await run([row], () =>
+        send("/api/panel/campaigns", "POST", { ...copy, assigneeId, status: "draft" }),
+      );
+      if (ok) changeStage("draft");
+    },
+    onRemove: async (row) => {
+      if (await confirmDialog(`“${row.headline}” silinsin mi?`)) await run([row], deleteRow);
+    },
+  };
+
+  async function movePicked(target: CampaignStage) {
+    const blocked = picked.filter((r) => stageChangeIssue(r, target, today));
+    const movable = picked.filter((r) => !blocked.includes(r));
+    if (movable.length > 0) await run(movable, patchStatus(target));
+    if (blocked.length > 0) {
+      await alertDialog(
+        `${blocked.length} kampanyanın durumu değişmedi\n\nTarihleri buna uymuyor: ${blocked
+          .map((r) => r.headline)
+          .join(", ")}`,
+      );
     }
   }
 
-  async function remove(row: PanelCampaignRow) {
-    const ok = await confirmDialog(`“${row.headline}” silinsin mi?`);
-    if (!ok) return;
-    setBusyId(row.id);
-    try {
-      await request(`/api/panel/campaigns/${row.id}`, "DELETE");
-    } catch (err) {
-      await alertDialog(err instanceof Error ? err.message : "Silinemedi");
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  async function duplicate(row: PanelCampaignRow) {
-    setBusyId(row.id);
-    try {
-      await request("/api/panel/campaigns", "POST", {
-        tenantId: row.brand.id,
-        headline: row.headline,
-        detail: row.detail,
-        status: "draft",
-      });
-      setTab("draft");
-    } catch (err) {
-      await alertDialog(err instanceof Error ? err.message : "Kopyalanamadı");
-    } finally {
-      setBusyId(null);
-    }
+  async function removePicked() {
+    if (await confirmDialog(`${picked.length} kampanya silinsin mi?`)) await run(picked, deleteRow);
   }
 
   function openCreate() {
-    setDraft({
-      id: null,
-      tenantId: brandId || brands[0]?.id || "",
-      headline: "",
-      detail: "",
-      status: tab === "active" || tab === "off" ? tab : "draft",
-    });
+    openForm(
+      blankDraft(
+        filters.brandId === "all" ? "" : filters.brandId,
+        stage === "active" || stage === "off" ? stage : "draft",
+      ),
+    );
   }
 
   async function saveDraft() {
     if (!draft) return;
-    if (!draft.headline.trim()) {
-      await alertDialog("Kampanya metni gerekli");
-      return;
-    }
-    if (!draft.tenantId) {
-      await alertDialog("Marka seçin");
-      return;
+    if (!draft.tenantId) return setFormError("Marka seçin");
+    if (!draft.headline.trim()) return setFormError("Kampanya metni gerekli");
+    if (draft.startsOn && draft.endsOn && draft.endsOn < draft.startsOn) {
+      return setFormError("Bitiş tarihi başlangıçtan önce olamaz");
     }
     setSaving(true);
+    setFormError(null);
     try {
-      const payload = {
-        tenantId: draft.tenantId,
-        headline: draft.headline,
-        detail: draft.detail,
-        status: draft.status,
-      };
-      if (draft.id) {
-        await request(`/api/panel/campaigns/${draft.id}`, "PATCH", payload);
-      } else {
-        await request("/api/panel/campaigns", "POST", payload);
-      }
-      if (draft.status === "active" || draft.status === "off" || draft.status === "draft") {
-        setTab(draft.status);
-      }
+      const { id, ...body } = draft;
+      await send(id ? `/api/panel/campaigns/${id}` : "/api/panel/campaigns", id ? "PATCH" : "POST", body);
       setDraft(null);
+      // Kaydedilen kampanya görünen sekmede kalsın.
+      if (stage !== "all") {
+        changeStage(
+          campaignStage(
+            { status: draft.status, startsOn: draft.startsOn || null, endsOn: draft.endsOn || null },
+            today,
+          ),
+        );
+      }
+      router.refresh();
     } catch (err) {
-      await alertDialog(err instanceof Error ? err.message : "Kaydedilemedi");
+      setFormError(messageOf(err));
     } finally {
       setSaving(false);
     }
   }
 
-  function rowsOf(list: PanelCampaignRow[], muted = false) {
-    if (list.length === 0) {
-      return (
-        <p className="px-5 py-10 text-center text-sm text-zinc-500">
-          {brandId ? "Bu markada kampanya yok." : "Bu listede kampanya yok."}
-        </p>
-      );
-    }
-    return (
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[680px] text-left">
-          <thead className="bg-zinc-50 text-xs font-medium text-zinc-500">
-            <tr>
-              <th className="px-5 py-3 font-medium">Marka</th>
-              <th className="px-3 py-3 font-medium">Kampanya Metni</th>
-              <th className="px-3 py-3 font-medium">Durum</th>
-              <th className="px-5 py-3 text-right font-medium">İşlem</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-zinc-100">
-            {list.map((row) => (
-              <tr key={row.id} className={muted ? "opacity-70" : undefined}>
-                <td className="px-5 py-4">
-                  <BrandMark brand={row.brand} />
-                </td>
-                <td className="px-3 py-4">
-                  <p className="text-sm font-semibold text-zinc-900">{row.headline}</p>
-                  {row.detail ? (
-                    <p className="mt-0.5 text-sm font-semibold text-zinc-900">{row.detail}</p>
-                  ) : null}
-                </td>
-                <td className="px-3 py-4">
-                  {row.status === "draft" || row.status === "past" ? (
-                    <span className="text-sm font-medium text-zinc-500">
-                      {row.status === "draft" ? "Taslak" : "Geçmiş"}
-                    </span>
-                  ) : (
-                    <StatusSwitch
-                      on={row.status === "active"}
-                      disabled={!canEdit || busyId === row.id}
-                      onToggle={() =>
-                        void setStatus(row, row.status === "active" ? "off" : "active")
-                      }
-                    />
-                  )}
-                </td>
-                <td className="px-5 py-4">
-                  <div className="flex justify-end gap-1.5">
-                    {row.status === "past" && canEdit ? (
-                      <button
-                        type="button"
-                        onClick={() => void setStatus(row, "off")}
-                        disabled={busyId === row.id}
-                        className="rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-100"
-                      >
-                        Geri al
-                      </button>
-                    ) : null}
-                    <IconButton
-                      label="Düzenle"
-                      disabled={!canEdit || busyId === row.id}
-                      onClick={() =>
-                        setDraft({
-                          id: row.id,
-                          tenantId: row.brand.id,
-                          headline: row.headline,
-                          detail: row.detail,
-                          status: row.status,
-                        })
-                      }
-                    >
-                      <Pencil className="size-4" />
-                    </IconButton>
-                    <IconButton
-                      label="Kopyala"
-                      disabled={!canEdit || busyId === row.id}
-                      onClick={() => void duplicate(row)}
-                    >
-                      <Copy className="size-4" />
-                    </IconButton>
-                    <IconButton
-                      label="Sil"
-                      disabled={!canEdit || busyId === row.id}
-                      onClick={() => void remove(row)}
-                    >
-                      <Trash2 className="size-4" />
-                    </IconButton>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    );
-  }
+  // Ekipten ayrılmış sorumlu, düzenlenen kayıtta seçili kalabilsin.
+  const draftAssignee = campaigns.find((c) => c.id === draft?.id)?.assignee;
+  const formStaff =
+    draftAssignee && !staff.some((s) => s.id === draftAssignee.id) ? [...staff, draftAssignee] : staff;
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">Kampanyalar</h1>
-          <p className="mt-1 text-sm text-zinc-500">
-            Markalara ait kampanyaları ekleyebilir, durumlarını yönetebilirsiniz.
+          <nav aria-label="Konum" className="mb-3 flex items-center gap-2 text-[13px]">
+            <Link href="/brands" aria-label="Ana sayfa" className="text-panel-fg-secondary hover:text-panel-fg">
+              <House className="size-4" aria-hidden />
+            </Link>
+            <span className="text-panel-fg-muted" aria-hidden>/</span>
+            <span aria-current="page" className="font-medium text-panel-fg">Kampanyalar</span>
+          </nav>
+          <h1 className="text-[28px] font-bold leading-tight tracking-tight text-panel-fg">Kampanyalar</h1>
+          <p className="mt-1 text-sm text-panel-fg-secondary">
+            Tüm marka kampanyalarını planlayın, takip edin ve yönetin.
           </p>
         </div>
-      </div>
-
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <label className="block text-sm text-zinc-600">
-          Marka Seç
-          <select
-            value={brandId}
-            onChange={(e) => setBrandId(e.target.value)}
-            className="mt-1 block min-w-56 rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-sm text-zinc-900 outline-none focus:border-zinc-400"
-          >
-            <option value="">Tüm Markalar</option>
-            {brands.map((brand) => (
-              <option key={brand.id} value={brand.id}>
-                {brand.name}
-              </option>
-            ))}
-          </select>
-        </label>
         {canEdit ? (
           <button
             type="button"
             onClick={openCreate}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#e91825] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#c9141f]"
+            className="inline-flex min-h-11 items-center gap-2 rounded-panel-md bg-panel-accent px-5 text-sm font-semibold text-white transition hover:bg-[#c9141f]"
           >
             <Plus className="size-4" aria-hidden />
             Yeni Kampanya Ekle
           </button>
         ) : null}
-      </div>
+      </header>
 
-      <div className="inline-flex flex-wrap rounded-2xl border border-zinc-200 bg-white p-1">
-        {TABS.map((item) => (
+      <dl className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        <Stat
+          icon={Megaphone}
+          tone="bg-red-50 text-panel-accent"
+          label="Aktif Kampanyalar"
+          value={count(campaigns, "active")}
+          note={
+            startedCount > 0 ? (
+              <span title="Son 7 günde başlayan" className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+                <span aria-hidden>↑ +{startedCount}</span>
+                <span className="sr-only">Son 7 günde {startedCount} kampanya başladı</span>
+              </span>
+            ) : null
+          }
+        />
+        <Stat
+          icon={CalendarDays}
+          tone="bg-amber-50 text-amber-700"
+          label="Yakında Bitecek"
+          value={endingCount}
+          note={
+            <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800">
+              ≤ {ENDING_SOON_DAYS} gün
+            </span>
+          }
+        />
+        <Stat
+          icon={FileText}
+          tone="bg-violet-50 text-zinc-700"
+          label="Taslak Kampanyalar"
+          value={count(campaigns, "draft")}
+        />
+        <Stat
+          icon={Archive}
+          tone="bg-zinc-100 text-zinc-700"
+          label="Geçmiş Kampanyalar"
+          value={count(campaigns, "past")}
+        />
+      </dl>
+
+      <div
+        role="group"
+        aria-label="Görünüm"
+        className="inline-flex rounded-panel-md border border-panel-border bg-panel-surface p-1 shadow-panel"
+      >
+        {VIEWS.map(({ id, label, icon: Icon }) => (
           <button
-            key={item.id}
+            key={id}
             type="button"
-            onClick={() => setTab(item.id)}
-            className={`rounded-xl px-4 py-2 text-sm font-medium ${
-              tab === item.id ? "bg-rose-50 text-rose-600" : "text-zinc-600 hover:bg-zinc-50"
+            aria-pressed={view === id}
+            onClick={() => {
+              setView(id);
+              resetList();
+            }}
+            className={`inline-flex min-h-9 items-center gap-2 rounded-lg px-3.5 text-[13px] font-semibold transition ${
+              view === id ? "bg-panel-accent text-white" : "text-panel-fg hover:bg-panel-surface-muted"
             }`}
           >
-            {item.label}
+            <Icon className="size-4" aria-hidden />
+            {label}
           </button>
         ))}
       </div>
 
-      <section className="overflow-hidden rounded-2xl border border-zinc-200 bg-white">
-        <h2 className="flex items-center gap-2 px-5 py-4 text-sm font-semibold text-zinc-900">
-          <span
-            className={`size-2 rounded-full ${
-              tab === "active" ? "bg-emerald-500" : tab === "off" ? "bg-zinc-400" : "bg-amber-400"
-            }`}
-            aria-hidden
-          />
-          {TAB_TITLE[tab]} ({current.length})
-        </h2>
-        {rowsOf(current)}
-      </section>
+      <div className="space-y-3">
+        <div className="grid grid-cols-2 gap-2.5 lg:flex">
+          <label className="relative col-span-2 lg:flex-[1.6]">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-panel-fg-secondary" aria-hidden />
+            <input
+              type="search"
+              value={filters.query}
+              onChange={(e) => changeFilters({ query: e.target.value })}
+              placeholder="Kampanya ara…"
+              aria-label="Kampanya ara"
+              className={`${control} pl-10 pr-3 placeholder:font-normal placeholder:text-panel-fg-secondary`}
+            />
+          </label>
+          <div className="min-w-0 lg:flex-1">
+            <FilterListbox
+              variant="field"
+              label="Marka"
+              emptyLabel={null}
+              value={filters.brandId}
+              onChange={(brandId) => changeFilters({ brandId })}
+              className={`${control} px-3.5`}
+              options={[
+                { value: "all", label: "Tüm Markalar" },
+                ...brands.map((b) => ({
+                  value: b.id,
+                  label: b.name,
+                  leading: <BrandLogo name={b.name} slug={b.slug} coverUrl={b.coverUrl} />,
+                })),
+              ]}
+            />
+          </div>
+          {/* Kanban durumları zaten sütunlara ayırır. */}
+          {view !== "kanban" ? (
+            <div className="min-w-0 lg:flex-1">
+              <FilterListbox
+                variant="field"
+                label="Durum"
+                emptyLabel={null}
+                value={stage}
+                onChange={(v) => changeStage(v as StageFilter)}
+                className={`${control} px-3.5`}
+                options={[
+                  { value: "all", label: "Tüm Durumlar" },
+                  ...CAMPAIGN_STAGES.map((s) => ({ value: s, label: STAGE_LABEL[s] })),
+                ]}
+              />
+            </div>
+          ) : null}
+          <div className="relative min-w-0 lg:flex-1">
+            <CalendarDays className="pointer-events-none absolute left-3.5 top-1/2 z-10 size-4 -translate-y-1/2 text-panel-fg-secondary" aria-hidden />
+            <FilterListbox
+              variant="field"
+              label="Tarih aralığı"
+              emptyLabel="Tüm tarihler"
+              placeholder="Tarih Aralığı"
+              value={filters.range}
+              onChange={(range) => {
+                changeFilters({ range });
+                if (range === "custom") setMoreOpen(true);
+              }}
+              className={`${control} pl-10 pr-3.5`}
+              options={RANGES}
+            />
+          </div>
+          <button
+            type="button"
+            aria-expanded={moreOpen}
+            aria-controls="campaign-more-filters"
+            onClick={() => setMoreOpen((v) => !v)}
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-panel-md border border-panel-border bg-panel-surface px-4 text-[13px] font-semibold text-panel-fg shadow-panel transition hover:bg-panel-surface-muted"
+          >
+            <Filter className="size-4" aria-hidden />
+            Filtrele{extraCount > 0 ? ` (${extraCount})` : ""}
+          </button>
+        </div>
 
-      <section className="overflow-hidden rounded-2xl border border-zinc-200 bg-white">
-        <button
-          type="button"
-          onClick={() => setPastOpen((open) => !open)}
-          className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left"
-          aria-expanded={pastOpen}
+        {moreOpen ? (
+          <div
+            id="campaign-more-filters"
+            className="grid gap-2.5 rounded-panel-md border border-panel-border bg-panel-surface-muted p-3 sm:grid-cols-2 lg:grid-cols-4"
+          >
+            <FilterListbox
+              variant="field"
+              label="Kampanya türü"
+              emptyLabel="Tüm türler"
+              value={filters.type}
+              onChange={(type) => changeFilters({ type })}
+              className={`${control} px-3.5`}
+              options={PANEL_CAMPAIGN_TYPES.map((t) => ({ value: t, label: TYPE_LABEL[t] }))}
+            />
+            <FilterListbox
+              variant="field"
+              label="Sorumlu"
+              emptyLabel="Tüm sorumlular"
+              value={filters.assigneeId}
+              onChange={(assigneeId) => changeFilters({ assigneeId })}
+              className={`${control} px-3.5`}
+              options={staff.map((s) => ({
+                value: s.id,
+                label: s.label,
+                leading: <PersonAvatar id={s.id} name={s.label} avatarUrl={s.avatarUrl} />,
+              }))}
+            />
+            {filters.range === "custom" ? (
+              <>
+                <DatePicker
+                  value={filters.from}
+                  onChange={(from) => changeFilters({ from })}
+                  placeholder="Başlangıç"
+                  aria-label="Aralık başlangıcı"
+                  className={`${control} px-3.5`}
+                />
+                <DatePicker
+                  value={filters.to}
+                  onChange={(to) => changeFilters({ to })}
+                  min={filters.from || undefined}
+                  placeholder="Bitiş"
+                  aria-label="Aralık bitişi"
+                  className={`${control} px-3.5`}
+                />
+              </>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
+      {view !== "kanban" || isFiltered ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {view !== "kanban"
+            ? (["all", ...CAMPAIGN_STAGES] as const).map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  aria-pressed={stage === s}
+                  onClick={() => changeStage(s)}
+                  className={`min-h-9 rounded-full border px-4 text-[13px] font-semibold tabular-nums transition ${
+                    stage === s
+                      ? "border-transparent bg-red-100 text-[#c9141f]"
+                      : "border-panel-border bg-panel-surface text-panel-fg hover:bg-panel-surface-muted"
+                  }`}
+                >
+                  {s === "all" ? `Tümü (${matching.length})` : `${STAGE_LABEL[s]} (${count(matching, s)})`}
+                </button>
+              ))
+            : null}
+          {isFiltered ? (
+            <button
+              type="button"
+              onClick={() => changeFilters(NO_FILTERS)}
+              className="min-h-9 px-2 text-[13px] font-medium text-panel-fg-secondary underline-offset-4 hover:text-panel-fg hover:underline"
+            >
+              Filtreleri temizle
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {view === "list" && picked.length > 0 ? (
+        <div
+          role="region"
+          aria-label="Toplu işlemler"
+          className="flex flex-wrap items-center gap-2 rounded-panel-md border border-panel-border-strong bg-panel-surface px-4 py-2.5 shadow-panel"
         >
-          <span className="text-sm font-medium text-zinc-700">
-            Geçmiş Kampanyalar ({past.length})
-          </span>
-          <ChevronDown
-            className={`size-4 text-zinc-400 transition ${pastOpen ? "rotate-180" : ""}`}
-            aria-hidden
-          />
-        </button>
-        {pastOpen ? <div className="border-t border-zinc-100">{rowsOf(past, true)}</div> : null}
-      </section>
+          <p className="mr-auto text-[13px] font-semibold text-panel-fg" aria-live="polite">
+            {picked.length} kampanya seçildi
+          </p>
+          <BulkButton disabled={busyIds.size > 0} onClick={() => void movePicked("active")}>Aktif yap</BulkButton>
+          <BulkButton disabled={busyIds.size > 0} onClick={() => void movePicked("off")}>Pasife al</BulkButton>
+          <BulkButton disabled={busyIds.size > 0} onClick={() => void movePicked("past")}>Arşivle</BulkButton>
+          <BulkButton danger disabled={busyIds.size > 0} onClick={() => void removePicked()}>Sil</BulkButton>
+        </div>
+      ) : null}
+
+      {view === "list" ? (
+        <CampaignTable
+          rows={visible}
+          today={today}
+          page={page}
+          onPage={(p) => {
+            setPage(p);
+            setSelected(new Set());
+          }}
+          selected={selected}
+          onSelect={(ids, on) =>
+            setSelected((prev) => {
+              const next = new Set(prev);
+              for (const id of ids) {
+                if (on) next.add(id);
+                else next.delete(id);
+              }
+              return next;
+            })
+          }
+          actions={actions}
+          emptyText={isFiltered ? "Filtrelere uyan kampanya yok." : "Bu durumda kampanya yok."}
+        />
+      ) : view === "kanban" ? (
+        <CampaignKanban rows={matching} today={today} actions={actions} />
+      ) : (
+        <CampaignCalendar rows={visible} today={today} actions={actions} />
+      )}
 
       {draft ? (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/30 p-4 sm:items-center">
-          <form
-            className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void saveDraft();
-            }}
-          >
-            <h2 className="text-base font-semibold text-zinc-900">
-              {draft.id ? "Kampanyayı düzenle" : "Yeni kampanya"}
-            </h2>
-            <p className="mt-1 text-xs text-zinc-500">
-              Bu kayıt reklam hesabını açmaz veya durdurmaz.
-            </p>
-            <label className="mt-4 block text-sm text-zinc-600">
-              Marka
-              <select
-                value={draft.tenantId}
-                onChange={(e) => setDraft({ ...draft, tenantId: e.target.value })}
-                className="mt-1 block w-full rounded-xl border border-zinc-200 px-3 py-2.5 text-sm text-zinc-900"
-              >
-                {brands.map((brand) => (
-                  <option key={brand.id} value={brand.id}>
-                    {brand.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="mt-3 block text-sm text-zinc-600">
-              Kampanya metni
-              <input
-                value={draft.headline}
-                onChange={(e) => setDraft({ ...draft, headline: e.target.value })}
-                maxLength={80}
-                className="mt-1 block w-full rounded-xl border border-zinc-200 px-3 py-2.5 text-sm text-zinc-900"
-                placeholder="Erken Rezervasyon"
-              />
-            </label>
-            <label className="mt-3 block text-sm text-zinc-600">
-              İkinci satır
-              <input
-                value={draft.detail}
-                onChange={(e) => setDraft({ ...draft, detail: e.target.value })}
-                maxLength={80}
-                className="mt-1 block w-full rounded-xl border border-zinc-200 px-3 py-2.5 text-sm text-zinc-900"
-                placeholder="%50 İndirim"
-              />
-            </label>
-            <label className="mt-3 block text-sm text-zinc-600">
-              Durum
-              <select
-                value={draft.status}
-                onChange={(e) =>
-                  setDraft({ ...draft, status: e.target.value as PanelCampaignStatus })
-                }
-                className="mt-1 block w-full rounded-xl border border-zinc-200 px-3 py-2.5 text-sm text-zinc-900"
-              >
-                <option value="active">Aktif</option>
-                <option value="off">Off</option>
-                <option value="draft">Taslak</option>
-                <option value="past">Geçmiş</option>
-              </select>
-            </label>
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDraft(null)}
-                className="rounded-xl px-4 py-2 text-sm font-medium text-zinc-600 hover:bg-zinc-100"
-              >
-                Vazgeç
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="rounded-xl bg-[#e91825] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-              >
-                Kaydet
-              </button>
-            </div>
-          </form>
-        </div>
+        <CampaignForm
+          draft={draft}
+          onChange={setDraft}
+          onSubmit={() => void saveDraft()}
+          onClose={() => setDraft(null)}
+          brands={brands}
+          staff={formStaff}
+          today={today}
+          saving={saving}
+          error={formError}
+        />
       ) : null}
     </div>
   );
 }
 
-function IconButton({
+function Stat({
+  icon: Icon,
+  tone,
   label,
+  value,
+  note,
+}: {
+  icon: LucideIcon;
+  tone: string;
+  label: string;
+  value: number;
+  note?: ReactNode;
+}) {
+  return (
+    <div className="flex items-start gap-3 rounded-panel-lg border border-panel-border bg-panel-surface p-4 shadow-panel sm:gap-4">
+      <span className={`hidden size-12 shrink-0 items-center justify-center rounded-panel-md sm:flex ${tone}`} aria-hidden>
+        <Icon className="size-6" strokeWidth={1.75} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <dt className="text-[13px] font-medium text-panel-fg-secondary">{label}</dt>
+        <dd className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          <span className="text-3xl font-bold leading-none tabular-nums text-panel-fg">{value}</span>
+          {note}
+        </dd>
+      </div>
+    </div>
+  );
+}
+
+function BulkButton({
+  danger = false,
   disabled,
   onClick,
   children,
 }: {
-  label: string;
+  danger?: boolean;
   disabled: boolean;
   onClick: () => void;
   children: ReactNode;
@@ -494,11 +646,11 @@ function IconButton({
   return (
     <button
       type="button"
-      aria-label={label}
-      title={label}
       disabled={disabled}
       onClick={onClick}
-      className="inline-flex size-9 items-center justify-center rounded-lg border border-zinc-200 text-zinc-500 hover:bg-zinc-50 hover:text-zinc-800 disabled:opacity-40"
+      className={`min-h-9 rounded-lg border border-panel-border px-3 text-[13px] font-medium transition disabled:opacity-50 ${
+        danger ? "text-panel-critical hover:bg-panel-critical-bg" : "text-panel-fg hover:bg-panel-surface-muted"
+      }`}
     >
       {children}
     </button>

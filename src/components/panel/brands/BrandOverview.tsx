@@ -1,14 +1,16 @@
 import {
   ArrowRight,
+  CalendarDays,
   ChartNoAxesColumn,
   ChevronRight,
   CircleAlert,
   CircleCheck,
   CircleHelp,
   Coins,
-  Megaphone,
+  Copy,
   MousePointer2,
   Percent,
+  Plus,
   Share2,
   Target,
   Zap,
@@ -85,6 +87,7 @@ export default function BrandOverview({
 }) {
   const active = campaigns.filter((c) => c.state === "active");
   const count = campaignCountText(campaignCount);
+  const catalog = `/kampanyalar?marka=${encodeURIComponent(slug)}`;
   const note = (cur: number | null | undefined, prev: number | null | undefined, tone: "result" | "spend") =>
     cur != null && prev ? (
       <span className="inline-flex flex-wrap items-center gap-1.5 [&_[data-delta]]:ml-0">
@@ -216,8 +219,10 @@ export default function BrandOverview({
               Hızlı İşlemler
             </h3>
             <ul className="mt-2">
-              <Shortcut icon={Megaphone} href="/kampanyalar">Ajans kampanyaları</Shortcut>
+              <Shortcut icon={Plus} href={`${catalog}&yeni=1`}>Yeni ajans kampanyası</Shortcut>
+              <Shortcut icon={Copy} href={catalog}>Ajans kampanyasını kopyala</Shortcut>
               <Shortcut icon={Share2} href="/paylasimlar">Paylaşım hazırla</Shortcut>
+              <Shortcut icon={CalendarDays} href={`${catalog}&gorunum=takvim`}>Ajans kampanya takvimi</Shortcut>
               <Shortcut icon={ChartNoAxesColumn} href="#rapor">Performans raporu</Shortcut>
             </ul>
           </section>
