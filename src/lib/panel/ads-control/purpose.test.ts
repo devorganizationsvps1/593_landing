@@ -15,6 +15,7 @@ const db = vi.hoisted(() => {
     metaCampaign: many(),
     metaAdCreativePeriod: many(),
     metaAdSetPeriod: many(),
+    metaCreativeImage: many(),
   };
 });
 vi.mock("@/lib/db", () => ({ prisma: db }));

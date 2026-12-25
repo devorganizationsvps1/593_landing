@@ -250,6 +250,7 @@ model Tenant {
   metaBreakdowns        MetaBreakdownInsight[]
   metaAdsetBreakdowns   MetaAdsetBreakdownInsight[]
   metaAdCreativePeriods MetaAdCreativePeriod[]
+  metaCreativeImages    MetaCreativeImage[]
   metaAdSetPeriods      MetaAdSetPeriod[]
   googleAdsMetrics      GoogleAdsMetric[]
   billingCharges        BillingCharge[]
@@ -752,6 +753,28 @@ model MetaAdCreativePeriod {
 }
 
 /// Reklam seti yapı değişim dönemleri (optimizasyon / yönlendirme / bütçe).
+/// Reklam kapanınca Meta bağlantısı ölür; küçültülmüş kopya burada kalır.
+model MetaCreativeImage {
+  id         String    @id @default(cuid())
+  tenantId   String
+  /// imageHash || gönderi kimliği || creativeId — aynı görsel bir kez saklanır.
+  mediaKey   String
+  /// WebP, en fazla 640 px.
+  data       Bytes
+  sizeBytes  Int
+  /// Yayında görüldüğü son senkron; 30 gün sonra silinir (pinnedAt hariç).
+  lastSeenAt DateTime
+  /// En iyi 10'a girdiği an; dolu olanlar silinmez.
+  pinnedAt   DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, mediaKey])
+  @@index([tenantId, lastSeenAt])
+}
+
 model MetaAdSetPeriod {
   id                  String    @id @default(cuid())
   tenantId            String

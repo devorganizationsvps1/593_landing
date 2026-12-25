@@ -10,6 +10,8 @@ import {
   summarizeAdSetChange,
   summarizeCreativeChange,
 } from "@/lib/panel/meta-creative-period";
+import { storedCreativeImages } from "@/lib/panel/creative-archive";
+import { creativeMediaKey } from "@/lib/panel/top-creatives";
 import {
   AD_GOALS,
   addRow,
@@ -1164,6 +1166,12 @@ export async function loadControlSnapshot(opts: {
     historyByAd.set(r.adId, list);
   }
 
+  const mediaKeyByAd = new Map(
+    adMeta.map((m) => [m.adId, creativeMediaKey(normalizeCreativeIdentity(m))]),
+  );
+  // Meta bağlantısı reklam kapanınca ölür; saklı kopya varsa o gösterilir.
+  const storedImages = await storedCreativeImages(tenant.id, [...mediaKeyByAd.values()]);
+
   const ads: ControlCreative[] = [...adMap.values()]
     .filter((g) => g.cur.spend > 0 || g.afterChange.spend > 0)
     .map((g) => {
@@ -1178,7 +1186,9 @@ export async function loadControlSnapshot(opts: {
           destination: row.destination,
           format: row.format,
         }),
-        thumbnailUrl: meta ? meta.thumbnailUrl || meta.imageUrl : null,
+        thumbnailUrl:
+          storedImages.get(mediaKeyByAd.get(g.id) ?? "") ||
+          (meta ? meta.thumbnailUrl || meta.imageUrl : null),
       };
     })
     .sort(bySpend);

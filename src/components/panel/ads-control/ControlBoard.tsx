@@ -62,6 +62,8 @@ import {
 import { CreativeAnalysis } from "@/components/panel/ads-control/CreativeAnalysis";
 import { toolChip } from "@/components/panel/ds/buttons";
 import type { WinnerItem } from "@/lib/panel/ads-control/winners-memory";
+import type { TopCreative } from "@/lib/panel/creative-archive";
+import { TopCreatives } from "@/components/panel/ads-control/TopCreatives";
 import { formatConv, formatNumber, formatTry } from "@/lib/panel/format";
 
 const HEADER_MARK = (
@@ -71,7 +73,7 @@ const HEADER_MARK = (
 );
 
 type GoalFilter = "all" | AdGoal;
-type TabId = "campaigns" | "adsets" | "ads" | "creatives";
+type TabId = "campaigns" | "adsets" | "ads" | "creatives" | "top";
 
 type SummaryPanel = {
   key: string;
@@ -194,10 +196,12 @@ export default function ControlBoard({
   snapshot,
   rangeLabel,
   winners = [],
+  topCreatives = [],
 }: {
   snapshot: ControlSnapshot;
   rangeLabel: string;
   winners?: WinnerItem[];
+  topCreatives?: TopCreative[];
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -555,19 +559,22 @@ export default function ControlBoard({
               active={tab}
               onChange={(id) => {
                 setTab(id);
-                if (id === "campaigns" || id === "creatives") setScope(null);
+                if (id === "campaigns" || id === "creatives" || id === "top") setScope(null);
               }}
               tabs={[
                 { id: "campaigns" as TabId, label: "Kampanyalar", count: inGoal(snapshot.campaigns).length },
                 { id: "adsets" as TabId, label: "Reklam setleri", count: within(inGoal(snapshot.adsets), activeScope?.level === "campaign" ? scopedSetIds : null).length },
                 { id: "ads" as TabId, label: "Reklamlar", count: within(inGoal(snapshot.ads), scopedAdIds).length },
                 { id: "creatives" as TabId, label: "Kreatif analiz" },
+                { id: "top" as TabId, label: "En iyiler (90 gün)", count: topCreatives.length },
               ]}
             />
           </div>
 
           <div role="tabpanel" id="meta-panel" aria-labelledby={`meta-tab-${tab}`} className="space-y-4">
-            {tab === "creatives" ? (
+            {tab === "top" ? (
+              <TopCreatives items={topCreatives} kind={kind} currency={cur} />
+            ) : tab === "creatives" ? (
               <CreativeAnalysis
                 rows={inGoal(snapshot.ads).map((a) => ({
                   id: a.id,

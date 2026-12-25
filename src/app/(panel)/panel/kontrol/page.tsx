@@ -5,6 +5,7 @@ import ControlBoard from "@/components/panel/ads-control/ControlBoard";
 import { isStaffRole } from "@/lib/panel/host";
 import { loadControlSnapshot } from "@/lib/panel/ads-control/load";
 import { rememberMetaWinners } from "@/lib/panel/ads-control/winners-memory";
+import { loadTopCreatives } from "@/lib/panel/creative-archive";
 import { resolvePanelDateRange } from "@/lib/panel/period";
 
 export const dynamic = "force-dynamic";
@@ -40,20 +41,24 @@ export default async function AdsControlPage({
     excludeToday: params.excludeToday === "1",
     compare: params.compare !== "0",
   });
-  const winners =
+  const [winners, topCreatives] =
     snapshot.brand != null
-      ? await rememberMetaWinners(
-          snapshot.brand.slug,
-          snapshot.ads,
-          snapshot.brand.kind,
-          snapshot.brand.currency,
-        )
-      : [];
+      ? await Promise.all([
+          rememberMetaWinners(
+            snapshot.brand.slug,
+            snapshot.ads,
+            snapshot.brand.kind,
+            snapshot.brand.currency,
+          ),
+          loadTopCreatives(snapshot.brand.slug),
+        ])
+      : [[], []];
   return (
     <ControlBoard
       snapshot={snapshot}
       rangeLabel={range.label}
       winners={winners}
+      topCreatives={topCreatives}
     />
   );
 }

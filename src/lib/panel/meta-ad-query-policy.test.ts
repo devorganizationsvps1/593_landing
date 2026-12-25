@@ -17,6 +17,7 @@ const ALLOW_ALL = new Set([
   "lib/panel/ads-control/winners-memory.ts",
   "app/api/panel/ads-publish/creative/route.ts",
   "lib/panel/sync.ts",
+  "lib/panel/creative-archive.ts",
 ]);
 
 /** effectiveStatus ACTIVE zorunlu. */

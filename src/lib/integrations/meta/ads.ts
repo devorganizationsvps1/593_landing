@@ -953,3 +953,67 @@ async function fetchMetaBreakdownChunk(opts: {
   }
   return rows;
 }
+
+export type MetaCreativeMedia = {
+  imageHash: string;
+  effectiveObjectStoryId: string;
+  /** Tercih sırasıyla denenecek görsel bağlantıları. */
+  urls: string[];
+  permalinkUrl: string | null;
+  objectType: string | null;
+};
+
+/** Tek kreatifin görseli — reklamı durmuş / arşivlenmiş olsa da kimlikle okunur. */
+export async function fetchMetaCreativeMedia(opts: {
+  metaAccountId: string;
+  creativeId: string;
+}): Promise<MetaCreativeMedia> {
+  const token = getMetaSystemUserToken();
+  const params = new URLSearchParams({
+    access_token: token,
+    thumbnail_width: "720",
+    thumbnail_height: "720",
+    fields:
+      "id,thumbnail_url,image_url,image_hash,object_type,effective_object_story_id,object_story_id,instagram_permalink_url,effective_instagram_media_id",
+  });
+  const { res, json } = await graphFetch<GraphCreative & { error?: GraphErr }>(
+    `${GRAPH}/${encodeURIComponent(opts.creativeId)}?${params}`,
+  );
+  if (!res.ok || json.error) {
+    throw new Error(graphErrorText(json.error, `Meta creative ${res.status}`));
+  }
+  const imageHash = json.image_hash || "";
+  const full = imageHash
+    ? await fetchMetaAdImageUrls({ metaAccountId: opts.metaAccountId, token, hashes: [imageHash] })
+    : null;
+  return {
+    imageHash,
+    effectiveObjectStoryId: json.effective_object_story_id || json.object_story_id || "",
+    urls: [full?.get(imageHash), json.image_url, json.thumbnail_url].filter(
+      (u): u is string => Boolean(u),
+    ),
+    permalinkUrl: extractPermalink({}, json),
+    objectType: json.object_type || null,
+  };
+}
+
+/** Listede gelmeyen (arşiv / silinmiş) reklamın durumu ve kreatif kimliği. */
+export async function fetchMetaAdStub(
+  adId: string,
+): Promise<{ status: string; effectiveStatus: string; creativeId: string }> {
+  const params = new URLSearchParams({
+    access_token: getMetaSystemUserToken(),
+    fields: "id,status,effective_status,creative{id}",
+  });
+  const { res, json } = await graphFetch<GraphAd & { error?: GraphErr }>(
+    `${GRAPH}/${encodeURIComponent(adId)}?${params}`,
+  );
+  if (!res.ok || json.error) {
+    throw new Error(graphErrorText(json.error, `Meta ad ${res.status}`));
+  }
+  return {
+    status: json.status || "",
+    effectiveStatus: json.effective_status || json.status || "",
+    creativeId: json.creative?.id || "",
+  };
+}

@@ -1,3 +1,4 @@
+import { archiveActiveCreatives, pinTopCreatives } from "@/lib/panel/creative-archive";
 import type { Prisma, TenantType } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import {
@@ -788,6 +789,15 @@ export async function runAgencySync(opts?: {
             },
             data: { effectiveStatus: "DELETED", syncedAt },
           });
+          // Ek veri: görsel arşivi hatası reklam senkronunu düşürmez.
+          try {
+            await archiveActiveCreatives(tenant.id, creatives, syncedAt);
+          } catch (err) {
+            console.warn(
+              `Kreatif arşivi (${tenant.slug}):`,
+              err instanceof Error ? err.message : err,
+            );
+          }
           return { creatives: creatives.length };
         },
       );
@@ -1088,6 +1098,15 @@ export async function runAgencySync(opts?: {
           } catch (err) {
             console.warn(
               `Meta adset breakdown yazımı (${tenant.slug}):`,
+              err instanceof Error ? err.message : err,
+            );
+          }
+
+          try {
+            await pinTopCreatives({ id: tenant.id, metaAccountId });
+          } catch (err) {
+            console.warn(
+              `En iyi kreatifler (${tenant.slug}):`,
               err instanceof Error ? err.message : err,
             );
           }
