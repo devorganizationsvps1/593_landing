@@ -52,6 +52,7 @@ import {
   KpiPanel,
   comparePeriodNote,
   type KpiItem,
+  metaAdsUrl,
 } from "@/components/panel/ads-control/ControlUi";
 import {
   ControlRowsCard,
@@ -573,7 +574,14 @@ export default function ControlBoard({
 
           <div role="tabpanel" id="meta-panel" aria-labelledby={`meta-tab-${tab}`} className="space-y-4">
             {tab === "top" ? (
-              <TopCreatives items={topCreatives} kind={kind} currency={cur} />
+              <TopCreatives
+                key={brand.slug}
+                brand={brand.slug}
+                accountId={brand.metaAccountId}
+                items={topCreatives}
+                kind={kind}
+                currency={cur}
+              />
             ) : tab === "creatives" ? (
               <CreativeAnalysis
                 rows={inGoal(snapshot.ads).map((a) => ({
@@ -584,6 +592,8 @@ export default function ControlBoard({
                   totals: a.totals,
                   thumbnailUrl: a.thumbnailUrl,
                   parent: a.parent,
+                  permalinkUrl: a.permalinkUrl,
+                  adsManagerUrl: metaAdsUrl({ accountId: brand.metaAccountId, level: "ad", entityId: a.id }),
                   topAudience: a.topAudience,
                   changeWindow: a.changeWindow,
                   resultKind: a.resultKind,

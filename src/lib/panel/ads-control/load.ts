@@ -174,6 +174,8 @@ export type ControlAction = {
 
 export type ControlCreative = ControlRow & {
   thumbnailUrl: string | null;
+  /** Yayınlanan gönderi. */
+  permalinkUrl: string | null;
   /** Kreatif sürümleri, yeniden eskiye; değişiklik kaydı yoksa boş. */
   creativeHistory: CreativeVersion[];
 };
@@ -614,6 +616,7 @@ export async function loadControlSnapshot(opts: {
         adId: true,
         thumbnailUrl: true,
         imageUrl: true,
+        permalinkUrl: true,
         adsetId: true,
         linkUrl: true,
         status: true,
@@ -1189,6 +1192,7 @@ export async function loadControlSnapshot(opts: {
         thumbnailUrl:
           storedImages.get(mediaKeyByAd.get(g.id) ?? "") ||
           (meta ? meta.thumbnailUrl || meta.imageUrl : null),
+        permalinkUrl: meta?.permalinkUrl ?? null,
       };
     })
     .sort(bySpend);

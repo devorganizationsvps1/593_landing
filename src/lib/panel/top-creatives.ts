@@ -33,7 +33,7 @@ export type AdVersion = CreativeIdentity & { validFrom: string; validTo: string 
 
 export type AdInfo = CreativeIdentity & { active: boolean };
 
-export type RankedCreative = {
+export type RankedCreative = Pick<CreativeIdentity, "imageHash" | "effectiveObjectStoryId"> & {
   /** Görsel anahtarı; kreatifi bilinmeyen reklamda `ad:<adId>`. */
   key: string;
   creativeId: string;
@@ -81,6 +81,8 @@ export function rankTopCreatives(opts: {
       acc = {
         key,
         creativeId: identity?.creativeId ?? "",
+        imageHash: identity?.imageHash ?? "",
+        effectiveObjectStoryId: identity?.effectiveObjectStoryId ?? "",
         adId: row.adId,
         name: row.adName,
         campaign: row.campaignName,

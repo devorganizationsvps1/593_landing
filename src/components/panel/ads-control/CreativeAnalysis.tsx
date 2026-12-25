@@ -25,6 +25,7 @@ import type { WinnerItem } from "@/lib/panel/ads-control/winners-memory";
 import { formatYmdTr } from "@/lib/date/tr";
 import { formatNumber, formatTry } from "@/lib/panel/format";
 import { Card, Pills } from "@/components/panel/ads-control/ControlParts";
+import { CreativeLinks } from "@/components/panel/ads-control/CreativeLinks";
 import { WinnersMemory } from "@/components/panel/ads-control/WinnersMemory";
 
 type FormatFilter = "all" | "video" | "image";
@@ -348,6 +349,8 @@ function CreativeCard({
         </div>
 
         <CardSlider slides={slides} />
+
+        <CreativeLinks permalinkUrl={row.permalinkUrl} adsManagerUrl={row.adsManagerUrl} />
 
         {row.changeWindow ? (
           <p className="border-t border-zinc-100 pt-2 text-[11px] text-zinc-500">

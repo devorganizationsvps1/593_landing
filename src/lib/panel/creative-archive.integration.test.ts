@@ -66,6 +66,8 @@ describe.skipIf(!enabled)("kreatif arşivi (postgres)", () => {
       const json: Record<string, unknown> =
         id === "silinen"
           ? { id, status: "DELETED", effective_status: "DELETED", creative: { id: "cr-silinen" } }
+          : id === "cr-hashsiz"
+            ? { id, thumbnail_url: "https://scontent.test.fbcdn.net/h.jpg" }
           : id === "cr-silinen"
             ? { id, object_type: "VIDEO", thumbnail_url: "https://scontent.test.fbcdn.net/v.jpg", effective_object_story_id: "p_1" }
             : { error: { message: "yok", code: 100 } };
@@ -110,12 +112,22 @@ describe.skipIf(!enabled)("kreatif arşivi (postgres)", () => {
     await insight("silinen", 9);
     await insight("bulunamaz", 1);
     await insight("eski", 99, 95);
+    // Kayıttaki hash Meta'nın kreatif yanıtında yok: görsel yine kayıttaki anahtarla saklanmalı.
+    await prisma.metaAd.create({
+      data: { tenantId, adId: "222", creativeId: "cr-hashsiz", imageHash: "h9", effectiveStatus: "PAUSED" },
+    });
+    await insight("222", 6);
     await insight("a", 0, 4, 150);
 
-    expect(await pinTopCreatives({ id: tenantId, metaAccountId: "act_1" }, now)).toEqual({ top: 3, missing: 1 });
+    expect(await pinTopCreatives({ id: tenantId, metaAccountId: "act_1" }, now)).toEqual({
+      top: 4,
+      added: 2,
+      missing: [{ adId: "bulunamaz", reason: "yok (#100)" }],
+    });
     const top = await loadTopCreatives(SLUG);
     expect(top.map((c) => [c.adId, c.conversions, c.spend, c.active, Boolean(c.imageUrl), c.isVideo])).toEqual([
       ["silinen", 9, 50, false, true, true],
+      ["222", 6, 50, false, true, false],
       ["a", 4, 200, true, true, false],
       ["bulunamaz", 1, 50, false, false, false],
     ]);
@@ -123,6 +135,6 @@ describe.skipIf(!enabled)("kreatif arşivi (postgres)", () => {
 
     // Listeden düşse ve 30 gün geçse de işaretli görsel kalır.
     await archiveActiveCreatives(tenantId, [], new Date(now.getTime() + 60 * DAY));
-    expect((await images()).map((i) => i.mediaKey)).toEqual(["h1", "p_1"]);
+    expect((await images()).map((i) => i.mediaKey)).toEqual(["h1", "h9", "p_1"]);
   });
 });

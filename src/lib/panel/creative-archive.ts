@@ -30,6 +30,8 @@ const PARALLEL = 5;
 
 export type TopCreative = RankedCreative & {
   imageUrl: string | null;
+  /** Görsel bizde saklı (Meta'nın geçici bağlantısı değil). */
+  stored: boolean;
   permalinkUrl: string | null;
   isVideo: boolean;
 };
@@ -43,44 +45,60 @@ export function isMetaMediaUrl(url: string): boolean {
   try {
     const u = new URL(url);
     return (
-      u.protocol === "https:" && /(^|\.)(fbcdn\.net|facebook\.com|cdninstagram\.com)$/.test(u.hostname)
+      u.protocol === "https:" && /(^|\.)(fbcdn\.net|fbsbx\.com|facebook\.com|cdninstagram\.com)$/.test(u.hostname)
     );
   } catch {
     return false;
   }
 }
 
-async function downloadWebp(urls: string[]): Promise<Buffer | null> {
+async function downloadWebp(urls: string[]): Promise<{ webp: Buffer } | { reason: string }> {
+  let reason = "Meta görsel bağlantısı vermedi";
   for (const url of urls) {
-    if (!isMetaMediaUrl(url)) continue;
+    if (!isMetaMediaUrl(url)) {
+      reason = "Görsel tanınmayan bir sunucuda";
+      continue;
+    }
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-      if (!res.ok || !res.headers.get("content-type")?.startsWith("image/")) continue;
-      if (Number(res.headers.get("content-length") ?? 0) > MAX_SOURCE_BYTES) continue;
+      if (!res.ok || !res.headers.get("content-type")?.startsWith("image/")) {
+        reason = `Görsel indirilemedi (HTTP ${res.status})`;
+        continue;
+      }
+      if (Number(res.headers.get("content-length") ?? 0) > MAX_SOURCE_BYTES) {
+        reason = "Görsel çok büyük";
+        continue;
+      }
       const source = Buffer.from(await res.arrayBuffer());
-      if (source.length > MAX_SOURCE_BYTES) continue;
-      return await sharp(source)
+      if (source.length > MAX_SOURCE_BYTES) {
+        reason = "Görsel çok büyük";
+        continue;
+      }
+      const webp = await sharp(source)
         .rotate()
         .resize(MAX_EDGE, MAX_EDGE, { fit: "inside", withoutEnlargement: true })
         .webp({ quality: 78 })
         .toBuffer();
+      return { webp };
     } catch {
       // Bağlantı ölmüş ya da bozuk görsel: sıradaki adres denenir.
+      reason = "Görsel indirilemedi";
     }
   }
-  return null;
+  return { reason };
 }
 
-async function storeImage(tenantId: string, mediaKey: string, urls: string[], now: Date) {
-  const webp = await downloadWebp(urls);
-  if (!webp) return false;
-  const data = new Uint8Array(webp);
+/** Saklanırsa null, saklanamazsa nedeni döner. */
+async function storeImage(tenantId: string, mediaKey: string, urls: string[], now: Date): Promise<string | null> {
+  const image = await downloadWebp(urls);
+  if ("reason" in image) return image.reason;
+  const data = new Uint8Array(image.webp);
   await prisma.metaCreativeImage.upsert({
     where: { tenantId_mediaKey: { tenantId, mediaKey } },
     create: { tenantId, mediaKey, data, sizeBytes: data.length, lastSeenAt: now },
     update: { data, sizeBytes: data.length, lastSeenAt: now },
   });
-  return true;
+  return null;
 }
 
 async function inParallel<T>(items: T[], run: (item: T) => Promise<void>): Promise<void> {
@@ -266,7 +284,9 @@ async function fillIdentity(
 export async function pinTopCreatives(
   tenant: { id: string; metaAccountId: string },
   now = new Date(),
-): Promise<{ top: number; missing: number }> {
+): Promise<{ top: number; added: number; missing: { adId: string; reason: string }[] }> {
+  const missing: { adId: string; reason: string }[] = [];
+  let added = 0;
   const today = istanbulYmd(now);
   const storedKeys = async (keys: string[]) =>
     new Set(
@@ -285,26 +305,33 @@ export async function pinTopCreatives(
     async (c) => {
       try {
         const creativeId = c.creativeId || (await recoverMissingAd(tenant.id, c));
-        if (!creativeId) return;
+        if (!creativeId) {
+          missing.push({ adId: c.adId, reason: "Meta kreatif bilgisini vermedi" });
+          return;
+        }
         const media = await fetchMetaCreativeMedia({
           metaAccountId: tenant.metaAccountId,
           creativeId,
+          imageHash: c.imageHash,
         });
         await fillIdentity(tenant.id, creativeId, media);
+        // Kayıtlı kimlik önce gelir: kart görseli bu anahtarla arar, Meta'nın
+        // yanıtı ise kayıttakinden farklı ya da eksik olabilir.
         const key = creativeMediaKey(
           normalizeCreativeIdentity({
             creativeId,
-            imageHash: media.imageHash,
-            effectiveObjectStoryId: media.effectiveObjectStoryId,
+            imageHash: c.imageHash || media.imageHash,
+            effectiveObjectStoryId: c.effectiveObjectStoryId || media.effectiveObjectStoryId,
           }),
         );
-        await storeImage(tenant.id, key, media.urls, now);
+        const reason = await storeImage(tenant.id, key, media.urls, now);
+        if (reason) missing.push({ adId: c.adId, reason });
+        else added += 1;
       } catch (err) {
         // Meta silinmiş kreatifi vermeyebilir: kart görselsiz kalır, senkron sürer.
-        console.warn(
-          `Kreatif görseli alınamadı (${c.adId}):`,
-          err instanceof Error ? err.message : err,
-        );
+        const reason = err instanceof Error ? err.message : String(err);
+        console.warn(`Kreatif görseli alınamadı (${c.adId}):`, reason);
+        missing.push({ adId: c.adId, reason });
       }
     },
   );
@@ -316,8 +343,7 @@ export async function pinTopCreatives(
     where: { tenantId: tenant.id, mediaKey: { in: keys }, pinnedAt: null },
     data: { pinnedAt: now },
   });
-  const final = await storedKeys(keys);
-  return { top: top.length, missing: keys.filter((k) => !final.has(k)).length };
+  return { top: top.length, added, missing };
 }
 
 /** "En iyiler" sekmesi — üstteki tarih seçiminden bağımsız, son 90 gün. */
@@ -358,7 +384,10 @@ export async function loadTopCreatives(tenantSlug: string): Promise<TopCreative[
         : c.active
           ? ad?.imageUrl || ad?.thumbnailUrl || null
           : null,
-      permalinkUrl: ad?.permalinkUrl ?? null,
+      stored: Boolean(imageId),
+      permalinkUrl:
+        ad?.permalinkUrl ||
+        (c.effectiveObjectStoryId ? `https://www.facebook.com/${c.effectiveObjectStoryId}` : null),
       isVideo: ad?.objectType?.toUpperCase() === "VIDEO",
     };
   });
@@ -374,4 +403,28 @@ export async function storedCreativeImages(
     select: { id: true, mediaKey: true },
   });
   return new Map(rows.map((r) => [r.mediaKey, creativeImageUrl(r.id)]));
+}
+
+/** Aynı marka için arka arkaya istek atılmasın (sekme her açılışta sorar). */
+const FILL_EVERY_MS = 5 * 60 * 1000;
+type FillResult = Awaited<ReturnType<typeof pinTopCreatives>>;
+const g = globalThis as unknown as {
+  __creativeFill?: Map<string, { at: number; run: Promise<FillResult> }>;
+};
+
+/** Sekme açılınca eksik görselleri senkronu beklemeden tamamlar. */
+export async function fillTopCreatives(tenantSlug: string): Promise<FillResult | null> {
+  const tenant = await prisma.tenant.findUnique({
+    where: { slug: tenantSlug },
+    select: { id: true, metaAccountId: true, visible: true },
+  });
+  // Devre dışı markalardan veri çekilmez.
+  if (!tenant?.metaAccountId || !tenant.visible) return null;
+  const fills = (g.__creativeFill ??= new Map());
+  const last = fills.get(tenant.id);
+  if (last && Date.now() - last.at < FILL_EVERY_MS) return last.run;
+  const run = pinTopCreatives({ id: tenant.id, metaAccountId: tenant.metaAccountId });
+  fills.set(tenant.id, { at: Date.now(), run });
+  run.catch(() => fills.delete(tenant.id));
+  return run;
 }

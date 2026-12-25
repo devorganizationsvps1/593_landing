@@ -967,6 +967,8 @@ export type MetaCreativeMedia = {
 export async function fetchMetaCreativeMedia(opts: {
   metaAccountId: string;
   creativeId: string;
+  /** Kayıtlı image_hash — kreatif yanıtında gelmeyebilir ama tam boy görseli verir. */
+  imageHash?: string;
 }): Promise<MetaCreativeMedia> {
   const token = getMetaSystemUserToken();
   const params = new URLSearchParams({
@@ -983,13 +985,12 @@ export async function fetchMetaCreativeMedia(opts: {
     throw new Error(graphErrorText(json.error, `Meta creative ${res.status}`));
   }
   const imageHash = json.image_hash || "";
-  const full = imageHash
-    ? await fetchMetaAdImageUrls({ metaAccountId: opts.metaAccountId, token, hashes: [imageHash] })
-    : null;
+  const hashes = [...new Set([opts.imageHash, imageHash].filter((h): h is string => Boolean(h)))];
+  const full = await fetchMetaAdImageUrls({ metaAccountId: opts.metaAccountId, token, hashes });
   return {
     imageHash,
     effectiveObjectStoryId: json.effective_object_story_id || json.object_story_id || "",
-    urls: [full?.get(imageHash), json.image_url, json.thumbnail_url].filter(
+    urls: [...hashes.map((h) => full.get(h)), json.image_url, json.thumbnail_url].filter(
       (u): u is string => Boolean(u),
     ),
     permalinkUrl: extractPermalink({}, json),

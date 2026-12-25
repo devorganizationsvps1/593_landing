@@ -1,9 +1,11 @@
 "use client";
 
 /** Son 90 günün en çok dönüşüm getiren kreatifleri — kapanan reklamlar dahil. */
-import { useState } from "react";
-import { ExternalLink } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { CreativeLinks } from "@/components/panel/ads-control/CreativeLinks";
 import { Pills } from "@/components/panel/ads-control/ControlParts";
+import { metaAdsUrl } from "@/components/panel/ads-control/ControlUi";
 import { formatYmdTr } from "@/lib/date/tr";
 import type { TenantKind } from "@/lib/panel/ads-control/core";
 import type { TopCreative } from "@/lib/panel/creative-archive";
@@ -29,8 +31,16 @@ function TopCard({
   rank,
   kind,
   currency,
+  loading,
+  reason,
+  adsUrl,
 }: {
   item: TopCreative;
+  adsUrl: string | null;
+  /** Eksik görsel şu an Meta'dan alınıyor. */
+  loading: boolean;
+  /** Alınamadıysa nedeni. */
+  reason?: string;
   rank: number;
   kind: TenantKind;
   currency: string;
@@ -51,8 +61,13 @@ function TopCard({
             className="absolute inset-0 size-full object-contain"
           />
         ) : (
-          <div className="flex size-full items-center justify-center text-xs text-zinc-500">
-            Görsel yok
+          <div className="flex size-full flex-col items-center justify-center gap-1 px-4 text-center text-xs text-zinc-500">
+            {loading ? "Görsel alınıyor…" : "Görsel yok"}
+            {!loading && reason ? (
+              <span className="line-clamp-3 text-[10px]" title={reason}>
+                {reason}
+              </span>
+            ) : null}
           </div>
         )}
         <span className="absolute left-2 top-2 flex size-7 items-center justify-center rounded-full bg-[var(--ads-accent)] text-xs font-bold text-white">
@@ -105,34 +120,66 @@ function TopCard({
               ? formatYmdTr(item.firstDay)
               : `${formatYmdTr(item.firstDay)} – ${formatYmdTr(item.lastDay)}`}
           </span>
-          {item.permalinkUrl ? (
-            <a
-              href={item.permalinkUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 font-medium text-[var(--ads-accent)] hover:underline"
-            >
-              Gönderiyi aç
-              <ExternalLink className="size-3" aria-hidden />
-            </a>
-          ) : null}
+          <CreativeLinks permalinkUrl={item.permalinkUrl} adsManagerUrl={adsUrl} />
         </div>
       </div>
     </li>
   );
 }
 
+/** Görseli olmayan kart varsa bir kez sunucudan tamamlamasını ister. */
+function useFillImages(brand: string, needed: boolean) {
+  const router = useRouter();
+  const [state, setState] = useState<{ done: boolean; reasons: Record<string, string> }>({
+    done: false,
+    reasons: {},
+  });
+  useEffect(() => {
+    if (!needed) return;
+    let alive = true;
+    const finish = (reasons: Record<string, string>) => {
+      if (alive) setState({ done: true, reasons });
+    };
+    fetch("/api/panel/creative-images/fill", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ brand }),
+    })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(String(res.status));
+        const d = (await res.json()) as {
+          added: number;
+          missing: { adId: string; reason: string }[];
+        };
+        finish(Object.fromEntries(d.missing.map((m) => [m.adId, m.reason])));
+        if (alive && d.added > 0) router.refresh();
+      })
+      .catch(() => finish({}));
+    return () => {
+      alive = false;
+    };
+    // Yalnızca sekme açılışında ve marka değişince; yenilenen liste tekrar sormaz.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [brand]);
+  return { loading: needed && !state.done, reasons: state.reasons };
+}
+
 export function TopCreatives({
+  brand,
+  accountId,
   items,
   kind,
   currency,
 }: {
+  brand: string;
+  accountId: string | null;
   items: TopCreative[];
   kind: TenantKind;
   currency: string;
 }) {
   const [sort, setSort] = useState<TopCreativeSort>("conversions");
   const sales = kind === "ecommerce";
+  const { loading, reasons } = useFillImages(brand, items.some((i) => !i.stored));
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -165,7 +212,16 @@ export function TopCreatives({
       ) : (
         <ol className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-5">
           {sortTopCreatives(items, sort).map((item, i) => (
-            <TopCard key={item.key} item={item} rank={i + 1} kind={kind} currency={currency} />
+            <TopCard
+              key={`${item.key}:${item.imageUrl ?? ""}`}
+              item={item}
+              rank={i + 1}
+              kind={kind}
+              currency={currency}
+              loading={loading}
+              reason={reasons[item.adId]}
+              adsUrl={metaAdsUrl({ accountId, level: "ad", entityId: item.adId })}
+            />
           ))}
         </ol>
       )}

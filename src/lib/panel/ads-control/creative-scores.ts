@@ -41,6 +41,8 @@ export type CreativeMetricRow = {
   destination: AdDestination;
   totals: Totals;
   thumbnailUrl?: string | null;
+  permalinkUrl?: string | null;
+  adsManagerUrl?: string | null;
   parent?: string;
   /** Set kırılımı — kreatif kartında kitle özeti. */
   topAudience?: ControlTopAudience | null;
