@@ -249,18 +249,18 @@ export default function PanelShell({
             <span className="sr-only">Menü</span>
           </button>
           <h1 className="sr-only">{pageTitle}</h1>
-          {variant === "staff" ? (
-            <HeaderQuote className="mr-auto flex-1" />
-          ) : (
-            <p
-              className={`mr-auto truncate text-sm font-semibold text-panel-fg ${pathname.endsWith("/takvim") ? "" : "lg:invisible"}`}
-            >
-              {/* Geniş ekranda başlık sayfanın içinde (BrandPageHeader); takvimde yalnız burada. */}
+          {/* Marka panelinde dar ekranda sayfa başlığı yalnız burada görünür; geniş ekranda söz gelir. */}
+          {variant === "tenant" ? (
+            <p className="mr-auto truncate text-sm font-semibold text-panel-fg lg:hidden">
               {pageTitle}
             </p>
-          )}
+          ) : null}
+          <HeaderQuote
+            className={variant === "tenant" ? "mr-auto hidden flex-1 lg:block" : "mr-auto flex-1"}
+          />
+          {/* Görev özeti ajansın iç işidir; müşteriye gösterilmez. */}
           {variant === "staff" ? <HeaderTaskSummary /> : null}
-          <HeaderClock compact={variant === "tenant"} />
+          <HeaderClock />
           {variant === "staff" ? <ThreeMonthsPopup /> : null}
           {variant === "staff" ? <AttendancePopup /> : null}
           {topBarExtra ? (

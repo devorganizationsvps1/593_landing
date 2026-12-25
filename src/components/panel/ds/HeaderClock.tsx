@@ -96,13 +96,8 @@ const timeFmt = new Intl.DateTimeFormat("tr-TR", {
   minute: "2-digit",
 });
 
-/** Üst çubuk sağı: tarih · saat (+ isteğe bağlı döviz/hava). */
-export default function HeaderClock({
-  compact = false,
-}: {
-  /** Marka paneli: yalnızca tarih/saat — döviz ve hava gizlenir. */
-  compact?: boolean;
-}) {
+/** Üst çubuk sağı: döviz · hava · saat ve tarih (ajans ve marka paneli). */
+export default function HeaderClock() {
   const [now, setNow] = useState<Date | null>(null);
   const weather = usePolled<WeatherNow>(
     WEATHER_URL,
@@ -131,14 +126,14 @@ export default function HeaderClock({
 
   if (!now) return <div className="hidden h-8 sm:block" aria-hidden />;
 
-  const w = !compact && weather ? describe(weather.code, weather.isDay) : null;
+  const w = weather ? describe(weather.code, weather.isDay) : null;
 
   return (
     <div
       className="ml-auto hidden shrink-0 items-center divide-x divide-panel-border text-panel-fg sm:flex"
-      aria-label={compact ? "Tarih ve saat" : "Tarih, saat ve hava durumu"}
+      aria-label="Tarih, saat, hava durumu ve kurlar"
     >
-      {!compact && markets ? (
+      {markets ? (
         <dl
           className="hidden items-center gap-3 pr-3 xl:flex"
           title={`Kurlar: ${new Date(markets.ratesAt).toLocaleString("tr-TR")} · Ons altın: ${markets.goldOunceUsd.toFixed(0)} $`}
@@ -149,7 +144,7 @@ export default function HeaderClock({
         </dl>
       ) : null}
 
-      {!compact && weather && w ? (
+      {weather && w ? (
         <div
           className="hidden items-center gap-2 px-3 lg:flex"
           title={`${weather.city} · ${w.label} · hissedilen ${weather.feelsC}° · rüzgar ${weather.windKmh} km/sa`}
@@ -171,7 +166,7 @@ export default function HeaderClock({
         </div>
       ) : null}
 
-      <div className={compact ? "leading-tight" : "pl-3 leading-tight"}>
+      <div className="pl-3 leading-tight">
         <p className="text-[13px] font-semibold tabular-nums">
           <time dateTime={now.toISOString()}>{timeFmt.format(now)}</time>
         </p>
