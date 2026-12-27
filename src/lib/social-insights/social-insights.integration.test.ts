@@ -36,7 +36,7 @@ describe.skipIf(!enabled)("hesap analizleri (postgres)", () => {
     igId = (await account("instagram", "ig1")).id;
     await account("youtube", "yt1");
     api.instagram.mockImplementation(async (_a: unknown, path: string, p: { fields: string }) => {
-      if (!path.endsWith("/media")) return { biography: "Bio", followers_count: followers, media_count: list.length };
+      if (!path.endsWith("/media")) return { biography: "Bio", profile_picture_url: "https://x/yeni.jpg", followers_count: followers, media_count: list.length };
       if (p.fields.includes("saved_count")) throw new Error("izin yok");
       return { data: list };
     });
@@ -54,7 +54,7 @@ describe.skipIf(!enabled)("hesap analizleri (postgres)", () => {
     expect(r.map((x) => [x.platform, x.ok, x.posts]).sort()).toEqual([["instagram", true, 4], ["youtube", false, 0]]);
     const b = await load();
     const [ig, yt] = b.accounts;
-    expect(ig).toMatchObject({ platform: "instagram", followers: 1000, bio: "Bio", adsConnected: true });
+    expect(ig).toMatchObject({ platform: "instagram", followers: 1000, bio: "Bio", adsConnected: true, pictureUrl: "https://x/yeni.jpg" });
     expect(ig!.posts.map((p) => [p.title, p.likes, p.saves])).toEqual([["Gönderi 0", 400, null], ["Gönderi 1", 100, null], ["Gönderi 2", 100, null], ["Gönderi 3", 100, null]]);
     expect(ig!.error).toContain("izin yok");
     expect(yt).toMatchObject({ syncedAt: null, posts: [], error: "kanal okunamadı" });

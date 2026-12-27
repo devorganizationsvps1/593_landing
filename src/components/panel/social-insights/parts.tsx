@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { formatYmdTr } from "@/lib/date/tr";
 import { formatLift, type ScoredPost } from "@/lib/social-insights/analyze";
 import type { InsightPlatform, InsightPost } from "@/lib/social-insights/types";
+import SafeImage from "./SafeImage";
 
 export const IG_GRADIENT = "linear-gradient(45deg,#FEDA75,#FA7E1E 25%,#D62976 55%,#962FBF 80%,#4F5BD5)";
 
@@ -24,8 +25,7 @@ export function Avatar({ name, src, platform, className }: { name: string; src: 
   return (
     <span className={`block shrink-0 rounded-full ${platform === "instagram" ? "p-[3px]" : ""} ${className}`} style={platform === "instagram" ? { background: IG_GRADIENT } : undefined} aria-hidden>
       <span className={`flex size-full items-center justify-center overflow-hidden rounded-full bg-[#2B3A35] font-semibold text-white [container-type:size] ${platform === "instagram" ? "border-[3px] border-white" : ""}`}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        {src ? <img src={src} alt="" referrerPolicy="no-referrer" className="size-full object-cover" /> : <span className="text-[34cqw]">{initials}</span>}
+        <SafeImage src={src} className="size-full object-cover" fallback={<span className="text-[34cqw]">{initials}</span>} />
       </span>
     </span>
   );
@@ -38,17 +38,14 @@ const COVERS = [
 
 /** Kapak görseli; yoksa başlığı taşıyan düz renkli kapak çizilir. */
 export function Cover({ post, className = "" }: { post: InsightPost; className?: string }) {
-  if (post.thumbUrl) {
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={post.thumbUrl} alt="" loading="lazy" referrerPolicy="no-referrer" className={`size-full object-cover ${className}`} />;
-  }
   const n = [...post.title].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
   const [bg, fg] = COVERS[n % COVERS.length]!;
-  return (
+  const drawn = (
     <span className={`flex size-full [container-type:inline-size] ${n % 3 === 1 ? "items-center" : "items-start"} ${className}`} style={{ background: bg, color: fg }} aria-hidden>
       <span className="w-full p-[9cqw] pt-[17cqw] text-left text-[max(10px,10.5cqw)] font-semibold leading-[1.12] tracking-tight [text-wrap:balance]">{post.title}</span>
     </span>
   );
+  return <SafeImage src={post.thumbUrl} lazy className={`size-full object-cover ${className}`} fallback={drawn} />;
 }
 
 /** Kapağı gönderinin kendi sayfasına bağlar; panelde video oynatılmaz. */

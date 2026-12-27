@@ -33,6 +33,8 @@ export type FetchedPost = {
 export type FetchedDay = { date: string; gained?: number | null; views?: number | null; reach?: number | null };
 
 export type FetchedAccount = {
+  /** Adresler süreli; her çekimde tazelenir. */
+  pictureUrl: string | null;
   bio: string;
   followers: number | null;
   following: number | null;
@@ -111,12 +113,12 @@ export function mapInstagramMedia(m: IgMedia): FetchedPost | null {
   };
 }
 
-type IgProfile = { biography?: string; followers_count?: number; follows_count?: number; media_count?: number };
+type IgProfile = { profile_picture_url?: string; biography?: string; followers_count?: number; follows_count?: number; media_count?: number };
 type IgPage = { data?: IgMedia[]; paging?: { cursors?: { after?: string }; next?: string } };
 
 export async function fetchInstagram(account: SocialAccount, now: Date, known: ReadonlySet<string>): Promise<FetchedAccount> {
   const id = encodeURIComponent(account.externalId);
-  const profile = await readInstagram<IgProfile>(account, id, { fields: "biography,followers_count,follows_count,media_count" });
+  const profile = await readInstagram<IgProfile>(account, id, { fields: "biography,followers_count,follows_count,media_count,profile_picture_url" });
   const posts: FetchedPost[] = [];
   let fields = `${IG_FIELDS},${IG_EXTRA_FIELDS}`;
   let warning: string | null = null;
@@ -142,6 +144,7 @@ export async function fetchInstagram(account: SocialAccount, now: Date, known: R
   const selected = selectPosts(posts, now);
   const insights = await fetchInstagramInsights((path, params) => readInstagram(account, path, params), id, selected, known, now);
   return {
+    pictureUrl: profile.profile_picture_url ?? null,
     bio: profile.biography ?? "",
     followers: num(profile.followers_count),
     following: num(profile.follows_count),
@@ -237,7 +240,7 @@ export function parseTraffic(r: Report): Share[] {
 
 type YtChannel = {
   items?: Array<{
-    snippet?: { description?: string };
+    snippet?: { description?: string; thumbnails?: Record<string, { url?: string } | undefined> };
     statistics?: { subscriberCount?: string; hiddenSubscriberCount?: boolean; videoCount?: string };
     contentDetails?: { relatedPlaylists?: { uploads?: string } };
   }>;
@@ -282,6 +285,7 @@ export async function fetchYoutube(account: SocialAccount, now: Date): Promise<F
 
   const failed = [daily, audience, traffic].find((r) => r.status === "rejected");
   return {
+    pictureUrl: (channel.snippet?.thumbnails?.medium ?? channel.snippet?.thumbnails?.default)?.url ?? null,
     bio: channel.snippet?.description ?? "",
     followers: channel.statistics?.hiddenSubscriberCount ? null : num(channel.statistics?.subscriberCount),
     following: null,

@@ -46,20 +46,15 @@ export function InstagramHeader({ a }: { a: InsightAccount }) {
 
 export function YoutubeHeader({ a }: { a: InsightAccount }) {
   return (
-    <header className="space-y-5">
-      <div className="flex h-20 items-center overflow-hidden rounded-2xl bg-[#2B3A35] px-6 sm:h-36 sm:px-10" aria-hidden>
-        <span className="truncate py-1 text-2xl font-semibold leading-normal tracking-tight text-[#F2EBDD]/90 sm:text-5xl sm:leading-normal">{a.name}</span>
-      </div>
-      <div className="flex items-center gap-4 sm:gap-6">
-        <Avatar name={a.name} src={a.pictureUrl} platform="youtube" className="size-18 sm:size-32" />
-        <div className="min-w-0 space-y-1.5">
-          <h2 className="text-2xl font-bold tracking-tight text-panel-fg sm:text-4xl">{a.name}</h2>
-          <p className="text-sm text-panel-fg-secondary">
-            <span className="font-medium text-panel-fg">@{a.username}</span> · {a.followers == null ? "abone sayısı gizli" : `${compactTr(a.followers)} abone`}{a.postCount == null ? "" : ` · ${formatNumber(a.postCount)} video`}
-          </p>
-          <p className="line-clamp-3 whitespace-pre-line text-sm text-panel-fg-secondary">{a.bio}</p>
-          <OpenLink url={a.url}>{"YouTube'da aç"}</OpenLink>
-        </div>
+    <header className="flex items-center gap-4 sm:gap-6">
+      <Avatar name={a.name} src={a.pictureUrl} platform="youtube" className="size-18 sm:size-32" />
+      <div className="min-w-0 space-y-1.5">
+        <h2 className="text-2xl font-bold tracking-tight text-panel-fg sm:text-4xl">{a.name}</h2>
+        <p className="text-sm text-panel-fg-secondary">
+          <span className="font-medium text-panel-fg">@{a.username}</span> · {a.followers == null ? "abone sayısı gizli" : `${compactTr(a.followers)} abone`}{a.postCount == null ? "" : ` · ${formatNumber(a.postCount)} video`}
+        </p>
+        <p className="line-clamp-3 whitespace-pre-line text-sm text-panel-fg-secondary">{a.bio}</p>
+        <OpenLink url={a.url}>{"YouTube'da aç"}</OpenLink>
       </div>
     </header>
   );

@@ -49,6 +49,7 @@ async function save(account: SocialAccount, data: FetchedAccount, now: Date): Pr
         await tx.socialInsightProfile.delete({ where: { socialAccountId } });
       }
       await tx.socialInsightProfile.upsert({ where: { socialAccountId }, create: { socialAccountId, ...profile, details }, update: { ...profile, details } });
+      if (data.pictureUrl) await tx.socialAccount.updateMany({ where: { id: socialAccountId, externalId: account.externalId }, data: { pictureUrl: data.pictureUrl } });
       for (const [ymd, d] of days) {
         const date = ymdToUtcDate(ymd);
         await tx.socialInsightDay.upsert({ where: { socialAccountId_date: { socialAccountId, date } }, create: { socialAccountId, date, ...d }, update: d });
