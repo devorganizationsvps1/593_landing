@@ -114,6 +114,7 @@ function instagramDetails(followers: number): IgDetails {
   const k = (n: number) => Math.round(followers * n);
   return {
     periods: [1, 0.88, 0.93, 0.81, 0.76, 0.79].map((f) => ({ reach: k(1.7 * f), views: k(5.2 * f), engaged: k(0.16 * f), interactions: k(0.24 * f), linkTaps: k(0.012 * f) })),
+    short: Object.fromEntries([[7, 0.29], [14, 0.53]].map(([d, f]) => [d, [1, 0.92].map((g) => ({ reach: k(1.9 * f! * g), views: k(5.2 * f! * g), engaged: k(0.18 * f! * g), interactions: k(0.24 * f! * g), linkTaps: k(0.012 * f! * g) }))])),
     reachBy: shares([["Takip etmeyenler", k(1.12)], ["Takipçiler", k(0.58)]]),
     contentReach: shares([["Reels", k(0.94)], ["Reklam", k(0.61)], ["Kaydırmalı", k(0.37)], ["Gönderi", k(0.29)], ["Hikâye", k(0.18)]]),
     ages: shares([["18-24", 14], ["25-34", 37], ["35-44", 28], ["45-54", 14], ["55-64", 5], ["65+", 2]]),
@@ -125,12 +126,12 @@ function instagramDetails(followers: number): IgDetails {
 export function sampleBrands(now: number): InsightBrand[] {
   const META = { syncedAt: new Date(now).toISOString(), error: null };
   const ig = (name: string, username: string, bio: string, followers: number, following: number, postCount: number, perDay: number, rows: Row[]): InsightAccount => ({
-    id: username, platform: "instagram", name, username, bio, followers, following, postCount, pictureUrl: null, url: null, ...META, adsConnected: true,
+    id: username, platform: "instagram", name, username, bio, followers, following, postCount, pictureUrl: null, brandImage: null, url: null, ...META, adsConnected: true,
     daily: daily(perDay, null, now), posts: posts("instagram", rows, followers, now), audience: [], traffic: [], grossFollowers: true, instagram: instagramDetails(followers),
   });
   const youtube: InsightAccount = {
     id: "ornek-youtube", platform: "youtube", name: "Örnek Mobilya", username: "ornekmobilya", bio: "Küçük evler, masif ahşap ve atölyeden videolar.",
-    followers: 8240, following: null, postCount: 96, pictureUrl: null, url: null, ...META, adsConnected: false, grossFollowers: false, instagram: null,
+    followers: 8240, following: null, postCount: 96, pictureUrl: null, brandImage: null, url: null, ...META, adsConnected: false, grossFollowers: false, instagram: null,
     daily: daily(11, 640, now), posts: posts("youtube", MOBILYA_YT, 8240, now),
     audience: [["18-24", 9], ["25-34", 34], ["35-44", 31], ["45-54", 16], ["55-64", 7], ["65+", 3]].map(([name, value]) => ({ name: String(name), value: Number(value) })),
     traffic: [["Shorts akışı", 41], ["YouTube araması", 24], ["Önerilen videolar", 19], ["Kanal sayfası", 9], ["Dış bağlantılar", 7]].map(([name, value]) => ({ name: String(name), value: Number(value) })),

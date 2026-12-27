@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { formatYmdTr } from "@/lib/date/tr";
 import { formatLift, type ScoredPost } from "@/lib/social-insights/analyze";
-import type { InsightPlatform, InsightPost } from "@/lib/social-insights/types";
+import type { BrandImage, InsightPlatform, InsightPost } from "@/lib/social-insights/types";
 import SafeImage from "./SafeImage";
 
 export const IG_GRADIENT = "linear-gradient(45deg,#FEDA75,#FA7E1E 25%,#D62976 55%,#962FBF 80%,#4F5BD5)";
@@ -20,12 +20,23 @@ export function SampleNotice() {
   );
 }
 
-export function Avatar({ name, src, platform, className }: { name: string; src: string | null; platform: InsightPlatform; className: string }) {
+/** Profil fotoğrafı → Markalar panelindeki görsel → baş harfler. */
+export function Avatar({ name, src, brandImage, platform, className }: { name: string; src: string | null; brandImage: BrandImage | null; platform: InsightPlatform; className: string }) {
   const initials = name.split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toLocaleUpperCase("tr-TR");
   return (
     <span className={`block shrink-0 rounded-full ${platform === "instagram" ? "p-[3px]" : ""} ${className}`} style={platform === "instagram" ? { background: IG_GRADIENT } : undefined} aria-hidden>
       <span className={`flex size-full items-center justify-center overflow-hidden rounded-full bg-[#2B3A35] font-semibold text-white [container-type:size] ${platform === "instagram" ? "border-[3px] border-white" : ""}`}>
-        <SafeImage src={src} className="size-full object-cover" fallback={<span className="text-[34cqw]">{initials}</span>} />
+        <SafeImage
+          src={src}
+          className="size-full object-cover"
+          fallback={
+            <SafeImage
+              src={brandImage?.src ?? null}
+              className={`size-full ${brandImage?.fit === "contain" ? "bg-white object-contain p-[12%]" : "object-cover"}`}
+              fallback={<span className="text-[34cqw]">{initials}</span>}
+            />
+          }
+        />
       </span>
     </span>
   );

@@ -42,7 +42,7 @@ export default function InsightsHome({ brands, unconnected, now }: { brands: Ins
         <h3 className="text-lg font-bold tracking-tight text-panel-fg">Hesaplar</h3>
         <AccountList
           rows={rows.map(({ b, a, scored, cur, prev, href }) => ({
-            href, brand: b.name, platform: a.platform, name: a.name, username: a.username, pictureUrl: a.pictureUrl, followers: a.followers,
+            href, brand: b.name, platform: a.platform, name: a.name, username: a.username, pictureUrl: a.pictureUrl, brandImage: a.brandImage, followers: a.followers,
             gain: cur.followerGain, gainDelta: cur.followerGain != null && prev.followerGain != null && cur.dailyComplete && prev.dailyComplete ? deltaPct(cur.followerGain, prev.followerGain) : null, median: cur.medianScore, medianDelta: delta(cur.medianScore, prev.medianScore), idleDays: idleDays(a.posts, now), silent: postingRhythm(scored, now).silent,
             growth: cur.followerGain != null && a.followers != null && a.followers > cur.followerGain ? (cur.followerGain / (a.followers - cur.followerGain)) * 100 : null, winners: cur.winners, posts: cur.posts,
             problem: a.syncedAt == null ? (a.error ? "Veri alınamadı" : "Henüz okunmadı") : now - Date.parse(a.syncedAt) > 2 * 86_400_000 ? "Veri güncel değil" : null,

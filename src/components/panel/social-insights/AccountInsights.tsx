@@ -8,7 +8,8 @@ import { chipClass, toolChip } from "@/components/panel/ds/buttons";
 import { deltaPct } from "@/components/panel/ds/chart-theme";
 import { SocialIcon } from "@/components/panel/ds/social-icons";
 import { formatNumber } from "@/lib/panel/format";
-import { WINNER_LIFT, findPatterns, formatLift, periodPosts, periodStats, scorePosts } from "@/lib/social-insights/analyze";
+import { WINNER_LIFT, findPatterns, formatLift, instagramTotal, periodPosts, periodStats, scorePosts } from "@/lib/social-insights/analyze";
+import { PERIODS } from "@/lib/social-insights/window";
 import type { IgPeriod, InsightAccount, InsightPlatform } from "@/lib/social-insights/types";
 import AdComparison from "./AdComparison";
 import Analysis from "./Analysis";
@@ -19,7 +20,6 @@ import RefreshButton from "./RefreshButton";
 import { InstagramHeader, YoutubeHeader } from "./ProfileHeader";
 import { dateTr, platformStyle, timeTr } from "./parts";
 
-const PERIODS = [30, 90] as const;
 const LABEL: Record<InsightPlatform, string> = { instagram: "Instagram", youtube: "YouTube" };
 
 type AdFilter = "all" | "ads" | "candidates";
@@ -35,7 +35,8 @@ function AccountView({ account, now, refreshSlug, reportUrl, staff }: { account:
   const older = posts.length - periodPosts(posts, days, now).length;
   const winners = posts.filter((p) => p.winner).sort((a, b) => b.lift! - a.lift!);
   const cur = periodStats(account, scored, days, now, 0, posts);
-  // İçerik geçmişi 90 gün; önceki dönem ancak 30 günlük seçimde tam.
+  // Uzun dönemde önceki içerikler eksik kalır (geçmiş 90 gün); kısa dönemde yeni gönderiler henüz
+  // etkileşim topladığından kıyas hep düşük çıkar. İkisinde de yüzde verilmez.
   const prev = days === 30 ? periodStats(account, scored, days, now, 1) : null;
   const prevDaily = periodStats(account, scored, days, now, 1);
   const gainDelta = cur.dailyComplete && prevDaily.dailyComplete ? deltaPct(cur.followerGain!, prevDaily.followerGain!) : null;
@@ -55,22 +56,15 @@ function AccountView({ account, now, refreshSlug, reportUrl, staff }: { account:
     ...(yt ? [] : [{ icon: <Percent className="size-5 text-[var(--ads-accent)]" aria-hidden />, label: "Etkileşim oranı", value: cur.engagementRate == null ? null : `%${formatLift(cur.engagementRate)}`, hint: "Takipçiye oranla" }]),
     { icon: <TrendingUp className="size-5 text-[var(--ads-accent)]" aria-hidden />, label: "Tutan içerik", value: `${cur.winners} / ${cur.posts}`, hint: `Normalin en az ${formatLift(WINNER_LIFT)} katı` },
   ];
-  // Erişim ve etkileşen hesap tekil kişidir; 30 günlük pencereler toplanamadığından 90 günde gösterilmez.
-  const windows = account.instagram?.periods ?? [];
-  const n = days / 30;
-  const igSum = (key: keyof IgPeriod, offset: number) => {
-    const v = windows.slice(offset, offset + n).map((w) => w[key]);
-    return v.length === n && v.every((x) => x != null) ? v.reduce<number>((a, x) => a + x!, 0) : null;
-  };
   const igMetric = (Icon: typeof Eye, label: string, key: keyof IgPeriod): Metric[] => {
-    const value = igSum(key, 0);
-    const before = igSum(key, n);
+    const value = instagramTotal(account, key, days);
+    const before = instagramTotal(account, key, days, 1);
     return value == null ? [] : [{ icon: <Icon className="size-5 text-[var(--ads-accent)]" aria-hidden />, label, value: int(value), delta: before ? deltaPct(value, before) : null }];
   };
   const rest: Metric[] = [
-    ...(days === 30 ? igMetric(Radio, "Erişilen hesap", "reach") : []),
+    ...igMetric(Radio, "Erişilen hesap", "reach"),
     ...igMetric(Eye, "Görüntüleme", "views"),
-    ...(days === 30 ? igMetric(Users, "Etkileşen hesap", "engaged") : []),
+    ...igMetric(Users, "Etkileşen hesap", "engaged"),
     ...igMetric(MessagesSquare, "Toplam etkileşim", "interactions"),
     ...igMetric(Link2, "Profil bağlantısı tıklaması", "linkTaps"),
   ];
@@ -102,7 +96,7 @@ function AccountView({ account, now, refreshSlug, reportUrl, staff }: { account:
       {yt ? <YoutubeHeader a={account} /> : <InstagramHeader a={account} />}
       {staff && account.error ? <Notice>{account.syncedAt ? "Son güncellemede sorun oldu" : "Veri alınamadı"}: {account.error}</Notice> : null}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-2" role="group" aria-label="Dönem">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Dönem">
           {PERIODS.map((d) => <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)} className={chipClass(days === d)}>Son {d} gün</button>)}
         </div>
         <div className="flex flex-wrap items-center gap-3 text-xs text-panel-fg-secondary">

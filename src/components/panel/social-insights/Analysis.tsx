@@ -2,7 +2,7 @@
 
 import { BarList, CompareBarChart } from "@/components/panel/ds/viz";
 import { Notice } from "@/components/panel/brand/BrandUi";
-import { MIN_GROUP, formatLift, topFindings, type PatternKind, type Patterns, type ScoredPost } from "@/lib/social-insights/analyze";
+import { MIN_GROUP, dailyWindow, formatLift, topFindings, type PatternKind, type Patterns, type ScoredPost } from "@/lib/social-insights/analyze";
 import { captionLengths, videoLengths } from "@/lib/social-insights/reports";
 import type { InsightAccount } from "@/lib/social-insights/types";
 import { PostingRhythm, TimeMap } from "./Rhythm";
@@ -21,13 +21,15 @@ export default function Analysis({ account, scored, patterns, days, now: today }
     { title: "Açıklama uzunluğu", rows: account.platform === "youtube" ? [] : captionLengths(scored) },
   ].filter((l) => l.rows.length > 1);
   const findings = topFindings(patterns).slice(0, 3);
-  const now = account.daily.slice(-days);
-  const prev = account.daily.slice(-days * 2, -days);
+  const at = (key: "followers" | "views", offset = 0) => dailyWindow(account.daily, key, days, offset);
   const yt = account.platform === "youtube";
   const label = (ymd: string) => new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(ymd));
-  const series = (key: "followers" | "views") => now.map((d, i) => ({ label: label(d.date), current: d[key] ?? 0, previous: prev[i]?.[key] ?? null }));
-  const sum = (key: "followers" | "views") => now.reduce((n, d) => n + (d[key] ?? 0), 0);
-  const growth = now.some((d) => d.followers != null);
+  const series = (key: "followers" | "views") => {
+    const prev = at(key, 1);
+    return at(key).map((d, i) => ({ label: label(d.date), current: d[key] ?? 0, previous: prev[i]?.[key] ?? null }));
+  };
+  const sum = (key: "followers" | "views") => at(key).reduce((n, d) => n + (d[key] ?? 0), 0);
+  const growth = at("followers").some((d) => d.followers != null);
   return (
     <div className="space-y-6">
       {findings.length ? (
@@ -58,7 +60,7 @@ export default function Analysis({ account, scored, patterns, days, now: today }
       </p>
       <TimeMap scored={scored} />
       <PostingRhythm scored={scored} now={today} />
-      {growth || now.some((d) => d.views != null) ? (
+      {growth || at("views").some((d) => d.views != null) ? (
       <div className={`grid gap-4 ${yt ? "lg:grid-cols-2" : ""}`}>
         <CompareBarChart title={yt ? "Günlük yeni abone" : "Günlük yeni takipçi"} data={series("followers")} total={sum("followers")} format="count" variant="light" color="var(--ads-accent)" />
         {yt ? <CompareBarChart title="Günlük görüntüleme" data={series("views")} total={sum("views")} format="count" variant="light" color="var(--ads-accent)" /> : null}

@@ -30,12 +30,23 @@ export type IgInsights = { days: IgDay[]; details: Partial<IgDetails>; posts: Ma
 /** Meta tek sorguda en çok 30 gün verir; önceki 90 günle kıyas için altı pencere okunur. */
 const WINDOW_SEC = 30 * 86_400;
 const WINDOWS = 6;
+/** 30 günden kısa dönemler ayrı sorulur: tekil kişi sayısı günlerden toplanamaz. */
+const SHORT_DAYS = [7, 14];
 const POST_BATCH = 5;
 /** Bundan eski gönderinin sayıları artık pek değişmez: bir kez okununca yeniden sorulmaz. */
 const POST_REFRESH_DAYS = 30;
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const reason = (r: PromiseSettledResult<unknown>) => (r.status === "rejected" ? (r.reason instanceof Error ? r.reason.message : String(r.reason)).slice(0, 200) : null);
+
+/**
+ * Tamamlanan son günün bitişi (Pasifik gece yarısı, sn): Instagram günleri buna göre tutar.
+ * Bugünün yarım verisi döneme katılırsa kısa dönemler hep düşük görünürdü.
+ */
+export function lastDayEnd(now: Date): number {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(now).map((x) => [x.type, Number(x.value)]));
+  return Math.floor(now.getTime() / 1000) - (p.hour! * 3600 + p.minute! * 60 + p.second!);
+}
 
 /** Tek sayılı ölçüler: `total_value` ya da `values[0]`. */
 export function metricValues(r: IgReport): Record<string, number | null> {
@@ -71,10 +82,12 @@ const FOLLOW_TR: Record<string, string> = { FOLLOWER: "Takipçiler", NON_FOLLOWE
 const CONTENT_TR: Record<string, string> = { POST: "Gönderi", FEED: "Gönderi", CAROUSEL_CONTAINER: "Kaydırmalı", REEL: "Reels", REELS: "Reels", STORY: "Hikâye", AD: "Reklam" };
 const GENDER_TR: Record<string, string> = { F: "Kadın", M: "Erkek" };
 
-async function readAccount(read: IgRead, id: string, nowSec: number) {
+async function readAccount(read: IgRead, id: string, end: number) {
   const path = `${id}/insights`;
-  const range = (i: number) => ({ since: nowSec - (i + 1) * WINDOW_SEC, until: nowSec - i * WINDOW_SEC });
+  const range = (i: number) => ({ since: end - (i + 1) * WINDOW_SEC, until: end - i * WINDOW_SEC });
   const windows = Array.from({ length: WINDOWS }, (_, i) => range(i));
+  const shortWindows = SHORT_DAYS.flatMap((d) => [0, 1].map((i) => ({ since: end - (i + 1) * d * 86_400, until: end - i * d * 86_400 })));
+  const sums = [...windows, ...shortWindows];
   const total = (metric: string, extra: Record<string, unknown>) => read(path, { metric, period: "day", metric_type: "total_value", ...extra });
   const people = (by: string) => read(path, { metric: "follower_demographics", period: "lifetime", metric_type: "total_value", breakdown: by });
 
@@ -82,8 +95,8 @@ async function readAccount(read: IgRead, id: string, nowSec: number) {
   const firstDaily = await read(path, { metric: "reach", period: "day", metric_type: "time_series", ...windows[0] });
   const [daily, totals, views, growth, byFollow, byContent, age, gender, city] = await Promise.all([
     Promise.allSettled(windows.slice(1).map((w) => read(path, { metric: "reach", period: "day", metric_type: "time_series", ...w }))),
-    Promise.allSettled(windows.map((w) => total("reach,accounts_engaged,total_interactions,profile_links_taps", w))),
-    Promise.allSettled(windows.map((w) => total("views", w))),
+    Promise.allSettled(sums.map((w) => total("reach,accounts_engaged,total_interactions,profile_links_taps", w))),
+    Promise.allSettled(sums.map((w) => total("views", w))),
     Promise.allSettled([read(path, { metric: "follower_count", period: "day", ...windows[0] })]),
     Promise.allSettled([total("reach", { breakdown: "follow_type", ...windows[0] })]),
     Promise.allSettled([total("reach", { breakdown: "media_product_type", ...windows[0] })]),
@@ -99,7 +112,7 @@ async function readAccount(read: IgRead, id: string, nowSec: number) {
   const growthReport = ok(growth[0]);
   for (const [date, v] of growthReport ? metricDays(growthReport) : []) day(date).gained = v;
 
-  const periods = windows.map((_, i): IgPeriod => {
+  const totalsOf = sums.map((_, i): IgPeriod => {
     const t = metricValues(ok(totals[i]) ?? {});
     return {
       reach: t.reach ?? null,
@@ -110,7 +123,11 @@ async function readAccount(read: IgRead, id: string, nowSec: number) {
     };
   });
   const details: Partial<IgDetails> = {};
-  if (periods.some((p) => Object.values(p).some((v) => v != null))) details.periods = periods;
+  const filled = (list: IgPeriod[]) => list.some((p) => Object.values(p).some((v) => v != null));
+  const periods = totalsOf.slice(0, WINDOWS);
+  if (filled(periods)) details.periods = periods;
+  const short = SHORT_DAYS.map((d, i) => [String(d), totalsOf.slice(WINDOWS + i * 2, WINDOWS + i * 2 + 2)] as const).filter(([, list]) => filled(list));
+  if (short.length) details.short = Object.fromEntries(short);
   const put = (key: "reachBy" | "contentReach" | "ages" | "genders" | "cities", r: IgReport | null, make: (r: IgReport) => Share[]) => {
     const rows = r ? make(r) : [];
     if (rows.length) details[key] = rows;
@@ -167,7 +184,7 @@ async function readPosts(read: IgRead, posts: PostRef[]): Promise<{ posts: Map<s
 export async function fetchInstagramInsights(read: IgRead, id: string, posts: PostRef[], known: ReadonlySet<string>, now: Date): Promise<IgInsights> {
   let account: Awaited<ReturnType<typeof readAccount>>;
   try {
-    account = await readAccount(read, id, Math.floor(now.getTime() / 1000));
+    account = await readAccount(read, id, lastDayEnd(now));
   } catch (err) {
     return { days: [], details: {}, posts: new Map(), warning: `Erişim ve kitle verisi alınamadı: ${(err instanceof Error ? err.message : String(err)).slice(0, 200)}` };
   }

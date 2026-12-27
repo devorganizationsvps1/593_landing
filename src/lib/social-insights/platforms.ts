@@ -6,7 +6,7 @@ import type { SocialAccount } from "@prisma/client";
 import { addDaysYmd, istanbulYmd } from "@/lib/date/tr";
 import { readInstagram } from "@/lib/social/meta";
 import { readYoutube } from "@/lib/social/youtube";
-import { POST_LIMIT, POST_WINDOW_DAYS, enoughPosts, selectPosts } from "./window";
+import { HISTORY_DAYS, POST_LIMIT, POST_WINDOW_DAYS, enoughPosts, selectPosts } from "./window";
 import { fetchInstagramInsights, type IgPostInsight } from "./instagram-insights";
 import type { IgDetails, PostFormat, Share } from "./types";
 
@@ -246,9 +246,6 @@ type YtChannel = {
   }>;
 };
 type YtPlaylist = { items?: Array<{ contentDetails?: { videoId?: string } }>; nextPageToken?: string };
-
-/** Günlük geçmiş ilk çekimde bu kadar geriden alınır (önceki 90 günle kıyas için). */
-const HISTORY_DAYS = POST_WINDOW_DAYS * 2;
 
 export async function fetchYoutube(account: SocialAccount, now: Date): Promise<FetchedAccount> {
   const channel = (await readYoutube<YtChannel>(account, "channels", { part: "snippet,statistics,contentDetails", id: account.externalId })).items?.[0];

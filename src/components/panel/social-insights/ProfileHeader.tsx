@@ -26,7 +26,7 @@ export function InstagramHeader({ a }: { a: InsightAccount }) {
   return (
     <header className="space-y-4">
       <div className="flex items-center gap-5 sm:gap-12 sm:px-6">
-        <Avatar name={a.name} src={a.pictureUrl} platform="instagram" className="size-20 sm:size-36" />
+        <Avatar name={a.name} src={a.pictureUrl} brandImage={a.brandImage} platform="instagram" className="size-20 sm:size-36" />
         <div className="min-w-0 flex-1 space-y-3">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <h2 className="min-w-0 truncate text-xl text-panel-fg">{a.username}</h2>
@@ -47,7 +47,7 @@ export function InstagramHeader({ a }: { a: InsightAccount }) {
 export function YoutubeHeader({ a }: { a: InsightAccount }) {
   return (
     <header className="flex items-center gap-4 sm:gap-6">
-      <Avatar name={a.name} src={a.pictureUrl} platform="youtube" className="size-18 sm:size-32" />
+      <Avatar name={a.name} src={a.pictureUrl} brandImage={a.brandImage} platform="youtube" className="size-18 sm:size-32" />
       <div className="min-w-0 space-y-1.5">
         <h2 className="text-2xl font-bold tracking-tight text-panel-fg sm:text-4xl">{a.name}</h2>
         <p className="text-sm text-panel-fg-secondary">

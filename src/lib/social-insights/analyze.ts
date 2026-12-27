@@ -2,7 +2,8 @@
  * "Tutan içerik" kuralları. Her içerik, aynı türdeki içeriklerin ortancasıyla
  * kıyaslanır: Reels'i görselle, uzun videoyu Short'la yarıştırmayız.
  */
-import type { InsightAccount, InsightPlatform, InsightPost, PostFormat } from "./types";
+import type { DailyPoint, IgPeriod, InsightAccount, InsightPlatform, InsightPost, PostFormat } from "./types";
+import { DATA_LAG_DAYS } from "./window";
 
 const DAY = 86_400_000;
 /** Bu kadar günlük olmayan içerik henüz sayı toplar; kıyasa ve sıralamaya girmez. */
@@ -192,8 +193,29 @@ export function periodPosts<T extends InsightPost>(posts: T[], days: number, now
   });
 }
 
+/** Dönemin günleri. Platform son günleri henüz vermediyse dönem, verisi gelen son günde biter. */
+export function dailyWindow(daily: DailyPoint[], key: "followers" | "views" | "reach", days: number, offset = 0): DailyPoint[] {
+  let end = daily.length;
+  while (end > daily.length - DATA_LAG_DAYS && end > 0 && daily[end - 1]![key] == null) end--;
+  // Bu kadar geride de veri yoksa gecikme değil eksik kayıttır; takvim kaydırılmaz.
+  if (end === 0 || daily[end - 1]![key] == null) end = daily.length;
+  return daily.slice(Math.max(0, end - days * (offset + 1)), Math.max(0, end - days * offset));
+}
+
+/** Instagram hesap toplamı; tekil kişi sayan ölçüler 30 günden uzun dönemde toplanamaz → null. */
+export function instagramTotal(account: InsightAccount, key: keyof IgPeriod, days: number, offset = 0): number | null {
+  const ig = account.instagram;
+  if (!ig) return null;
+  if (days < 30) return ig.short[days]?.[offset]?.[key] ?? null;
+  if (days > 30 && (key === "reach" || key === "engaged")) return null;
+  const n = days / 30;
+  const values = ig.periods.slice(offset * n, (offset + 1) * n).map((p) => p[key]);
+  return values.length === n && values.every((v) => v != null) ? values.reduce<number>((a, v) => a + v!, 0) : null;
+}
+
 export function periodStats(account: InsightAccount, scored: ScoredPost[], days: number, now: number, offset = 0, posts = periodPosts(scored, days, now, offset)): PeriodStats {
-  const daily = account.daily.slice(account.daily.length - days * (offset + 1), account.daily.length - days * offset || undefined);
+  const daily = dailyWindow(account.daily, "followers", days, offset);
+  const views = dailyWindow(account.daily, "views", days, offset);
   const rates = posts.map((p) => engagementRate({ ...p, views: null }, account.followers)).filter((v): v is number => v != null);
   const gains = daily.map((d) => d.followers).filter((v): v is number => v != null);
   return {
@@ -203,7 +225,7 @@ export function periodStats(account: InsightAccount, scored: ScoredPost[], days:
     engagementRate: median(rates),
     followerGain: gains.length ? gains.reduce((n, v) => n + v, 0) : null,
     dailyComplete: gains.length >= days * 0.9,
-    views: daily.some((d) => d.views != null) ? daily.reduce((n, d) => n + (d.views ?? 0), 0) : null,
+    views: views.some((d) => d.views != null) ? views.reduce((n, d) => n + (d.views ?? 0), 0) : null,
   };
 }
 

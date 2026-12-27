@@ -2,6 +2,7 @@
 
 import { Notice } from "@/components/panel/brand/BrandUi";
 import { BarList, CompareBarChart } from "@/components/panel/ds/viz";
+import { dailyWindow } from "@/lib/social-insights/analyze";
 import type { InsightAccount } from "@/lib/social-insights/types";
 
 const label = (ymd: string) => new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(ymd));
@@ -9,8 +10,8 @@ const label = (ymd: string) => new Intl.DateTimeFormat("tr-TR", { day: "numeric"
 /** Instagram erişimi nereden geliyor, takipçiler kim. */
 export default function Reach({ account, days }: { account: InsightAccount; days: number }) {
   const d = account.instagram!;
-  const now = account.daily.slice(-days);
-  const prev = account.daily.slice(-days * 2, -days);
+  const now = dailyWindow(account.daily, "reach", days);
+  const prev = dailyWindow(account.daily, "reach", days, 1);
   const reached = d.reachBy.reduce((n, x) => n + x.value, 0);
   const others = d.reachBy.find((x) => x.name === "Takip etmeyenler")?.value;
   const people = d.ages.length || d.genders.length || d.cities.length;

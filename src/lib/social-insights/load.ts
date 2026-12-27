@@ -2,14 +2,14 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { addDaysYmd, istanbulYmd, ymdToUtcDate } from "@/lib/date/tr";
+import { resolveBrandCover } from "@/lib/panel/brand-logos";
 import { insightsOpenToBrands } from "./access";
 import { postShortcode, summarizeAds, toDaily } from "./records";
 import { sampleBrands } from "./sample-data";
 import type { IgDetails, InsightAccount, InsightAd, InsightBrand, InsightPlatform, PostFormat } from "./types";
-import { POST_WINDOW_DAYS, selectPosts } from "./window";
+import { HISTORY_DAYS, selectPosts } from "./window";
 
 const PLATFORMS: InsightPlatform[] = ["instagram", "youtube"];
-const DAILY_DAYS = POST_WINDOW_DAYS * 2;
 const ymd = (d: Date) => d.toISOString().slice(0, 10);
 
 /** Gönderi kısa kodu → o gönderiyi kullanan reklamların toplamı. */
@@ -46,7 +46,7 @@ async function loadPostAds(tenantId: string, currency: string, shortcodes: Set<s
 function toDetails(v: unknown): IgDetails | null {
   const d = (v ?? {}) as Partial<IgDetails>;
   if (!Object.keys(d).length) return null;
-  return { periods: d.periods ?? [], reachBy: d.reachBy ?? [], contentReach: d.contentReach ?? [], ages: d.ages ?? [], genders: d.genders ?? [], cities: d.cities ?? [] };
+  return { periods: d.periods ?? [], short: d.short ?? {}, reachBy: d.reachBy ?? [], contentReach: d.contentReach ?? [], ages: d.ages ?? [], genders: d.genders ?? [], cities: d.cities ?? [] };
 }
 
 async function loadBrands(slug: string | undefined, now: Date): Promise<InsightBrand[]> {
@@ -61,6 +61,7 @@ async function loadBrands(slug: string | undefined, now: Date): Promise<InsightB
       currency: true,
       metaCurrency: true,
       metaAccountId: true,
+      coverUrl: true,
       disabledIntegrations: true,
       socialAccounts: {
         where: { platform: { in: PLATFORMS } },
@@ -73,7 +74,7 @@ async function loadBrands(slug: string | undefined, now: Date): Promise<InsightB
           username: true,
           pictureUrl: true,
           insightProfile: true,
-          insightDays: { where: { date: { gte: ymdToUtcDate(addDaysYmd(today, -DAILY_DAYS)) } }, orderBy: { date: "asc" } },
+          insightDays: { where: { date: { gte: ymdToUtcDate(addDaysYmd(today, -HISTORY_DAYS)) } }, orderBy: { date: "asc" } },
           insightPosts: { orderBy: { publishedAt: "desc" } },
         },
       },
@@ -97,6 +98,7 @@ async function loadBrands(slug: string | undefined, now: Date): Promise<InsightB
             username: a.username ?? a.name,
             bio: p?.bio ?? "",
             pictureUrl: a.pictureUrl,
+            brandImage: resolveBrandCover(t),
             url: platform === "youtube" ? `https://www.youtube.com/channel/${a.externalId}` : a.username ? `https://www.instagram.com/${a.username}/` : null,
             followers: p?.followers ?? null,
             following: p?.following ?? null,
@@ -104,7 +106,7 @@ async function loadBrands(slug: string | undefined, now: Date): Promise<InsightB
             syncedAt: p?.syncedAt?.toISOString() ?? null,
             error: a.insightProfile?.lastError ?? null,
             adsConnected: platform === "instagram" && adsConnected,
-            daily: toDaily(p ? a.insightDays.map((d) => ({ date: ymd(d.date), followers: d.followers, gained: d.gained, views: d.views, reach: d.reach })) : [], today, DAILY_DAYS),
+            daily: toDaily(p ? a.insightDays.map((d) => ({ date: ymd(d.date), followers: d.followers, gained: d.gained, views: d.views, reach: d.reach })) : [], today, HISTORY_DAYS),
             posts: posts.map((x) => ({
               id: x.id,
               format: x.format as PostFormat,

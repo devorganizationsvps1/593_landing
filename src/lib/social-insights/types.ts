@@ -55,6 +55,8 @@ export type IgPeriod = { reach: number | null; views: number | null; engaged: nu
 export type IgDetails = {
   /** [0] son 30 gün, [1] ondan önceki 30 gün … */
   periods: IgPeriod[];
+  /** Kısa dönemler: gün sayısı → [bu dönem, önceki dönem]. */
+  short: Record<string, IgPeriod[]>;
   /** Son 30 gün, kişi. */
   reachBy: Share[];
   contentReach: Share[];
@@ -64,6 +66,8 @@ export type IgDetails = {
   cities: Share[];
 };
 
+export type BrandImage = { src: string; fit: "cover" | "contain" };
+
 export type InsightAccount = {
   id: string;
   platform: InsightPlatform;
@@ -71,6 +75,8 @@ export type InsightAccount = {
   username: string;
   bio: string;
   pictureUrl: string | null;
+  /** Profil fotoğrafı yoksa ya da açılmazsa: Markalar panelindeki kapak / logo. */
+  brandImage: BrandImage | null;
   url: string | null;
   followers: number | null;
   following: number | null;

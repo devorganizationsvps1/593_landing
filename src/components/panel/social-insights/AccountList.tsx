@@ -7,7 +7,7 @@ import { DeltaPill } from "@/components/panel/brand/parts";
 import { chipClass, fieldClass } from "@/components/panel/ds/buttons";
 import { SocialIcon } from "@/components/panel/ds/social-icons";
 import { formatNumber } from "@/lib/panel/format";
-import type { InsightPlatform } from "@/lib/social-insights/types";
+import type { BrandImage, InsightPlatform } from "@/lib/social-insights/types";
 import { Avatar, platformStyle } from "./parts";
 
 export type AccountRow = {
@@ -17,6 +17,7 @@ export type AccountRow = {
   name: string;
   username: string;
   pictureUrl: string | null;
+  brandImage: BrandImage | null;
   followers: number | null;
   gain: number | null;
   gainDelta: number | null;
@@ -98,7 +99,7 @@ export default function AccountList({ rows }: { rows: AccountRow[] }) {
           {shown.map((r) => (
             <li key={r.href} style={platformStyle(r.platform)}>
               <Link href={r.href} className="flex items-center gap-4 px-4 py-4 hover:bg-zinc-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ads-accent)] sm:px-5">
-                <Avatar name={r.name} src={r.pictureUrl} platform={r.platform} className="size-12" />
+                <Avatar name={r.name} src={r.pictureUrl} brandImage={r.brandImage} platform={r.platform} className="size-12" />
                 <span className="grid min-w-0 flex-1 gap-x-6 gap-y-2 lg:grid-cols-[1.4fr_0.7fr_1.4fr_1.1fr_0.7fr_0.9fr] lg:items-center">
                   <span className="min-w-0">
                     <span className="block truncate font-semibold text-panel-fg">{r.brand}</span>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { comparePost, engagementRate, findPatterns, periodPosts, periodStats, postTraits, scorePosts, slotOf, topFindings, weekdayOf } from "./analyze";
+import { comparePost, dailyWindow, engagementRate, findPatterns, periodPosts, instagramTotal, periodStats, postTraits, scorePosts, slotOf, topFindings, weekdayOf } from "./analyze";
 import { sampleBrands } from "./sample-data";
 import type { InsightPost, PostFormat } from "./types";
 
@@ -74,6 +74,25 @@ it("splits periods without overlap and sums daily gains", () => {
   const acc = { ...sampleBrands(NOW)[0]!.accounts[0]!, daily: Array.from({ length: 60 }, (_, i) => ({ date: "", followers: i < 30 ? 1 : 2, views: null, reach: null })) };
   expect(periodStats(acc, [], 30, NOW)).toMatchObject({ followerGain: 60, views: null, medianScore: null });
   expect(periodStats(acc, [], 30, NOW, 1).followerGain).toBe(30);
+});
+
+it("ends a period on the last day the platform reported, not on missing days", () => {
+  const daily = Array.from({ length: 30 }, (_, i) => ({ date: String(i), followers: i < 28 ? 1 : null, views: i, reach: null }));
+  expect(dailyWindow(daily, "followers", 7).map((d) => d.date)).toEqual(["21", "22", "23", "24", "25", "26", "27"]);
+  expect(dailyWindow(daily, "followers", 7, 1).at(-1)!.date).toBe("20");
+  expect(dailyWindow(daily, "views", 7).at(-1)!.date).toBe("29");
+  expect(dailyWindow(daily, "reach", 7).at(-1)!.date).toBe("29");
+  const acc = { ...sampleBrands(NOW)[0]!.accounts[0]!, daily };
+  expect(periodStats(acc, [], 7, NOW)).toMatchObject({ followerGain: 7, dailyComplete: true });
+});
+
+it("adds up Instagram totals but never unique people across windows", () => {
+  const p = (n: number) => ({ reach: n, views: n, engaged: n, interactions: n, linkTaps: null });
+  const base = sampleBrands(NOW)[0]!.accounts[0]!;
+  const acc = { ...base, instagram: { ...base.instagram!, periods: [1, 2, 4, 8].map(p), short: { 7: [p(5), p(3)] } } };
+  expect([7, 14, 30, 60, 90].map((d) => instagramTotal(acc, "views", d))).toEqual([5, null, 1, 3, 7]);
+  expect([7, 30, 60].map((d) => instagramTotal(acc, "reach", d))).toEqual([5, 1, null]);
+  expect([instagramTotal(acc, "views", 60, 1), instagramTotal(acc, "views", 90, 1), instagramTotal(acc, "linkTaps", 30)]).toEqual([12, null, null]);
 });
 
 it("builds usable sample accounts", () => {
