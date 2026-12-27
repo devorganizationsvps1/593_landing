@@ -663,7 +663,7 @@ export function CompareBarChart({
               interval="preserveStartEnd"
               minTickGap={24}
             />
-            <YAxis
+            <YAxis allowDecimals={format !== "count"}
               tick={{ fill: v.muted, fontSize: 11 }}
               axisLine={false}
               tickLine={false}

@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  ChartNoAxesCombined,
   Archive,
   Bell,
   Building2,
@@ -84,6 +85,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   "/takvim": CalendarDays,
   "/toplantilar": CalendarClock,
   "/paylasimlar": Send,
+  "/hesap-analizleri": ChartNoAxesCombined,
   "/ekip": Users,
   "/vardiya": CalendarCheck,
   "/yoklama": UserCheck,

@@ -18,6 +18,7 @@ const ALLOW_ALL = new Set([
   "app/api/panel/ads-publish/creative/route.ts",
   "lib/panel/sync.ts",
   "lib/panel/creative-archive.ts",
+  "lib/social-insights/load.ts",
 ]);
 
 /** effectiveStatus ACTIVE zorunlu. */

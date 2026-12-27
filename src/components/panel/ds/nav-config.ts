@@ -1,4 +1,5 @@
 /** Shared nav paths — no React components (safe for RSC → client props). */
+import { insightsOpenToStaff } from "@/lib/social-insights/access";
 import { can, type Permission } from "@/lib/panel/permissions";
 
 export type PanelNavLink = {
@@ -8,6 +9,8 @@ export type PanelNavLink = {
   integration?: string;
   /** Yalnızca bu yetkiye sahip rollerde menüde görünür. */
   permission?: Permission;
+  /** Canlıda şimdilik yalnız yöneticinin menüsünde görünür (bkz. social-insights/access.ts). */
+  insightsOnly?: boolean;
 };
 
 export type PanelNavGroup = {
@@ -60,6 +63,7 @@ export const STAFF_NAV_LINKS: PanelNavItem[] = [
     children: [
       { href: "/takvim", label: "Takvim" },
       { href: "/paylasimlar", label: "Paylaşımlar" },
+      { href: "/hesap-analizleri", label: "Hesap analizleri", insightsOnly: true },
     ],
   },
   {
@@ -99,7 +103,7 @@ function stripLinkMeta({ href, label }: PanelNavLink): PanelNavLink {
 
 /** Role göre staff menüsü — yetki isteyen bağlantılar yetkisiz rolde hiç çıkmaz. */
 export function staffNavLinks(role: string | null | undefined): PanelNavItem[] {
-  const visible = (l: PanelNavLink) => !l.permission || can(role, l.permission);
+  const visible = (l: PanelNavLink) => (!l.permission || can(role, l.permission)) && (!l.insightsOnly || insightsOpenToStaff(role));
   return filterStaffNav(STAFF_NAV_LINKS, visible).map((item) =>
     isPanelNavGroup(item)
       ? { ...item, children: item.children.map(stripLinkMeta) }
@@ -132,15 +136,17 @@ const TENANT_CALENDAR_LINK: PanelNavLink = { href: "/takvim", label: "Paylaşım
 
 /**
  * Markada kapatılan platformların sayfalarını menüden çıkarır; paylaşım
- * takvimi olan markalarda "Paylaşım takvimi" bağlantısını ekler.
+ * takvimi olan markalarda "Paylaşım takvimi", Instagram / YouTube hesabı bağlı
+ * olanlarda "Hesap analizleri" bağlantısını ekler.
  */
 export function tenantNavLinks(
   disabled: readonly string[],
-  opts: { calendar?: boolean } = {},
+  opts: { calendar?: boolean; insights?: boolean } = {},
 ): PanelNavLink[] {
   const links = TENANT_NAV_LINKS.filter(
     (l) => !l.integration || !disabled.includes(l.integration),
   );
+  if (opts.insights) links.push({ href: "/hesap-analizleri", label: "Hesap analizleri" });
   return opts.calendar ? [...links, TENANT_CALENDAR_LINK] : links;
 }
 
@@ -166,6 +172,7 @@ export function staffPageTitle(rawPath: string): string {
   if (matches(path, "/notlar")) return "Notlar";
   if (matches(path, "/takvim")) return "İçerik takvimi";
   if (matches(path, "/paylasimlar")) return "Paylaşımlar";
+  if (matches(path, "/hesap-analizleri")) return "Hesap analizleri";
   if (matches(path, "/ekip")) return "Ekip";
   if (matches(path, "/vardiya")) return "Shift";
   if (matches(path, "/yoklama")) return "Yoklama";
@@ -190,6 +197,7 @@ const TENANT_PAGE_TITLES: Record<string, string> = {
   "/budget": "Bütçe",
   "/search-console": "SEO - GEO",
   "/takvim": "Paylaşım takvimi",
+  "/hesap-analizleri": "Hesap analizleri",
 };
 
 export function tenantPageTitle(rawPath: string, brandName: string): string {

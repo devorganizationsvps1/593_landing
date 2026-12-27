@@ -18,6 +18,7 @@ import { tenantHasCalendar } from "@/lib/panel/client-calendar";
 import { loginHref, sanitizeCallbackPath } from "@/lib/panel/auth-nav";
 import { canAccessAdsPublish } from "@/lib/panel/ads-publish/access";
 import { can } from "@/lib/panel/permissions";
+import { tenantHasInsights } from "@/lib/social-insights/load";
 
 const VIEW_ONLY_PATHS = ["/takvim", "/board"];
 /** Denetçi hesabının (User.reviewer) ajans portalında açabildiği tek sayfa. */
@@ -140,6 +141,9 @@ export default async function PanelLayout({
       browserPath === "/takvim" ||
       browserPath.startsWith("/takvim/") ||
       browserPath === "/paylasimlar" ||
+      // Canlıda yalnız yöneticiye açık; sayfa kendisi denetler (bkz. social-insights/access.ts).
+      browserPath === "/hesap-analizleri" ||
+      browserPath.startsWith("/hesap-analizleri/") ||
       browserPath === "/audit" ||
       browserPath === "/settings" ||
       browserPath.startsWith("/settings") ||
@@ -228,8 +232,8 @@ export default async function PanelLayout({
     );
   }
 
-  // Paylaşım takvimi olan markalarda menüye takvim bağlantısı gelir.
-  const hasCalendar = await tenantHasCalendar(tenant.id);
+  // Paylaşım takvimi / bağlı sosyal hesabı olan markalarda menüye bağlantıları gelir.
+  const [hasCalendar, hasInsights] = await Promise.all([tenantHasCalendar(tenant.id), tenantHasInsights(tenant.id)]);
   const roleLabel =
     session.user.role === "client" ? "müşteri" : session.user.role;
   // GSC bağlantısı yoksa menüden gizle (ham hata / boş sayfa göstermeyelim).
@@ -244,7 +248,7 @@ export default async function PanelLayout({
         <PanelShell
           variant="tenant"
           wide={browserPath === "/takvim"}
-          nav={tenantNavLinks(disabledNav, { calendar: hasCalendar })}
+          nav={tenantNavLinks(disabledNav, { calendar: hasCalendar, insights: hasInsights })}
           brandName={tenant.name}
           userEmail={session.user.email ?? ""}
           userRoleLabel={roleLabel}

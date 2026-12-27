@@ -254,6 +254,13 @@ async function pageToken(pageId: string, auth: MetaAuth): Promise<string> {
   return resp.access_token;
 }
 
+/** Bağlı Instagram hesabı adına yalnız okuma çağrısı (sayfa token'ıyla). */
+export async function readInstagram<T>(account: SocialAccount, path: string, params: Record<string, unknown>): Promise<T> {
+  if (!account.parentExternalId) throw new PublishError("Instagram hesabının bağlı Facebook sayfası kayıtlı değil; hesabı yeniden bağlayın.");
+  const token = await pageToken(account.parentExternalId, account);
+  return call<T>("GET", `${GRAPH}/${path}`, { ...params, access_token: token });
+}
+
 /* ───────────────────────── Instagram ───────────────────────── */
 
 type ContainerStatus = "EXPIRED" | "ERROR" | "FINISHED" | "IN_PROGRESS" | "PUBLISHED";

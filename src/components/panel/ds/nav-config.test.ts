@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   filterStaffNav,
   isPanelNavGroup,
   staffNavLinks,
+  tenantNavLinks,
   type PanelNavItem,
 } from "./nav-config";
 
@@ -10,7 +11,20 @@ const labels = (items: PanelNavItem[]) => items.map((i) => i.label);
 const hrefs = (items: PanelNavItem[]) =>
   items.flatMap((i) => (isPanelNavGroup(i) ? i.children.map((c) => c.href) : [i.href]));
 
+afterEach(() => vi.unstubAllEnvs());
+
 describe("staffNavLinks", () => {
+  it("shows account insights only to admins in production", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    expect(hrefs(staffNavLinks("admin"))).toContain("/hesap-analizleri");
+    for (const role of ["team", null]) expect(hrefs(staffNavLinks(role))).not.toContain("/hesap-analizleri");
+  });
+
+  it("shows account insights to a brand only when it has an account", () => {
+    expect(hrefs(tenantNavLinks([]))).not.toContain("/hesap-analizleri");
+    expect(hrefs(tenantNavLinks([], { insights: true }))).toContain("/hesap-analizleri");
+  });
+
   it("groups related modules for admins and keeps every page reachable", () => {
     const nav = staffNavLinks("admin");
     expect(labels(nav)).toEqual([
@@ -27,6 +41,7 @@ describe("staffNavLinks", () => {
         "/brands", "/board", "/kampanyalar", "/kontrol", "/google-kontrol", "/toplantilar",
         "/notlar", "/takvim", "/paylasimlar", "/ekip", "/bildirimler", "/audit", "/oneriler",
         "/yedekler", "/sunucular", "/settings", "/vardiya", "/yoklama",
+        "/hesap-analizleri",
       ].sort(),
     );
   });

@@ -1408,8 +1408,88 @@ model SocialAccount {
   tenant  Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   targets ContentPostTarget[]
 
+  insightProfile SocialInsightProfile?
+  insightDays    SocialInsightDay[]
+  insightPosts   SocialInsightPost[]
+
   @@unique([tenantId, platform])
   @@index([platform, externalId])
+}
+
+/// Hesap analizleri: hesabın son okunan profili (yalnız okunur veri; günde iki kez yenilenir).
+model SocialInsightProfile {
+  socialAccountId String    @id
+  /// Verinin ait olduğu platform hesabı; bağlantı başka hesaba geçerse eski veri silinir.
+  externalId      String
+  bio             String    @default("")
+  followers       Int?
+  following       Int?
+  postCount       Int?
+  /// YouTube: [{ name, value }] yüzde.
+  audience        Json      @default("[]")
+  traffic         Json      @default("[]")
+  /// Instagram: 30 günlük toplamlar, erişim dağılımı ve takipçi kitlesi (IgDetails).
+  details         Json      @default("{}")
+  syncedAt        DateTime?
+  lastError       String?
+  updatedAt       DateTime  @updatedAt
+
+  account SocialAccount @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+}
+
+/// Hesabın günlük kaydı (İstanbul günü; YouTube raporlarında platformun günü).
+model SocialInsightDay {
+  id              String   @id @default(cuid())
+  socialAccountId String
+  date            DateTime @db.Date
+  /// Gün içinde son görülen toplam takipçi (Instagram'da artış bundan hesaplanır).
+  followers       Int?
+  /// Platformun bildirdiği artış (YouTube net; Instagram ayrılanlar düşülmeden).
+  gained          Int?
+  views           Int?
+  /// Instagram: o gün erişilen tekil hesap.
+  reach           Int?
+
+  account SocialAccount @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([socialAccountId, date])
+}
+
+/// Hesapta yayındaki içerik ve son okunan sayıları. Video dosyası saklanmaz.
+model SocialInsightPost {
+  id              String   @id @default(cuid())
+  socialAccountId String
+  externalId      String
+  /// image | carousel | reel | video | short
+  format          String
+  title           String   @default("")
+  caption         String   @default("")
+  publishedAt     DateTime
+  /// null → platform vermiyor / hesap sahibi gizlemiş.
+  likes           Int?
+  comments        Int?
+  views           Int?
+  saves           Int?
+  shares          Int?
+  /// Reklamdan gelenler dahil toplamlar (Instagram).
+  totalLikes      Int?
+  totalComments   Int?
+  /// Instagram istatistikleri (ayrı izin ister).
+  reach           Int?
+  follows         Int?
+  profileVisits   Int?
+  avgWatchSec     Float?
+  /// Reels: ilk 3 saniyede geçenler, %.
+  skipRate        Float?
+  durationSec     Int?
+  permalink       String?
+  thumbUrl        String?
+  syncedAt        DateTime
+
+  account SocialAccount @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([socialAccountId, externalId])
+  @@index([socialAccountId, publishedAt])
 }
 
 /// Paylaşılacak görsel / video — depoda `social/<postId>/<dosya>`.

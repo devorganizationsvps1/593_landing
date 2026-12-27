@@ -18,7 +18,7 @@ import { derivedMetrics } from "@/lib/panel/mock-data";
 
 const FONT_PATH = path.join(process.cwd(), "src/assets/fonts/Geist-Regular.ttf");
 let fontBytes: Promise<Buffer> | null = null;
-function loadFont(): Promise<Buffer> {
+export function loadFont(): Promise<Buffer> {
   fontBytes ??= readFile(FONT_PATH);
   return fontBytes;
 }
@@ -58,7 +58,7 @@ export type BrandReportBuilt = {
 };
 
 /** Basit sayfa yazıcı — satır satır, taşınca yeni sayfa. */
-class Writer {
+export class Writer {
   y: number;
   page: PDFPage;
   constructor(

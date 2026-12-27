@@ -183,6 +183,29 @@ export const youtubeOAuth: OAuthProvider = {
   },
 };
 
+/* ───────────────────────── okuma (hesap analizleri) ───────────────────────── */
+
+const ANALYTICS_API = "https://youtubeanalytics.googleapis.com/v2/reports";
+
+/** Bağlı kanal adına GET; süresi dolan token bir kez yenilenir. */
+export async function readYoutube<T>(
+  account: SocialAccount,
+  path: "channels" | "playlistItems" | "videos" | "reports",
+  params: Record<string, string>,
+): Promise<T> {
+  const url = `${path === "reports" ? ANALYTICS_API : `${API}/${path}`}?${new URLSearchParams(params)}`;
+  const get = (token: string) =>
+    fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) });
+  let res = await get(await accessTokenFor(account, youtubeOAuth));
+  if (res.status === 401) res = await get(await accessTokenFor(account, youtubeOAuth, { force: true }));
+  const json = (await res.json().catch(() => null)) as (T & ApiErr) | null;
+  if (!res.ok || !json) {
+    const e = json?.error;
+    throw new PublishError(`YouTube: ${e?.message || `HTTP ${res.status}`}`, res.status >= 500, res.status);
+  }
+  return json;
+}
+
 /* ───────────────────────── silme ───────────────────────── */
 
 /** Paylaşılmış videoyu kanaldan kaldırır (`videos.delete`). Zaten silinmişse sessizce geçer. */

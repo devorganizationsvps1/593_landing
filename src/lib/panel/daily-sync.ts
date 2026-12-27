@@ -4,6 +4,7 @@ import { runAgencySync, type SyncSummary } from "@/lib/panel/sync";
 import { runWithSyncContext } from "@/lib/panel/sync-context";
 import { pruneSyncRuns, upsertSyncJob } from "@/lib/panel/sync-job";
 import { syncEnvProblems } from "@/lib/integrations/tokens";
+import { syncSocialInsights } from "@/lib/social-insights/sync";
 
 const LOCK_SERVICE = "cron";
 const LOCK_OBJECTIVE = "daily_sync";
@@ -91,6 +92,9 @@ export async function runScheduledDailySync(): Promise<DailySyncResult> {
       });
     }
   }
+
+  // Reklam çekimiyle yan yana; birinin hatası diğerini durdurmaz.
+  const social = syncSocialInsights().catch((err) => console.error("[daily sync] hesap analizleri", err));
 
   try {
     const summary = await runWithSyncContext({ trigger: "cron" }, () =>
@@ -180,5 +184,7 @@ export async function runScheduledDailySync(): Promise<DailySyncResult> {
       error: withEnv,
     });
     throw err;
+  } finally {
+    await social;
   }
 }
