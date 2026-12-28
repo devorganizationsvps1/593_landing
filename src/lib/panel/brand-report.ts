@@ -215,9 +215,9 @@ export async function buildBrandReport(input: BrandReportInput): Promise<BrandRe
     }
   }
 
-  if (status.overall.reasons.length) {
+  if (model.healthReasons.length) {
     w.heading("Dikkat");
-    for (const r of status.overall.reasons) w.text(`• ${r.text}`, 10);
+    for (const r of model.healthReasons) w.text(`• ${r}`, 10);
   }
 
   w.gap(16);

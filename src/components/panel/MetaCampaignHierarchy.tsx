@@ -22,6 +22,8 @@ import type { MockMetaAdPerformance, MockMetaAdsetPerformance } from "@/lib/pane
 export type HierarchyCampaign = CampaignReportRow & {
   /** Şu an yayında; setleri ve reklamları yalnızca yayındakilerde gelir. */
   live: boolean;
+  /** Trafik kampanyası: satış / lead yerine tıklama ve tıklama maliyeti okunur. */
+  traffic?: boolean;
 };
 
 type Totals = {
@@ -74,7 +76,7 @@ function buildTree(
   return campaigns.map((c) => ({
     ...c,
     sets: c.live ? sets.filter((s) => inCampaign(s, c)).sort(bySpend) : [],
-    flags: warnFlags(c, avg, ecommerce, leadOutcomes(c).primary),
+    flags: c.traffic ? [] : warnFlags(c, avg, ecommerce, leadOutcomes(c).primary),
   }));
 }
 
@@ -106,6 +108,8 @@ function Change({ cur, prev, invert, neutral }: { cur: number | null; prev: numb
 
 type Shared = { currency: string; ecommerce: boolean };
 
+const clickCost = (t: Totals) => (t.clicks > 0 ? t.spend / t.clicks : null);
+
 /** Kampanya ve set kartı: üstte ad ve durum, altta dört ana rakam. */
 function Row({
   level,
@@ -120,8 +124,10 @@ function Row({
   spendTotal,
   currency,
   ecommerce,
+  traffic = false,
   children,
 }: Shared & {
+  traffic?: boolean;
   level: "campaign" | "set";
   id: string;
   name: string;
@@ -185,28 +191,43 @@ function Row({
             </span>
             <Change cur={t.spend} prev={prev?.spend ?? null} neutral />
           </Cell>
-          <Cell label={ecommerce ? "Satış" : "Lead"}>
-            {ecommerce ? formatNumber(t.conv, 0) : formatLead(result)}
-            {parts ? <span className="block text-xs font-normal text-panel-fg-secondary">{parts}</span> : null}
-            <Change cur={result} prev={prevResult} />
-          </Cell>
-          <Cell label={ecommerce ? "Getiri" : "Lead maliyeti"}>
-            {ecommerce
-              ? t.spend > 0
-                ? `${formatNumber(t.convValue / t.spend, 2)}x`
-                : "—"
-              : cost != null
-                ? formatTry(cost, currency)
-                : "—"}
-            {ecommerce ? (
-              <Change
-                cur={t.spend > 0 ? t.convValue / t.spend : null}
-                prev={prev && prev.spend > 0 ? prev.convValue / prev.spend : null}
-              />
-            ) : (
-              <Change cur={cost} prev={prevCost} invert />
-            )}
-          </Cell>
+          {traffic ? (
+            <>
+              <Cell label="Tıklama">
+                {formatNumber(t.clicks)}
+                <Change cur={t.clicks} prev={prev?.clicks ?? null} />
+              </Cell>
+              <Cell label="Tıklama maliyeti">
+                {clickCost(t) != null ? formatTry(clickCost(t)!, currency, 2) : "—"}
+                <Change cur={clickCost(t)} prev={prev ? clickCost(prev) : null} invert />
+              </Cell>
+            </>
+          ) : (
+            <>
+              <Cell label={ecommerce ? "Satış" : "Lead"}>
+                {ecommerce ? formatNumber(t.conv, 0) : formatLead(result)}
+                {parts ? <span className="block text-xs font-normal text-panel-fg-secondary">{parts}</span> : null}
+                <Change cur={result} prev={prevResult} />
+              </Cell>
+              <Cell label={ecommerce ? "Getiri" : "Lead maliyeti"}>
+                {ecommerce
+                  ? t.spend > 0
+                    ? `${formatNumber(t.convValue / t.spend, 2)}x`
+                    : "—"
+                  : cost != null
+                    ? formatTry(cost, currency)
+                    : "—"}
+                {ecommerce ? (
+                  <Change
+                    cur={t.spend > 0 ? t.convValue / t.spend : null}
+                    prev={prev && prev.spend > 0 ? prev.convValue / prev.spend : null}
+                  />
+                ) : (
+                  <Change cur={cost} prev={prevCost} invert />
+                )}
+              </Cell>
+            </>
+          )}
           <Cell label="Tıklama oranı">{formatRate(t.impr > 0 ? (t.clicks / t.impr) * 100 : 0)}</Cell>
         </dl>
         <ChevronDown
@@ -223,12 +244,16 @@ function Row({
                 {formatNumber(t.impr)}
                 <Change cur={t.impr} prev={prev?.impr ?? null} />
               </Cell>
-              <Cell label="Tıklama">
-                {formatNumber(t.clicks)}
-                <Change cur={t.clicks} prev={prev?.clicks ?? null} />
-              </Cell>
+              {traffic ? null : (
+                <Cell label="Tıklama">
+                  {formatNumber(t.clicks)}
+                  <Change cur={t.clicks} prev={prev?.clicks ?? null} />
+                </Cell>
+              )}
               {t.reach ? <Cell label="Erişim">{formatNumber(t.reach)}</Cell> : null}
-              {ecommerce ? <Cell label="Satış maliyeti">{cost != null ? formatTry(cost, currency) : "—"}</Cell> : null}
+              {/* Hesap toplamı tutsun diye trafik kampanyasından gelen satış burada yazılır. */}
+              {traffic && result > 0 ? <Cell label={ecommerce ? "Satış" : "Lead"}>{ecommerce ? formatNumber(result, 0) : formatLead(result)}</Cell> : null}
+              {ecommerce && !traffic ? <Cell label="Satış maliyeti">{cost != null ? formatTry(cost, currency) : "—"}</Cell> : null}
             </dl>
             {children}
           </div>
@@ -238,7 +263,7 @@ function Row({
   );
 }
 
-export function MetaAdCard({ ad, currency, ecommerce }: Shared & { ad: MockMetaAdPerformance }) {
+export function MetaAdCard({ ad, currency, ecommerce, traffic = false }: Shared & { ad: MockMetaAdPerformance; traffic?: boolean }) {
   const result = resultOf(ad, ecommerce);
   const cost = costPerLead(ad.spend, result);
   return (
@@ -251,11 +276,18 @@ export function MetaAdCard({ ad, currency, ecommerce }: Shared & { ad: MockMetaA
         <dl className="mt-2 space-y-1 text-xs">
           {[
             ["Harcama", formatTry(ad.spend, currency)],
-            [
-              ecommerce ? "Satış" : "Lead",
-              ecommerce ? formatNumber(ad.conv, 0) : (outcomeParts(ad) ?? formatLead(result)),
-            ],
-            ["Maliyet", cost != null ? formatTry(cost, currency) : "—"],
+            ...(traffic
+              ? [
+                  ["Tıklama", formatNumber(ad.clicks)],
+                  ["Tıklama maliyeti", clickCost(ad) != null ? formatTry(clickCost(ad)!, currency, 2) : "—"],
+                ]
+              : [
+                  [
+                    ecommerce ? "Satış" : "Lead",
+                    ecommerce ? formatNumber(ad.conv, 0) : (outcomeParts(ad) ?? formatLead(result)),
+                  ],
+                  ["Maliyet", cost != null ? formatTry(cost, currency) : "—"],
+                ]),
           ].map(([k, v]) => (
             <div key={k} className="flex flex-wrap justify-between gap-x-2">
               <dt className="text-panel-fg-secondary">{k}</dt>
@@ -366,7 +398,12 @@ export function MetaCampaignHierarchy({
                 </span>
               }
               flags={c.flags}
-              sub={c.live ? `${c.sets.length} set, ${adCount} aktif reklam` : undefined}
+              sub={
+                [c.traffic ? "Trafik reklamı" : null, c.live ? `${c.sets.length} set, ${adCount} aktif reklam` : null]
+                  .filter(Boolean)
+                  .join(" · ") || undefined
+              }
+              traffic={c.traffic}
               totals={c}
               prev={c.prev}
               spendTotal={spendTotal}
@@ -385,6 +422,7 @@ export function MetaCampaignHierarchy({
                         name={s.adsetName}
                         sub={`${s.ads.length} aktif reklam`}
                         totals={s}
+                        traffic={c.traffic}
                         spendTotal={setSpend}
                         currency={currency}
                         ecommerce={ecommerce}
@@ -394,7 +432,7 @@ export function MetaCampaignHierarchy({
                             <SubTitle>Reklamlar</SubTitle>
                             <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
                               {s.ads.map((ad) => (
-                                <MetaAdCard key={ad.adId} ad={ad} currency={currency} ecommerce={ecommerce} />
+                                <MetaAdCard key={ad.adId} ad={ad} currency={currency} ecommerce={ecommerce} traffic={c.traffic} />
                               ))}
                             </ul>
                           </div>

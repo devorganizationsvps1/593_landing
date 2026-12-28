@@ -133,7 +133,7 @@ export default async function GooglePage({
   const h = await headers();
   const slug = h.get("x-tenant-slug")!;
   const sp = await searchParams;
-  const compareOn = sp.compare === "1";
+  const compareOn = sp.compare !== "0";
   const range = await resolvePanelDateRange(sp);
   const [bundle, budgetPlan] = await Promise.all([
     requireBundle(slug, { from: range.startDate, to: range.endDate }),

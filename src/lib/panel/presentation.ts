@@ -8,7 +8,7 @@ import { derivedMetrics, deltaPct } from "@/lib/panel/mock-data";
 import { channelHasMetrics } from "@/lib/panel/channel-metrics";
 import { resolveAdsCustomerId } from "@/lib/panel/google-ads-customer-map";
 import { resolveMetaAccountId } from "@/lib/panel/meta-ad-account-map";
-import type { TenantStatus } from "@/lib/panel/status-reasons";
+import { clientReasonTexts, type TenantStatus } from "@/lib/panel/status-reasons";
 import type { MockMetaDailyPoint } from "@/lib/panel/mock-data";
 import {
   costPerLead,
@@ -131,7 +131,7 @@ function channelStatus(
     }
     return {
       status: "unknown",
-      note: `${label} sync hatası — sıfır yazılmadı.`,
+      note: `${label} verisi güncellenemedi.`,
     };
   }
   if (
@@ -142,10 +142,10 @@ function channelStatus(
       mapping: bundle.tenant.mapping,
     })
   ) {
-    if (hasData) return { status: "warn", note: "Google Ads ID eksik; kayıtlı veriler gösteriliyor." };
+    if (hasData) return { status: "warn", note: "Google verisi güncellenmiyor; kayıtlı veriler gösteriliyor." };
     return {
       status: "unknown",
-      note: "Google Ads customer ID map’te yok.",
+      note: "Google verisi henüz hazır değil.",
     };
   }
   if (
@@ -156,16 +156,16 @@ function channelStatus(
       metaAccountId: bundle.tenant.metaAccountId,
     })
   ) {
-    if (hasData) return { status: "warn", note: "Meta hesap ID eksik; kayıtlı veriler gösteriliyor." };
+    if (hasData) return { status: "warn", note: "Meta verisi güncellenmiyor; kayıtlı veriler gösteriliyor." };
     return {
       status: "unknown",
-      note: "Meta hesap ID map’te yok.",
+      note: "Meta verisi henüz hazır değil.",
     };
   }
   if (job?.status !== "success" && !hasData) {
     return {
       status: "unknown",
-      note: "Henüz başarılı sync yok — kontrol edilemedi.",
+      note: `${label} verisi henüz gelmedi.`,
     };
   }
   // Kanal kendi verisiyle OK; ajans geneli warn (GTM vb.) bu kanalı sıfırlamaz.
@@ -196,9 +196,7 @@ function buildChannel(
   }
   const note = base.note;
   const reasons = [
-    ...(cs?.reasons
-      .filter((r) => !(hasData && r.tone === "unknown"))
-      .map((r) => r.text) ?? []),
+    ...clientReasonTexts((cs?.reasons ?? []).filter((r) => !(hasData && r.tone === "unknown"))),
     ...(base.note && !cs?.reasons.length ? [base.note] : []),
   ];
   const unknown = status === "unknown" && !hasData;
@@ -561,7 +559,7 @@ export function buildPresentation(
       periodLabelOverride ??
       `${bundle.current.from} → ${bundle.current.to}`,
     health: tenantStatus?.overall.status ?? bundle.health,
-    healthReasons: tenantStatus?.overall.reasons.map((r) => r.text) ?? [],
+    healthReasons: clientReasonTexts(tenantStatus?.overall.reasons ?? []),
     totalSpend: gSpend + mSpend,
     totalConv: gConv + mConv,
     totalRevenue: revenue,

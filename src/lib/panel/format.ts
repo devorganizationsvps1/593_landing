@@ -1,8 +1,9 @@
-export function formatTry(value: number, currency = "TRY"): string {
+export function formatTry(value: number, currency = "TRY", digits = 0): string {
   return new Intl.NumberFormat("tr-TR", {
     style: "currency",
     currency,
-    maximumFractionDigits: 0,
+    maximumFractionDigits: digits,
+    minimumFractionDigits: digits,
   }).format(value);
 }
 

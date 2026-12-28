@@ -257,6 +257,7 @@ function groupMetaCampaigns(
     };
     if (t >= (lastSeen.get(id) ?? 0) && m.campaignName) {
       prev.campaign = m.campaignName;
+      if (m.objective && m.objective !== "unknown") prev.objective = m.objective;
       lastSeen.set(id, t);
     }
     const c = metaConv(type, m);

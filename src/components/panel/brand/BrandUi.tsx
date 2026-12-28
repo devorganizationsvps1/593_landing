@@ -32,7 +32,7 @@ export function BrandPage({
       <BrandPageHeader theme={theme} right={right} />
       {period ? (
         <Suspense fallback={null}>
-          <PeriodFilterBar boxed label={label} showCompare={showCompare} />
+          <PeriodFilterBar boxed defaultCompare label={label} showCompare={showCompare} />
         </Suspense>
       ) : null}
       {children}

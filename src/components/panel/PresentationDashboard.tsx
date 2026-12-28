@@ -1,4 +1,4 @@
-import { Megaphone } from "lucide-react";
+import { CircleCheck, Megaphone } from "lucide-react";
 import { ChannelCard } from "@/components/panel/ds";
 import { GoogleAdsMark, MetaMark } from "@/components/panel/ds/BrandMarks";
 import { MetricsCard, Notice, PanelCard, type Metric } from "@/components/panel/brand/BrandUi";
@@ -11,11 +11,8 @@ import {
 import { GOOGLE_COLOR, META_COLOR, deltaPct } from "@/components/panel/ds/chart-theme";
 import type { PresentationModel, SeriesPoint } from "@/lib/panel/presentation";
 import { formatLead, formatNumber, formatRate, formatTry } from "@/lib/panel/format";
-import {
-  costPerLead,
-  displayCampaignName,
-  metaLeads,
-} from "@/lib/panel/metrics/lead";
+import { buildHighlights, overviewCampaigns } from "@/lib/panel/brand-highlights";
+import { costPerLead } from "@/lib/panel/metrics/lead";
 import { rangeEndsToday } from "@/lib/panel/period";
 
 /** Dönüşüm türü renkleri: Meta mor tonları, Google turuncu; listede olmayan ad sıradaki rengi alır. */
@@ -91,35 +88,11 @@ export default function PresentationDashboard({
 
   const resultLabel = isLead ? "Lead" : "Satış";
 
-  const campaignTable = [...model.meta.campaigns, ...model.google.campaigns]
-    .filter((c) => {
-      if (c.spend <= 0) return false;
-      if (c.effectiveStatus) return c.effectiveStatus === "ACTIVE";
-      return true;
-    })
-    .map((c) => {
-      const isMetaCamp = model.meta.campaigns.some(
-        (m) => (m.campaignId ?? m.campaign) === (c.campaignId ?? c.campaign),
-      );
-      const leads = isMetaCamp
-        ? metaLeads({
-            messages: c.messages,
-            formLeads: c.formLeads,
-            conv: c.conv,
-          })
-        : c.conv;
-      return {
-        key: c.campaignId ?? c.campaign,
-        name: c.campaign,
-        display: displayCampaignName(c.campaign),
-        spend: c.spend,
-        leads,
-        cpl: costPerLead(c.spend, leads),
-        channel: isMetaCamp ? "Meta" : "Google",
-      };
-    })
-    .sort((a, b) => b.spend - a.spend)
-    .slice(0, 8);
+  const allCampaigns = overviewCampaigns(model);
+  const campaignTable = allCampaigns.slice(0, 8);
+  const highlights = buildHighlights(model);
+  const roas = !isLead && model.totalSpend > 0 ? (model.totalRevenue ?? 0) / model.totalSpend : null;
+  const prevRoas = !isLead && model.prev.spend > 0 ? (model.prev.revenue ?? 0) / model.prev.spend : null;
 
   const channelSpend = [
     {
@@ -135,7 +108,13 @@ export default function PresentationDashboard({
       color: GOOGLE_COLOR,
     },
   ].filter((c) => c.value > 0);
-  const best = campaignTable[0];
+  const costTile: Metric = {
+    label: isLead ? "Meta lead maliyeti" : "Satış maliyeti",
+    value: bothUnknown || cpl == null ? null : formatTry(cpl, cur),
+    delta: cplDelta,
+    invert: true,
+    hint: isLead ? "Mesaj + form. Google maliyeti ayrı sayılır." : undefined,
+  };
   const main: Metric[] = [
     { label: "Toplam harcama", value: bothUnknown ? null : formatTry(model.totalSpend, cur), delta: spendDelta, neutral: true },
     {
@@ -146,20 +125,27 @@ export default function PresentationDashboard({
         ? `${formatLead(model.leadParts.metaLead)} Meta, ${formatLead(model.leadParts.googleQualified)} Google`
         : undefined,
     },
-    {
-      label: isLead ? "Meta lead maliyeti" : "Satış maliyeti",
-      value: bothUnknown || cpl == null ? null : formatTry(cpl, cur),
-      delta: cplDelta,
-      invert: true,
-      hint: isLead ? "Mesaj + form. Google maliyeti ayrı sayılır." : undefined,
-    },
+    ...(isLead
+      ? [costTile]
+      : [
+          {
+            label: "Toplam gelir",
+            value: bothUnknown || model.totalRevenue == null ? null : formatTry(model.totalRevenue, cur),
+            delta: compare && model.prev.revenue != null ? deltaPct(model.totalRevenue ?? 0, model.prev.revenue) : null,
+          },
+          {
+            label: "Getiri (ROAS)",
+            value: bothUnknown || roas == null ? null : `${formatNumber(roas, 2)}x`,
+            delta: compare && roas != null && prevRoas != null ? deltaPct(roas, prevRoas) : null,
+            hint: "Meta ve Google'ın bildirdiği satışlara göre",
+          },
+        ]),
   ];
   const rest: Metric[] = [
     { label: "Tıklama", value: bothUnknown ? null : formatNumber(model.totalClicks) },
     { label: "Gösterim", value: bothUnknown ? null : formatNumber(model.totalImpr) },
-    isLead || model.totalRevenue == null
-      ? { label: "Tıklama oranı", value: bothUnknown ? null : formatRate(ctr) }
-      : { label: "Toplam gelir", value: formatTry(model.totalRevenue, cur) },
+    { label: "Tıklama oranı", value: bothUnknown ? null : formatRate(ctr) },
+    ...(isLead ? [] : [costTile]),
   ];
 
   return (
@@ -175,18 +161,30 @@ export default function PresentationDashboard({
         </Notice>
       ) : null}
 
-      <MetricsCard
-        main={main}
-        rest={rest}
-        note={
-          !bothUnknown && best && best.leads > 0 ? (
-            <>
-              En çok {resultLabel.toLowerCase()} getiren kampanya:{" "}
-              <strong className="font-semibold text-panel-fg">{best.display}</strong> ({formatLead(best.leads)})
-            </>
-          ) : undefined
-        }
-      />
+      <MetricsCard main={main} rest={rest} />
+
+      {!bothUnknown && highlights.length > 0 ? (
+        <section
+          aria-labelledby="iyi-gidenler"
+          className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 shadow-panel sm:p-5"
+        >
+          <h2 id="iyi-gidenler" className="text-base font-bold tracking-tight text-panel-fg">
+            Bu dönem iyi gidenler
+          </h2>
+          <p className="mt-0.5 text-xs text-panel-fg-secondary">Değişimler önceki eşit uzunluktaki döneme göredir.</p>
+          <ul className="mt-3 grid gap-3 md:grid-cols-3">
+            {highlights.map((x) => (
+              <li key={x.key} className="flex items-start gap-2.5">
+                <CircleCheck className="mt-0.5 size-5 shrink-0 text-emerald-600" strokeWidth={2} aria-hidden />
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold leading-snug text-panel-fg [overflow-wrap:anywhere]">{x.text}</span>
+                  <span className="block text-xs tabular-nums text-panel-fg-secondary">{x.detail}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <CompareTrendChart
@@ -245,7 +243,12 @@ export default function PresentationDashboard({
       </div>
 
       {campaignTable.length > 0 ? (
-        <PanelCard title="En çok harcanan kampanyalar" icon={Megaphone} flush>
+        <PanelCard
+          title="Yayındaki kampanyalar"
+          icon={Megaphone}
+          note={`${resultLabel} sayısına göre sıralı${allCampaigns.length > campaignTable.length ? ` · ${allCampaigns.length} kampanyanın ilk ${campaignTable.length} tanesi` : ""}`}
+          flush
+        >
           <div className="relative overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
@@ -266,16 +269,27 @@ export default function PresentationDashboard({
                         </span>
                         <span className="min-w-0">
                           <span title={r.name} className="block font-bold text-panel-fg [overflow-wrap:anywhere]">
-                            {r.display || r.name}
+                            {r.display}
                           </span>
-                          <span className="block text-xs text-panel-fg-secondary">{r.channel}</span>
+                          <span className="block text-xs text-panel-fg-secondary">
+                            {r.channel}
+                            {r.traffic ? " · Trafik reklamı" : ""}
+                          </span>
                         </span>
                       </div>
                     </td>
                     <td className="px-3 py-3.5 font-bold tabular-nums">{formatTry(r.spend, cur)}</td>
-                    <td className="px-3 py-3.5 font-bold tabular-nums">{formatLead(r.leads)}</td>
+                    <td className="px-3 py-3.5 font-bold tabular-nums">
+                      {r.traffic ? `${formatNumber(r.clicks)} tıklama` : isLead ? formatLead(r.result) : formatNumber(r.result)}
+                    </td>
                     <td className="py-3.5 pl-3 pr-5 font-bold tabular-nums">
-                      {r.channel === "Google" && isLead ? "—" : r.cpl != null ? formatTry(r.cpl, cur) : "—"}
+                      {r.traffic
+                        ? r.clicks > 0
+                          ? `${formatTry(r.spend / r.clicks, cur, 2)} / tıklama`
+                          : "—"
+                        : (r.channel === "Google" && isLead) || r.cost == null
+                          ? "—"
+                          : formatTry(r.cost, cur)}
                     </td>
                   </tr>
                 ))}

@@ -1,15 +1,18 @@
 import { ChartLine } from "lucide-react";
 import { headers } from "next/headers";
-import { MetricsCard, Notice, BrandPage, PanelCard } from "@/components/panel/brand/BrandUi";
+import { MetricsCard, Notice, BrandPage, PanelCard, type Metric } from "@/components/panel/brand/BrandUi";
 import { GoogleAdsMark, MetaMark } from "@/components/panel/ds/BrandMarks";
 import { GOOGLE_COLOR, META_COLOR } from "@/components/panel/ds/chart-theme";
 import { ShareChart } from "@/components/panel/ds/viz";
 import { SpendTrendChart } from "@/components/panel/charts";
 import { loadBrandBudgetPlan } from "@/lib/panel/brand-budget";
 import { requireBundle } from "@/lib/panel/data";
-import { formatTry } from "@/lib/panel/format";
+import { formatLead, formatNumber, formatTry } from "@/lib/panel/format";
+import { costPerLead } from "@/lib/panel/metrics/lead";
 import { resolvePanelDateRange } from "@/lib/panel/period";
-import { bucketSeries } from "@/lib/panel/presentation";
+import { bucketSeries, buildPresentation } from "@/lib/panel/presentation";
+import { loadTenantStatus } from "@/lib/panel/tenant-status";
+
 export default async function BudgetPage({
   searchParams,
 }: {
@@ -23,7 +26,7 @@ export default async function BudgetPage({
     requireBundle(slug, { from: range.startDate, to: range.endDate }),
     loadBrandBudgetPlan(slug, { from: range.startDate, to: range.endDate }),
   ]);
-  void budgetPlan;
+  const model = buildPresentation(bundle, range.label, await loadTenantStatus(bundle, budgetPlan));
   const { tenant, periodSpend, current, metaCurrent } = bundle;
   const googleSpend = current.account.spend;
   const metaSpend = metaCurrent.account.spend;
@@ -41,6 +44,27 @@ export default async function BudgetPage({
     metaConv: mSeries[i]?.conv ?? 0,
   }));
 
+  // Harcamanın karşılığı — genel bakıştaki rakamlarla aynı hesap.
+  const ecommerce = model.tenantType === "ecommerce";
+  const metaCost = model.meta.status === "unknown" ? null : costPerLead(model.meta.spend, model.meta.conv);
+  const results: Metric[] = ecommerce
+    ? [
+        { label: "Satış", value: formatNumber(model.totalConv) },
+        { label: "Toplam gelir", value: formatTry(model.totalRevenue ?? 0, tenant.currency) },
+        {
+          label: "Getiri (ROAS)",
+          value: model.totalSpend > 0 ? `${formatNumber((model.totalRevenue ?? 0) / model.totalSpend, 2)}x` : null,
+        },
+        {
+          label: "Satış maliyeti",
+          value: model.totalConv > 0 ? formatTry(model.totalSpend / model.totalConv, tenant.currency) : null,
+        },
+      ]
+    : [
+        { label: "Lead", value: formatLead(model.totalConv) },
+        { label: "Meta lead maliyeti", value: metaCost != null ? formatTry(metaCost, tenant.currency) : null },
+      ];
+
   return (
     <BrandPage theme="budget" label={range.label} showCompare={false}>
 
@@ -54,6 +78,7 @@ export default async function BudgetPage({
               { label: "Meta", value: formatTry(metaSpend, tenant.currency), icon: <MetaMark className="size-6 [&>path]:fill-[#7C3AED]" /> },
               { label: "Google", value: formatTry(googleSpend, tenant.currency), icon: <GoogleAdsMark className="size-6" /> },
             ]}
+            rest={results}
           />
           <div className="grid gap-4 lg:grid-cols-2">
             <PanelCard title="Günlük harcama" icon={ChartLine}>

@@ -2,9 +2,9 @@
 import type { MockMetaAdPerformance } from "@/lib/panel/mock-data";
 
 export type CreativeSet = { key: string; name: string; spend: number; ads: MockMetaAdPerformance[] };
-export type CreativeCampaign = { key: string; name: string; spend: number; adCount: number; sets: CreativeSet[] };
+export type CreativeCampaign = { key: string; name: string; spend: number; adCount: number; sets: CreativeSet[]; traffic?: boolean };
 
-type CampaignRef = { campaign: string; campaignId?: string; effectiveStatus?: string };
+type CampaignRef = { campaign: string; campaignId?: string; effectiveStatus?: string; traffic?: boolean };
 
 const bySpend = (a: { spend: number }, b: { spend: number }) => b.spend - a.spend;
 
@@ -21,6 +21,8 @@ export function groupActiveCreatives(ads: MockMetaAdPerformance[], campaigns: Ca
     else stoppedNames.add(c.campaign);
   }
 
+  const traffic = new Set(campaigns.filter((c) => c.traffic).map((c) => c.campaignId || c.campaign));
+
   const groups = new Map<string, CreativeCampaign>();
   for (const ad of [...ads].sort(bySpend)) {
     if (ad.effectiveStatus !== "ACTIVE") continue;
@@ -29,7 +31,7 @@ export function groupActiveCreatives(ads: MockMetaAdPerformance[], campaigns: Ca
     const key = ad.campaignId || ad.campaignName;
     let group = groups.get(key);
     if (!group) {
-      group = { key, name: ad.campaignName || "Adsız kampanya", spend: 0, adCount: 0, sets: [] };
+      group = { key, name: ad.campaignName || "Adsız kampanya", spend: 0, adCount: 0, sets: [], traffic: traffic.has(key) };
       groups.set(key, group);
     }
     const setKey = ad.adsetId || ad.adsetName;

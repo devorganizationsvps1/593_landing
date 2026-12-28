@@ -28,6 +28,8 @@ export type StatusReason = {
   text: string;
   /** Ajans içi: ne yapılmalı (müşteri ekranında gösterilmez). */
   fix?: string;
+  /** Marka ekranındaki metin; null → yalnız ajans görür (kurulum işi). Yoksa `text`. */
+  clientText?: string | null;
 };
 
 export type ChannelStatus = {
@@ -151,6 +153,7 @@ function channelStatus(
             : cls === "setup"
               ? `${label} hesabı eşleştirilmemiş`
               : `${label} verisi güncellenemedi`,
+      clientText: hasData ? undefined : cls === "setup" ? null : `${label} verisi güncellenemedi`,
       fix:
         cls === "token"
           ? `Ayarlar → Entegrasyonlar’dan ${label} bağlantısını yeniden yetkilendirin.`
@@ -168,6 +171,7 @@ function channelStatus(
       text: hasData
         ? `${label} hesap ID eksik; kayıtlı veriler gösteriliyor`
         : `${label} hesabı bağlı değil`,
+      clientText: hasData ? `${label} verisi güncellenmiyor; kayıtlı veriler gösteriliyor` : null,
       fix: `Ayarlar’dan ${label} hesap ID’sini girin; bu marka ${label} kullanmıyorsa entegrasyonu kapatın.`,
     });
   }
@@ -252,6 +256,7 @@ function ga4Status(bundle: MockTenantBundle): ChannelStatus {
           : cls === "setup"
             ? "GA4 mülkü eşleştirilmemiş"
             : "GA4 verisi güncellenemedi",
+      clientText: cls === "setup" ? null : "Web sitesi verisi güncellenemedi",
       fix:
         cls === "token"
           ? "Ayarlar → Entegrasyonlar’dan Google bağlantısını yeniden yetkilendirin."
@@ -263,6 +268,7 @@ function ga4Status(bundle: MockTenantBundle): ChannelStatus {
     reasons.push({
       tone: "unknown",
       text: "GA4 mülkü bağlı değil",
+      clientText: null,
       fix: "Ayarlar’dan GA4 mülk ID’sini girin; kullanılmıyorsa GA4 entegrasyonunu kapatın.",
     });
   }
@@ -284,6 +290,7 @@ function gtmStatus(bundle: MockTenantBundle): ChannelStatus {
         cls === "rate"
           ? "GTM yapılandırması geçici olarak okunamıyor (API limiti)"
           : "GTM yapılandırması okunamadı",
+      clientText: null,
       fix:
         cls === "rate"
           ? "Geçici bir durum; bir sonraki senkronda kendiliğinden düzelir."
@@ -293,6 +300,7 @@ function gtmStatus(bundle: MockTenantBundle): ChannelStatus {
     reasons.push({
       tone: "unknown",
       text: "GTM konteyneri bağlı değil",
+      clientText: null,
       fix: "Ayarlar’dan GTM konteyner ID’sini girin; kullanılmıyorsa GTM entegrasyonunu kapatın.",
     });
   }
@@ -375,6 +383,11 @@ export function computeTenantStatus(
       pace,
     },
   };
+}
+
+/** Marka ekranı ve marka raporu: kurulum notları çıkar, reklam ve veri uyarıları kalır. */
+export function clientReasonTexts(reasons: StatusReason[]): string[] {
+  return [...new Set(reasons.map((r) => (r.clientText === undefined ? r.text : r.clientText)).filter((t) => t != null))];
 }
 
 /** Rozet için düz metin listesi. */

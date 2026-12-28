@@ -252,6 +252,60 @@ async function GtmConfigSection({
   );
 }
 
+const CLIENT_STATE: Record<string, { title: string; text: string; tone: "ok" | "warn" | "unknown" }> = {
+  pass: { title: "Ölçüm çalışıyor", text: "Sitenizdeki ölçüm etiketleri son testten geçti.", tone: "ok" },
+  partial: { title: "Ölçüm kısmen çalışıyor", text: "Son testte bazı adımlar geçti, bazıları geçmedi.", tone: "warn" },
+  fail: { title: "Ölçümde sorun var", text: "Son testte ölçüm etiketleri beklendiği gibi çalışmadı.", tone: "warn" },
+};
+
+/** Marka görünümü: teknik ayrıntı ve ham hata yok, testin sonucu olduğu gibi. */
+function ClientGtmSummary({ gtm, connected }: { gtm: MockGtmSnapshot; connected: boolean }) {
+  const state = CLIENT_STATE[gtm.siteVerified] ?? {
+    title: "Ölçüm henüz doğrulanmadı",
+    text: "Sitenizdeki ölçüm etiketlerinin test sonucu henüz yok.",
+    tone: "unknown" as const,
+  };
+  const scenarios = gtm.siteVerifyScenarios ?? [];
+  return (
+    <section className="space-y-4 rounded-2xl border border-panel-border bg-panel-surface p-5 shadow-panel">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h3 className="text-lg font-bold tracking-tight text-panel-fg">{state.title}</h3>
+          <p className="mt-1 text-sm text-panel-fg-secondary">{state.text}</p>
+        </div>
+        <StatusBadge
+          status={state.tone}
+          label={state.tone === "ok" ? "Çalışıyor" : state.tone === "warn" ? "Kontrol gerekli" : "Test edilmedi"}
+        />
+      </div>
+      <dl className="grid gap-3 text-sm sm:grid-cols-2">
+        <div className="rounded-xl bg-[var(--ads-soft)] px-4 py-3">
+          <dt className="text-[13px] text-zinc-600">Google Tag Manager</dt>
+          <dd className="mt-0.5 font-bold text-panel-fg">{connected ? "Panele bağlı" : "Henüz bağlı değil"}</dd>
+        </div>
+        <div className="rounded-xl bg-[var(--ads-soft)] px-4 py-3">
+          <dt className="text-[13px] text-zinc-600">Son test</dt>
+          <dd className="mt-0.5 font-bold text-panel-fg">
+            {gtm.siteVerifyCheckedAt ? formatDateTime(gtm.siteVerifyCheckedAt) : "—"}
+          </dd>
+        </div>
+      </dl>
+      {scenarios.length > 0 ? (
+        <ul className="divide-y divide-zinc-100 text-sm">
+          {scenarios.map((s) => (
+            <li key={s.id} className="flex items-center justify-between gap-3 py-2.5">
+              <span className="text-panel-fg">{s.label}</span>
+              <span className={`shrink-0 font-semibold ${s.ok ? "text-emerald-700" : "text-orange-800"}`}>
+                {s.ok ? "Çalışıyor" : "Kontrol gerekli"}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
+}
+
 export default async function GtmPage() {
   const h = await headers();
   const slug = h.get("x-tenant-slug")!;
@@ -264,6 +318,14 @@ export default async function GtmPage() {
   const gtmJob = syncJobs.find(
     (j) => j.service === "gtm" && (j.objective === "config" || !j.objective),
   );
+
+  if (!canVerify) {
+    return (
+      <BrandPage theme="gtm" period={false}>
+        <ClientGtmSummary gtm={mockGtm} connected={Boolean(resolveGtmApiRef(tenant) || resolveGtmPublicId(tenant))} />
+      </BrandPage>
+    );
+  }
 
   const siteStatus = mockGtm.siteVerified;
   const siteBadge =

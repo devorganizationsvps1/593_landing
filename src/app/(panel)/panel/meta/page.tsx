@@ -31,6 +31,7 @@ import {
 import { MetaCampaignHierarchy } from "@/components/panel/MetaCampaignHierarchy";
 import { formatLead, formatNumber, formatRate, formatTry } from "@/lib/panel/format";
 import { groupActiveCreatives } from "@/lib/panel/meta-creatives";
+import { readsAsTraffic, roasWithoutTraffic } from "@/lib/panel/meta-traffic";
 import { costPerLead, metaLeads } from "@/lib/panel/metrics/lead";
 
 const COUNTRY_TR: Record<string, string> = {
@@ -222,7 +223,7 @@ export default async function MetaPage({
   const h = await headers();
   const slug = h.get("x-tenant-slug")!;
   const sp = await searchParams;
-  const compareOn = sp.compare === "1";
+  const compareOn = sp.compare !== "0";
   const range = await resolvePanelDateRange(sp);
   const [bundle, budgetPlan] = await Promise.all([
     withMetaPeriodReach(
@@ -369,7 +370,11 @@ export default async function MetaPage({
     return c;
   });
 
-  const creativeGroups = groupActiveCreatives(bundle.metaAds, metaCurrent.campaigns);
+  const creativeGroups = groupActiveCreatives(
+    bundle.metaAds,
+    metaCurrent.campaigns.map((c) => ({ ...c, traffic: readsAsTraffic(c, ecommerce) })),
+  );
+  const salesRoas = ecommerce ? roasWithoutTraffic(metaCurrent.campaigns) : null;
 
   const totalMetaLeads = metaLeads({
     messages: cur.messages ?? 0,
@@ -456,6 +461,7 @@ export default async function MetaPage({
                     label: "Getiri (ROAS)",
                     value: cur.spend > 0 ? `${formatNumber(d.roas, 2)}x` : null,
                     delta: compareOn && cur.spend > 0 && prev.spend > 0 ? deltaPct(d.roas, dPrev.roas) : null,
+                    hint: salesRoas != null ? `Trafik reklamları hariç ${formatNumber(salesRoas, 2)}x` : undefined,
                   }
                 : {
                     label: "Lead maliyeti",
@@ -509,6 +515,7 @@ export default async function MetaPage({
                   <MetaCampaignHierarchy
                     campaigns={campaignsWithOutcomes.map((c) => ({
                       ...c,
+                      traffic: readsAsTraffic(c, ecommerce),
                       live: underActiveCampaign({ campaignId: c.campaignId, campaignName: c.campaign }),
                       prev: compareOn ? (prevByName.get(c.campaignId ?? c.campaign) ?? null) : null,
                     }))}

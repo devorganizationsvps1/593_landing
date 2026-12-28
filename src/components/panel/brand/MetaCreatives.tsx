@@ -82,7 +82,7 @@ export default function MetaCreatives({
                   </div>
                   <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
                     {s.ads.map((ad) => (
-                      <MetaAdCard key={ad.adId} ad={ad} currency={currency} ecommerce={ecommerce} />
+                      <MetaAdCard key={ad.adId} ad={ad} currency={currency} ecommerce={ecommerce} traffic={g.traffic} />
                     ))}
                   </ul>
                 </section>
