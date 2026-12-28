@@ -23,7 +23,7 @@ export async function GET(request: Request) {
   const h = await headers();
   const params = new URL(request.url).searchParams;
   const staff = h.get("x-panel-mode") === "staff";
-  if (!(staff ? insightsOpenToStaff(session.user.role) : insightsOpenToBrands())) return fail("Bulunamadı", 404);
+  if (!(staff ? insightsOpenToStaff(session.user) : insightsOpenToBrands())) return fail("Bulunamadı", 404);
   const slug = staff ? params.get("brand") : h.get("x-tenant-slug");
   if (!slug) return fail("Marka gerekli", 400);
   const allowed = staff

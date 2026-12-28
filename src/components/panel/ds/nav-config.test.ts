@@ -18,6 +18,8 @@ describe("staffNavLinks", () => {
     vi.stubEnv("NODE_ENV", "production");
     expect(hrefs(staffNavLinks("admin"))).toContain("/hesap-analizleri");
     for (const role of ["team", null]) expect(hrefs(staffNavLinks(role))).not.toContain("/hesap-analizleri");
+    expect(hrefs(staffNavLinks("team", { email: "sevde@593emarketing.com" }))).toContain("/hesap-analizleri");
+    expect(hrefs(staffNavLinks("team", { email: "kaan@593emarketing.com" }))).not.toContain("/hesap-analizleri");
   });
 
   it("shows account insights to a brand only when it has an account", () => {

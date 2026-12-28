@@ -141,7 +141,7 @@ export default async function PanelLayout({
       browserPath === "/takvim" ||
       browserPath.startsWith("/takvim/") ||
       browserPath === "/paylasimlar" ||
-      // Canlıda yalnız yöneticiye açık; sayfa kendisi denetler (bkz. social-insights/access.ts).
+      // Canlıda yönetici ve izinli ekip üyelerine açık; sayfa kendisi denetler (bkz. social-insights/access.ts).
       browserPath === "/hesap-analizleri" ||
       browserPath.startsWith("/hesap-analizleri/") ||
       browserPath === "/audit" ||
@@ -172,7 +172,7 @@ export default async function PanelLayout({
                 ? filterStaffNav(staffNavLinks(null), (l) =>
                     VIEW_ONLY_PATHS.includes(l.href),
                   )
-                : filterStaffNav(staffNavLinks(session.user.role), (l) => {
+                : filterStaffNav(staffNavLinks(session.user.role, session.user), (l) => {
                     if (l.href === "/performans") return adsPublish;
                     return true;
                   })

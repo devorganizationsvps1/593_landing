@@ -24,7 +24,7 @@ export default async function SocialInsightsPage() {
       </div>
     );
   }
-  if (!insightsOpenToStaff((await auth())?.user?.role)) notFound();
+  if (!insightsOpenToStaff((await auth())?.user)) notFound();
   const [{ brands, sample }, unconnected] = await Promise.all([loadInsights(), loadUnconnectedBrands()]);
   return (
     <div className="space-y-6">

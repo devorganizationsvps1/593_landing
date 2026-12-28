@@ -1,5 +1,5 @@
 /** Shared nav paths — no React components (safe for RSC → client props). */
-import { insightsOpenToStaff } from "@/lib/social-insights/access";
+import { insightsOpenToStaff, type InsightsUser } from "@/lib/social-insights/access";
 import { can, type Permission } from "@/lib/panel/permissions";
 
 export type PanelNavLink = {
@@ -9,7 +9,7 @@ export type PanelNavLink = {
   integration?: string;
   /** Yalnızca bu yetkiye sahip rollerde menüde görünür. */
   permission?: Permission;
-  /** Canlıda şimdilik yalnız yöneticinin menüsünde görünür (bkz. social-insights/access.ts). */
+  /** Canlıda yalnız yöneticinin ve izinli ekip üyelerinin menüsünde görünür (bkz. social-insights/access.ts). */
   insightsOnly?: boolean;
 };
 
@@ -102,8 +102,8 @@ function stripLinkMeta({ href, label }: PanelNavLink): PanelNavLink {
 }
 
 /** Role göre staff menüsü — yetki isteyen bağlantılar yetkisiz rolde hiç çıkmaz. */
-export function staffNavLinks(role: string | null | undefined): PanelNavItem[] {
-  const visible = (l: PanelNavLink) => (!l.permission || can(role, l.permission)) && (!l.insightsOnly || insightsOpenToStaff(role));
+export function staffNavLinks(role: string | null | undefined, user?: InsightsUser | null): PanelNavItem[] {
+  const visible = (l: PanelNavLink) => (!l.permission || can(role, l.permission)) && (!l.insightsOnly || insightsOpenToStaff({ ...user, role }));
   return filterStaffNav(STAFF_NAV_LINKS, visible).map((item) =>
     isPanelNavGroup(item)
       ? { ...item, children: item.children.map(stripLinkMeta) }

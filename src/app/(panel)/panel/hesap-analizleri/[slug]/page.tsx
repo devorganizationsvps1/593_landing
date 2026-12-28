@@ -9,7 +9,7 @@ import { loadInsights } from "@/lib/social-insights/load";
 
 /** Ajans portalında tek markanın hesapları. Marka panelinde 404. */
 export default async function BrandInsightsPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ platform?: string }> }) {
-  if ((await headers()).get("x-panel-mode") !== "staff" || !insightsOpenToStaff((await auth())?.user?.role)) notFound();
+  if ((await headers()).get("x-panel-mode") !== "staff" || !insightsOpenToStaff((await auth())?.user)) notFound();
   const [{ slug }, { platform }] = await Promise.all([params, searchParams]);
   const now = new Date().getTime();
   const { brands, sample } = await loadInsights(slug);
