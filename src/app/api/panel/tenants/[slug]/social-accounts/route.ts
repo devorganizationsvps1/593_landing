@@ -1,7 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/panel/audit";
-import { requirePermissionApi, requirePortalViewApi, resolveStaffUserId } from "@/lib/panel/staff-auth";
+import {
+  requirePermissionApi,
+  requirePortalViewApi,
+  requireSocialEditApi,
+  resolveStaffUserId,
+  socialScopeAllowsTenant,
+} from "@/lib/panel/staff-auth";
 import { isSocialPlatform } from "@/lib/social/formats";
 import { listMetaPages, listMetaPagesWithTokens, META_PUBLISH_SCOPES } from "@/lib/social/meta";
 import {
@@ -150,13 +156,19 @@ export async function POST(request: NextRequest, ctx: Ctx) {
 
 /** DELETE ?platform= — bağlantıyı kaldırır (bekleyen hedefler hata verir). */
 export async function DELETE(request: Request, ctx: Ctx) {
-  const { session, error } = await requirePermissionApi("brands.edit");
+  // Ajans her bağlantıyı; müşteri hesabı yalnızca kendi markasının TikTok bağlantısını kaldırır.
+  const { session, scope, error } = await requireSocialEditApi();
   if (error || !session) return error;
   const tenant = await tenantBySlug((await ctx.params).slug);
-  if (!tenant) return NextResponse.json({ error: "Marka bulunamadı" }, { status: 404 });
+  if (!tenant || !socialScopeAllowsTenant(scope, tenant.id)) {
+    return NextResponse.json({ error: "Marka bulunamadı" }, { status: 404 });
+  }
   const platform = new URL(request.url).searchParams.get("platform");
   if (!isSocialPlatform(platform)) {
     return NextResponse.json({ error: "Geçersiz platform" }, { status: 400 });
+  }
+  if (scope !== null && platform !== "tiktok") {
+    return NextResponse.json({ error: "Bu işlem için yetkiniz yok" }, { status: 403 });
   }
   const existing = await prisma.socialAccount.findUnique({
     where: { tenantId_platform: { tenantId: tenant.id, platform } },

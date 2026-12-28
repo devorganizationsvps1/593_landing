@@ -2,6 +2,7 @@ import { after, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/panel/audit";
 import {
+  clientSocialScope,
   requirePortalViewApi,
   requireSocialEditApi,
   socialOutOfScope,
@@ -32,10 +33,11 @@ type Ctx = { params: Promise<{ id: string }> };
 /** GET — içeriğin paylaşım durumu (bağlı hesaplar, medya, hedefler). */
 export async function GET(_request: Request, ctx: Ctx) {
   const { id } = await ctx.params;
-  // Denetçi hesabı yalnızca kendi markasının içeriğini okur.
+  // Müşteri hesabı yalnızca kendi markasının içeriğini okur.
   const viewer = await auth();
-  if (viewer?.user?.reviewer) {
-    if (!(await socialScopeAllowsPost(viewer.user.tenantIds, id))) return socialOutOfScope();
+  const memberScope = viewer?.user ? clientSocialScope(viewer.user) : null;
+  if (memberScope) {
+    if (!(await socialScopeAllowsPost(memberScope, id))) return socialOutOfScope();
   } else {
     const { error } = await requirePortalViewApi();
     if (error) return error;

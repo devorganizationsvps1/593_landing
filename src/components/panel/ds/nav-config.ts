@@ -133,11 +133,13 @@ export function filterStaffNav(
 }
 
 const TENANT_CALENDAR_LINK: PanelNavLink = { href: "/takvim", label: "Paylaşım takvimi" };
+/** Müşterinin kendi sosyal hesabını bağlayıp paylaşım yaptığı sayfa. */
+const TENANT_PUBLISHING_LINK: PanelNavLink = { href: "/paylasimlar", label: "Paylaşımlar" };
 
 /**
  * Markada kapatılan platformların sayfalarını menüden çıkarır; paylaşım
  * takvimi olan markalarda "Paylaşım takvimi", Instagram / YouTube hesabı bağlı
- * olanlarda "Hesap analizleri" bağlantısını ekler.
+ * olanlarda "Hesap analizleri" bağlantısını ekler. "Paylaşımlar" her markada vardır.
  */
 export function tenantNavLinks(
   disabled: readonly string[],
@@ -147,7 +149,7 @@ export function tenantNavLinks(
     (l) => !l.integration || !disabled.includes(l.integration),
   );
   if (opts.insights) links.push({ href: "/hesap-analizleri", label: "Hesap analizleri" });
-  return opts.calendar ? [...links, TENANT_CALENDAR_LINK] : links;
+  return [...links, ...(opts.calendar ? [TENANT_CALENDAR_LINK] : []), TENANT_PUBLISHING_LINK];
 }
 
 /** `/panel` rewrite önekini atar — tarayıcı yolu karşılaştırması için. */
@@ -198,6 +200,7 @@ const TENANT_PAGE_TITLES: Record<string, string> = {
   "/search-console": "SEO - GEO",
   "/takvim": "Paylaşım takvimi",
   "/hesap-analizleri": "Hesap analizleri",
+  "/paylasimlar": "Paylaşımlar",
 };
 
 export function tenantPageTitle(rawPath: string, brandName: string): string {

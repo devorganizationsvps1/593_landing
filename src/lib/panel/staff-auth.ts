@@ -90,9 +90,10 @@ export type SocialScope = string[] | null;
 /**
  * Paylaşım akışı (içerik, medya, yayın, hesap bağlama) için kapı.
  * - Ajans (`brands.edit`): tüm markalar, `scope: null`.
- * - Denetçi hesabı (`User.reviewer`, ör. TikTok uygulama incelemesi): yalnızca
+ * - Müşteri hesabı (marka üyesi; denetçi hesabı da bir müşteri hesabıdır): yalnızca
  *   üyesi olduğu markalar. Bu hesap başka hiçbir staff kapısından geçemez
  *   (oturumdaki rolü `client`), yani erişimi bu fonksiyonu çağıran rotalarla sınırlıdır.
+ *   Görüntüleyici hesabın üyeliği oturumda boştur, buradan geçemez.
  * Kapsamlı çağrıda her rota hedef markayı `socialScopeAllows*` ile doğrulamalıdır.
  */
 export async function requireSocialEditApi() {
@@ -108,10 +109,11 @@ export async function requireSocialEditApi() {
   if (isStaffRole(session.user.role) && can(session.user.role, "brands.edit")) {
     return { session, scope: null as SocialScope, userId: await resolveStaffUserId(session), error: null };
   }
-  if (session.user.reviewer && session.user.tenantIds.length > 0) {
+  const memberScope = clientSocialScope(session.user);
+  if (memberScope) {
     return {
       session,
-      scope: [...session.user.tenantIds] as SocialScope,
+      scope: memberScope as SocialScope,
       userId: session.user.id || null,
       error: null,
     };
@@ -122,6 +124,12 @@ export async function requireSocialEditApi() {
     userId: null,
     error: NextResponse.json({ error: "Bu işlem için yetkiniz yok" }, { status: 403 }),
   };
+}
+
+/** Müşteri hesabının paylaşım kapsamı (üyesi olduğu markalar); müşteri değilse ya da üyeliği yoksa null. */
+export function clientSocialScope(user: { role?: string | null; tenantIds?: string[] }): string[] | null {
+  if (user.role !== "client" || !user.tenantIds?.length) return null;
+  return [...user.tenantIds];
 }
 
 export function socialScopeAllowsTenant(scope: SocialScope, tenantId: string): boolean {

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
+import { resolvePanelHost } from "@/lib/panel/host";
 import { audit } from "@/lib/panel/audit";
 import { requireSocialEditApi, socialScopeAllowsTenant } from "@/lib/panel/staff-auth";
 import { SOCIAL_PLATFORM_LABEL } from "@/lib/social/formats";
@@ -8,7 +9,10 @@ import {
   OAUTH_NONCE_COOKIE,
   oauthBaseUrl,
   oauthRedirectUri,
+  peekState,
+  requestOrigin,
   saveOAuthAccount,
+  tenantOrigin,
 } from "@/lib/social/oauth";
 import { oauthProvider } from "@/lib/social/oauth-providers";
 
@@ -20,14 +24,28 @@ type Ctx = { params: Promise<{ platform: string }> };
 export async function GET(request: NextRequest, ctx: Ctx) {
   const { platform } = await ctx.params;
   const params = request.nextUrl.searchParams;
+
+  // Marka panelinden başlatılan bağlantı: platform sabit adrese (ajans alan adı) döner, ama oturum ve
+  // nonce çerezi markanın alan adındadır → istek oraya aktarılır. Hedef, imzalı state'teki slug'dan gelir.
+  const peek = peekState(params.get("state"));
+  if (peek?.o === "tenant") {
+    const here = resolvePanelHost(request.headers.get("x-forwarded-host") ?? request.headers.get("host"));
+    if (here.kind !== "tenant" || here.tenantSlug !== peek.t) {
+      const url = new URL(`/api/social/oauth/${encodeURIComponent(platform)}/callback`, tenantOrigin(peek.t, request));
+      url.search = request.nextUrl.search;
+      return NextResponse.redirect(url);
+    }
+  }
+
   const state = decodeState(params.get("state"), request.cookies.get(OAUTH_NONCE_COOKIE)?.value);
 
   const gate = await requireSocialEditApi();
-  // Denetçi hesabının marka sayfası yok: Paylaşımlar'a döner.
-  const scoped = gate.scope !== null;
+  // Müşteri hesabının marka sayfası yok: geldiği paneldeki Paylaşımlar'a döner.
+  const scoped = gate.scope !== null || peek?.o === "tenant";
   const finish = (opts: { ok?: string; error?: string }) => {
-    const path = state && !scoped ? `/brands/${encodeURIComponent(state.t)}` : "/paylasimlar";
-    const url = new URL(path, oauthBaseUrl(request));
+    const url = scoped
+      ? new URL("/paylasimlar", requestOrigin(request))
+      : new URL(state ? `/brands/${encodeURIComponent(state.t)}` : "/paylasimlar", oauthBaseUrl(request));
     if (opts.ok) url.searchParams.set("social", opts.ok);
     if (opts.error) url.searchParams.set("social_error", opts.error);
     if (!scoped) url.hash = "sosyal-hesaplar";

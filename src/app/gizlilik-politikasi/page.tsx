@@ -151,7 +151,7 @@ const sections: LegalSection[] = [
           amaçla kullanılır ve üçüncü kişilerle paylaşılmaz, satılmaz.
         </p>
         <p>
-          <strong>Erişimi geri alma:</strong>{" "}Bağlantıyı Panel&apos;deki marka sayfasından &ldquo;Bağlantıyı
+          <strong>Erişimi geri alma:</strong>{" "}Bağlantıyı Panel&apos;deki Paylaşımlar sayfasından (Hesaplar sekmesi) &ldquo;Bağlantıyı
           kaldır&rdquo; ile sonlandırabilirsiniz; bu işlem TikTok&apos;taki izni de geri alır ve saklanan anahtarlar
           silinir. İzni TikTok uygulamasında Ayarlar ve gizlilik → Güvenlik → İzinler bölümünden de kaldırabilirsiniz.
         </p>

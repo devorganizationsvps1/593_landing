@@ -13,6 +13,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { SocialAccount } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { openToken, sealToken } from "@/lib/crypto/token-box";
+import { rootDomain } from "@/lib/panel/host";
 import { publicBaseUrl } from "@/lib/social/media";
 import { SOCIAL_PLATFORM_LABEL, type SocialPlatformKey } from "@/lib/social/formats";
 import { PublishError } from "@/lib/social/types";
@@ -67,8 +68,10 @@ export type OAuthState = {
   t: string;
   /** "meta": tek Facebook girişiyle Facebook sayfası + Instagram (bkz. meta-oauth.ts). */
   p: SocialPlatformKey | "meta";
-  /** Başlatan staff kullanıcı id'si. */
+  /** Başlatan kullanıcı id'si. */
   u: string;
+  /** Marka panelinden başlatıldı: dönüş markanın alan adında tamamlanır. */
+  o?: "tenant";
   n: string;
   /** Bitiş (unix sn). */
   e: number;
@@ -95,9 +98,12 @@ export function encodeState(s: Omit<OAuthState, "e">): string {
   return `${payload}.${mac(payload)}`;
 }
 
-/** İmza, süre ve çerezdeki nonce doğrulanır; geçersizse null. */
-export function decodeState(raw: string | null, nonceCookie: string | null | undefined): OAuthState | null {
-  if (!raw || !nonceCookie) return null;
+/**
+ * Yalnızca imza ve süre doğrulanır (nonce çerezi yok). Sabit dönüş adresine
+ * gelen isteği markanın alan adına aktarmak için; hesap bağlamaya yetmez.
+ */
+export function peekState(raw: string | null): OAuthState | null {
+  if (!raw) return null;
   const [payload, sig] = raw.split(".");
   if (!payload || !sig) return null;
   const a = Buffer.from(mac(payload));
@@ -110,6 +116,14 @@ export function decodeState(raw: string | null, nonceCookie: string | null | und
     return null;
   }
   if (!s || typeof s.e !== "number" || s.e * 1000 < Date.now()) return null;
+  return s;
+}
+
+/** İmza, süre ve çerezdeki nonce doğrulanır; geçersizse null. */
+export function decodeState(raw: string | null, nonceCookie: string | null | undefined): OAuthState | null {
+  if (!nonceCookie) return null;
+  const s = peekState(raw);
+  if (!s) return null;
   const n1 = Buffer.from(String(s.n));
   const n2 = Buffer.from(nonceCookie);
   if (n1.length !== n2.length || !timingSafeEqual(n1, n2)) return null;
@@ -128,6 +142,21 @@ export function oauthBaseUrl(request: Request): string {
   if (process.env.NODE_ENV === "production") return publicBaseUrl();
   const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
   return host ? `http://${host}` : new URL(request.url).origin;
+}
+
+/** İsteğin geldiği panel kökü (marka ya da ajans alan adı) — kullanıcıyı geldiği panele döndürmek için. */
+export function requestOrigin(request: Request): string {
+  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  if (!host) return new URL(request.url).origin;
+  return `${process.env.NODE_ENV === "production" ? "https" : "http"}://${host}`;
+}
+
+/** Markanın panel kökü; geliştirmede `<slug>.localhost` (port istekten alınır). */
+export function tenantOrigin(slug: string, request: Request): string {
+  if (process.env.NODE_ENV === "production") return `https://${slug}.${rootDomain()}`;
+  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "";
+  const port = host.includes(":") ? `:${host.split(":")[1]}` : "";
+  return `http://${slug}.localhost${port}`;
 }
 
 /* ───────────────────────── hesap kaydı ───────────────────────── */

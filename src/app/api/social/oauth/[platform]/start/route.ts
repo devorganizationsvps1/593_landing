@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
+import { resolvePanelHost } from "@/lib/panel/host";
 import { requireSocialEditApi, socialScopeAllowsTenant } from "@/lib/panel/staff-auth";
 import {
   encodeState,
@@ -8,6 +9,7 @@ import {
   OAUTH_STATE_TTL_SEC,
   oauthBaseUrl,
   oauthRedirectUri,
+  requestOrigin,
 } from "@/lib/social/oauth";
 import { oauthProvider } from "@/lib/social/oauth-providers";
 
@@ -24,12 +26,12 @@ export async function GET(request: NextRequest, ctx: Ctx) {
   const slug = request.nextUrl.searchParams.get("tenant") ?? "";
   const { session, scope, userId, error } = await requireSocialEditApi();
   if (error || !session) return error;
-  // Denetçi hesabının marka sayfası yok: Paylaşımlar'a döner.
+  // Müşteri hesabının marka sayfası yok: geldiği paneldeki Paylaşımlar'a döner.
   const back = (msg: string) => {
-    const url = new URL(
-      slug && scope === null ? `/brands/${encodeURIComponent(slug)}` : "/paylasimlar",
-      oauthBaseUrl(request),
-    );
+    const url =
+      scope === null
+        ? new URL(slug ? `/brands/${encodeURIComponent(slug)}` : "/paylasimlar", oauthBaseUrl(request))
+        : new URL("/paylasimlar", requestOrigin(request));
     url.searchParams.set("social_error", msg);
     if (scope === null) url.hash = "sosyal-hesaplar";
     return NextResponse.redirect(url);
@@ -37,7 +39,7 @@ export async function GET(request: NextRequest, ctx: Ctx) {
 
   const provider = oauthProvider(platform);
   if (!provider) return back("Bu platform için bağlantı desteklenmiyor.");
-  // Denetçi hesabı yalnızca TikTok bağlar.
+  // Müşteri hesabı yalnızca TikTok bağlar.
   if (scope !== null && provider.platform !== "tiktok") return back("Bu platform için bağlantı desteklenmiyor.");
   if (!provider.configured()) return back(provider.configHint);
 
@@ -46,7 +48,18 @@ export async function GET(request: NextRequest, ctx: Ctx) {
   if (!userId) return back("Oturum kullanıcısı bulunamadı.");
 
   const nonce = newNonce();
-  const state = encodeState({ t: slug, p: provider.platform, u: userId, n: nonce });
+  // Marka panelinden başlatıldıysa platform sabit adrese döner, oradan markanın alan adına aktarılır
+  // (oturum ve nonce çerezi yalnızca o alan adında).
+  const here = resolvePanelHost(request.headers.get("x-forwarded-host") ?? request.headers.get("host"));
+  const fromTenant = here.kind === "tenant";
+  if (fromTenant && here.tenantSlug !== slug) return back("Marka bulunamadı.");
+  const state = encodeState({
+    t: slug,
+    p: provider.platform,
+    u: userId,
+    n: nonce,
+    ...(fromTenant ? { o: "tenant" as const } : {}),
+  });
   const res = NextResponse.redirect(
     provider.authorizeUrl({ state, redirectUri: oauthRedirectUri(provider.platform, request) }),
   );

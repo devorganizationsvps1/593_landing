@@ -1,7 +1,8 @@
 /**
  * Platform denetçisi hesabı (ör. TikTok uygulama incelemesi) ve demo markası.
- * Hesap ajans portalına (admin.*) girer ama yalnızca Paylaşımlar sayfasını ve
- * yalnızca demo markayı görür; gerçek müşteri verisine erişemez.
+ * Hesap bir müşteri hesabıdır: demo markanın panelinden (<slug>.*) girer, yalnızca
+ * demo markayı görür; gerçek müşteri verisine erişemez. (Ajans portalına da girebilir,
+ * orada yalnızca Paylaşımlar sayfasını görür.)
  *
  *   npx tsx scripts/create-reviewer.ts
  *   npx tsx scripts/create-reviewer.ts --email x@593emarketing.com --slug demo-marka --name "593 Demo"
@@ -98,7 +99,8 @@ async function main() {
   });
 
   console.log("\nDenetçi hesabı hazır (şifre yalnızca şimdi gösterilir):");
-  console.log(`  Giriş:   https://admin.${root}/login`);
+  // Denetçi müşteri gibi marka panelinden girer; alan adı Dokploy'da tanımlı olmalı.
+  console.log(`  Giriş:   https://${slug}.${root}/login`);
   console.log(`  E-posta: ${email}`);
   console.log(`  Şifre:   ${password}`);
 }

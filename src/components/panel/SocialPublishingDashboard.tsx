@@ -270,6 +270,28 @@ export default function SocialPublishingDashboard({
 
   const refresh = () => startRefresh(() => router.refresh());
 
+  /** Müşteri görünümü: kendi TikTok bağlantısını kaldırır (TikTok'taki izin de geri alınır). */
+  const disconnectTiktok = async (row: AccountMatrixRow) => {
+    if (!window.confirm("TikTok bağlantısı kaldırılsın mı? Bekleyen TikTok paylaşımları yapılamaz.")) return;
+    setBusy(`disconnect:${row.tenantId}`);
+    setError(null);
+    try {
+      const res = await fetch(
+        `/api/panel/tenants/${encodeURIComponent(row.tenantSlug)}/social-accounts?platform=tiktok`,
+        { method: "DELETE" },
+      );
+      if (!res.ok) {
+        const j = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(j.error || "Bağlantı kaldırılamadı");
+      }
+      refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Bağlantı kaldırılamadı");
+    } finally {
+      setBusy(null);
+    }
+  };
+
   // Paylaşım sürerken liste kendini yeniler.
   const inFlight = targets.some((t) => t.status === "publishing");
   useEffect(() => {
@@ -873,7 +895,9 @@ export default function SocialPublishingDashboard({
           total={listed.length}
           canEdit={canEdit}
           scoped={scoped}
+          busy={busy}
           onConnect={(row) => setConnectRows([row])}
+          onDisconnect={disconnectTiktok}
         />
       ) : days.length === 0 ? (
         <EmptyList tab={tab} filtered={hasActiveFilters} onClear={clearFilters} scoped={scoped} />
@@ -901,6 +925,7 @@ export default function SocialPublishingDashboard({
                       tab={tab}
                       now={now}
                       canEdit={canEdit}
+                      scoped={scoped}
                       busy={busy}
                       onRetry={retry}
                       onRemove={remove}
@@ -962,6 +987,7 @@ function PostRow({
   tab,
   now,
   canEdit,
+  scoped,
   busy,
   onRetry,
   onRemove,
@@ -970,6 +996,8 @@ function PostRow({
   onApprove,
   onOpen,
 }: {
+  /** Müşteri görünümü: marka sayfası bağlantısı yok. */
+  scoped: boolean;
   group: PostGroup;
   brandCover: string | null;
   tab: Tab;
@@ -1040,9 +1068,9 @@ function PostRow({
       <div className="min-w-0 flex-1">
         {/* marka — kartın ilk okunan bilgisi */}
         <Link
-          href={`/brands/${g.tenantSlug}#sosyal-hesaplar`}
+          href={scoped ? "/paylasimlar" : `/brands/${g.tenantSlug}#sosyal-hesaplar`}
           className="group/brand inline-flex max-w-full items-center gap-2 rounded-full py-0.5 pr-2"
-          title={`${g.tenantName} — marka sayfası`}
+          title={scoped ? g.tenantName : `${g.tenantName} — marka sayfası`}
         >
           <Avatar
             src={brandCover}
@@ -1293,7 +1321,9 @@ function EmptyList({
   const text = filtered
     ? "Bu filtrelerle eşleşen paylaşım yok."
     : tab === "upcoming"
-      ? "Sırada paylaşım yok. “Yeni paylaşım” ile planlayın ya da takvimdeki içerikleri bağlayın."
+      ? scoped
+        ? "Sırada paylaşım yok. “Yeni paylaşım” ile planlayın."
+        : "Sırada paylaşım yok. “Yeni paylaşım” ile planlayın ya da takvimdeki içerikleri bağlayın."
       : tab === "published"
         ? "Son 30 günde paylaşım yok."
         : tab === "overdue"
@@ -1365,12 +1395,17 @@ function AccountsTable({
   total,
   canEdit,
   scoped,
+  busy,
   onConnect,
+  onDisconnect,
 }: {
   rows: AccountMatrixRow[];
   total: number;
   canEdit: boolean;
   scoped: boolean;
+  busy: string | null;
+  /** Müşteri görünümünde bağlı TikTok hesabının altındaki "Bağlantıyı kaldır". */
+  onDisconnect: (row: AccountMatrixRow) => void;
   /** Satırdaki "Bağla": bağlama penceresini yalnızca bu markayla açar. */
   onConnect: (row: AccountMatrixRow) => void;
 }) {
@@ -1431,7 +1466,7 @@ function AccountsTable({
           </thead>
           <tbody>
             {rows.map((m) => {
-              const brandHref = `/brands/${m.tenantSlug}#sosyal-hesaplar`;
+              const brandHref = scoped ? "/paylasimlar" : `/brands/${m.tenantSlug}#sosyal-hesaplar`;
               // "Bağla" düğmesi Meta bağlama penceresini açar; YouTube / TikTok hücreden bağlanır.
               const linked = Boolean(m.accounts.instagram || m.accounts.facebook);
               const hasError = ACCOUNT_PLATFORMS.some((p) => m.accounts[p]?.lastError);
@@ -1522,6 +1557,16 @@ function AccountsTable({
                             {body}
                           </span>
                         )}
+                        {scoped && canEdit && p === "tiktok" ? (
+                          <button
+                            type="button"
+                            onClick={() => onDisconnect(m)}
+                            disabled={busy === `disconnect:${m.tenantId}`}
+                            className="mt-1 block text-[11px] font-medium text-zinc-500 hover:text-rose-700 hover:underline disabled:opacity-50"
+                          >
+                            Bağlantıyı kaldır
+                          </button>
+                        ) : null}
                       </td>
                     );
                   })}

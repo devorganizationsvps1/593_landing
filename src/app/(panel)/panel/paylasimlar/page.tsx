@@ -1,10 +1,12 @@
 import { headers } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
 import SocialPublishingDashboard from "@/components/panel/SocialPublishingDashboard";
 import { istanbulDayKey } from "@/lib/panel/client-calendar";
 import { isStaffRole } from "@/lib/panel/host";
 import { can } from "@/lib/panel/permissions";
+import { resolvePanelTenant } from "@/lib/panel/data";
+import { clientSocialScope } from "@/lib/panel/staff-auth";
 import {
   listSocialTargets,
   loadAccountMatrix,
@@ -22,16 +24,30 @@ export default async function SocialPublishingPage({
 }) {
   const session = await auth();
   if (!session?.user) redirect("/login");
-  // Denetçi hesabı: yalnızca üyesi olduğu markalar, sistem durumu gösterilmez.
-  const reviewer = session.user.reviewer && session.user.tenantIds.length > 0;
-  if (!isStaffRole(session.user.role) && !reviewer) redirect("/");
   const h = await headers();
-  if (h.get("x-panel-mode") !== "staff") redirect("/login?error=AccessDenied");
-
+  const mode = h.get("x-panel-mode");
   const now = new Date();
 
-  if (reviewer) {
-    const ids = session.user.tenantIds;
+  // Müşteri hesabı: yalnızca kendi markası, sistem durumu gösterilmez.
+  // Marka panelinde marka host'tan gelir (üyelik layout'ta da doğrulanır);
+  // denetçi hesabı ajans portalında üyesi olduğu markaları görür.
+  const memberScope = clientSocialScope(session.user);
+  let ids: string[] | null = null;
+  if (mode === "tenant") {
+    const slug = h.get("x-tenant-slug");
+    const tenant = slug ? await resolvePanelTenant(slug) : null;
+    if (!tenant) notFound();
+    if (!memberScope?.includes(tenant.id)) redirect("/");
+    ids = [tenant.id];
+  } else if (mode === "staff") {
+    const reviewer = session.user.reviewer && memberScope;
+    if (!isStaffRole(session.user.role) && !reviewer) redirect("/");
+    if (reviewer) ids = memberScope;
+  } else {
+    redirect("/login?error=AccessDenied");
+  }
+
+  if (ids) {
     const [counts, targets, matrix, sp] = await Promise.all([
       loadSocialCounts(ids),
       listSocialTargets(ids),
