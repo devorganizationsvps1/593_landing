@@ -21,7 +21,7 @@ const sections: LegalSection[] = [
         </p>
         <p>
           6698 sayılı Kişisel Verilerin Korunması Kanunu (&ldquo;KVKK&rdquo;) kapsamında veri sorumlusu 593
-          E-Marketing&apos;tir. Adres: Ömer Avni, İnebolu Sk. No:51, 34427 Beyoğlu/İstanbul · E-posta:{" "}
+          E-Marketing&apos;tir. Adres: Karagümrük Mah., Sarmaşık Sok. No:32 D:2, Fatih/İstanbul · E-posta:{" "}
           <a href="mailto:info@593emarketing.com">info@593emarketing.com</a>
         </p>
       </>
@@ -273,7 +273,7 @@ export default function GizlilikPolitikasiPage() {
   return (
     <LegalPage
       title="Gizlilik Politikası"
-      updated="27 Kasım 2026"
+      updated="30 Aralık 2026"
       intro={
         <p>
           Kişisel verilerinizi ve markalarımızın bize emanet ettiği hesap erişimlerini yalnızca hizmeti sunmak için,

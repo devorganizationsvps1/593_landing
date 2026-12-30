@@ -143,8 +143,8 @@ const sections: LegalSection[] = [
       <p>
         Bu şartları gerektiğinde güncelleyebiliriz; güncel sürüm bu sayfada yayımlanır. Bu şartlar Türkiye Cumhuriyeti
         hukukuna tabidir; uyuşmazlıklarda İstanbul mahkemeleri ve icra daireleri yetkilidir. Sorularınız için{" "}
-        <a href="mailto:info@593emarketing.com">info@593emarketing.com</a>{" "}· Ömer Avni, İnebolu Sk. No:51, 34427
-        Beyoğlu/İstanbul.
+        <a href="mailto:info@593emarketing.com">info@593emarketing.com</a>{" "}· Karagümrük Mah., Sarmaşık Sok. No:32
+        D:2, Fatih/İstanbul.
       </p>
     ),
   },
@@ -154,7 +154,7 @@ export default function KullanimSartlariPage() {
   return (
     <LegalPage
       title="Kullanım Şartları"
-      updated="27 Kasım 2026"
+      updated="30 Aralık 2026"
       intro={
         <p>
           593 E-Marketing web sitesini ve müşteri panelini kullanırken geçerli olan kurallar. Kısaca: hesabınızı

@@ -33,7 +33,7 @@ export const positions: Position[] = [
     department: "Reklam Hizmetleri",
     employment: "Tam zamanlı",
     workModel: "Hibrit · 3 gün ofis, 2 gün uzaktan",
-    location: "Beyoğlu, İstanbul",
+    location: "Fatih, İstanbul",
     intro:
       "593 E-Marketing olarak farklı sektörlerde hizmet verdiğimiz markaların reklam süreçlerini yönetecek, teknik kuruluma ve düzenli iş takibine hâkim, en az 3 yıl deneyimli bir Performans Pazarlama Uzmanı arıyoruz. Stratejiyi birlikte oluşturacağımız; kurulum, günlük kontrol, optimizasyon ve raporlama süreçlerini sorumluluk alarak yürütebilecek bir ekip arkadaşıyla çalışmak istiyoruz.",
     skills: [

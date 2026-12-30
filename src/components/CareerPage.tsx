@@ -18,7 +18,7 @@ const principles = [
   },
   {
     title: "Hibrit düzen",
-    text: "Haftanın 3 günü Beyoğlu’ndaki ofisimizde birlikte, 2 günü uzaktan çalışıyoruz.",
+    text: "Haftanın 3 günü Fatih’teki ofisimizde birlikte, 2 günü uzaktan çalışıyoruz.",
   },
   {
     title: "Sorumluluk alan ekip",

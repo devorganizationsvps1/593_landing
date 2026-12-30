@@ -2,9 +2,9 @@ import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
 
-/** Ajans ofisi — Beyoğlu/İstanbul. */
-const LAT = 41.0369;
-const LON = 28.985;
+/** Ajans ofisi — Karagümrük, Fatih/İstanbul. */
+const LAT = 41.0269;
+const LON = 28.9374;
 const CITY = "İstanbul";
 /** Open-Meteo anahtarsızdır; 10 dk bellek önbelleği ile yük düşük tutulur. */
 const TTL_MS = 10 * 60 * 1000;

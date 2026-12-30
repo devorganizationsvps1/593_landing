@@ -10,6 +10,7 @@ const pageLinks = [
   { label: "Ana Sayfa", href: "/" },
   { label: "Hakkımızda", href: "/hakkimizda" },
   { label: "Hizmetler", href: "/hizmetlerimiz" },
+  { label: "Siteler", href: "/siteler" },
   { label: "Kariyer", href: "/kariyer" },
 ];
 
@@ -129,14 +130,14 @@ export default function SiteFooter() {
             <ul className="mt-2 space-y-0 text-[14px] text-[#f4f1ea]/75 sm:mt-4 lg:space-y-3">
               <li className="flex min-h-11 items-center leading-snug lg:min-h-0">
                 <a
-                  href="https://maps.google.com/?q=%C3%96mer+Avni,+%C4%B0nebolu+Sk.+No:51,+34427+Beyo%C4%9Flu/%C4%B0stanbul"
+                  href="https://maps.google.com/?q=Karag%C3%BCmr%C3%BCk+Mah.,+Sarma%C5%9F%C4%B1k+Sok.+No:32,+Fatih/%C4%B0stanbul"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="transition hover:text-[#f4f1ea]"
                 >
-                  Ömer Avni, İnebolu Sk. No:51,
+                  Karagümrük Mah., Sarmaşık Sok.
                   <br />
-                  34427 Beyoğlu/İstanbul
+                  No:32 D:2, Fatih/İstanbul
                 </a>
               </li>
               <li>
