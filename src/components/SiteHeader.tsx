@@ -109,6 +109,12 @@ export default function SiteHeader({
               <OutArrow className="size-3 text-current" />
             </Link>
             <Link
+              href="/siteler"
+              className="inline-flex min-h-11 items-center text-[11px] font-semibold uppercase tracking-[0.14em] text-[#f4f1ea]/70 transition hover:text-[#e91825] lg:min-h-0 lg:pb-0.5"
+            >
+              Siteler
+            </Link>
+            <Link
               href="/kariyer"
               className="inline-flex min-h-11 items-center text-[11px] font-semibold uppercase tracking-[0.14em] text-[#f4f1ea]/70 transition hover:text-[#e91825] lg:min-h-0 lg:pb-0.5"
             >
@@ -180,6 +186,7 @@ export default function SiteHeader({
             <ul>
               {[
                 { label: "Hizmetler", href: "/hizmetlerimiz" },
+                { label: "Siteler", href: "/siteler" },
                 { label: "Kariyer", href: "/kariyer" },
               ].map((item) => (
                 <li key={item.href}>

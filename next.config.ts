@@ -7,7 +7,7 @@ const permanentRedirects: Array<{
   { source: "/ekibimiz", destination: "/hakkimizda" },
   { source: "/iletisim", destination: "/" },
   { source: "/blog", destination: "/" },
-  { source: "/projeler", destination: "/" },
+  { source: "/projeler", destination: "/siteler" },
   { source: "/hizmetler", destination: "/hizmetlerimiz" },
   { source: "/about", destination: "/hakkimizda" },
   { source: "/contact", destination: "/" },
@@ -39,9 +39,9 @@ const permanentRedirects: Array<{
     destination: "https://infofluencer.co/tr",
   },
 
-  { source: "/portfolio/:slug*", destination: "/" },
+  { source: "/portfolio/:slug*", destination: "/siteler" },
   { source: "/blog/:slug*", destination: "/" },
-  { source: "/projeler/:slug*", destination: "/" },
+  { source: "/projeler/:slug*", destination: "/siteler" },
   { source: "/service/:slug*", destination: "/hizmetlerimiz" },
 ];
 

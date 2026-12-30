@@ -10,6 +10,7 @@ import SiteFooter from "./SiteFooter";
 import MobileActionDock from "./MobileActionDock";
 import OutArrow from "./OutArrow";
 import ContactTrigger from "./ContactTrigger";
+import BuiltSitesShowcase from "./BuiltSitesShowcase";
 import { infofluencerService, services } from "@/data/services";
 
 const LogoOrb = dynamic(() => import("./LogoOrb"), {
@@ -414,6 +415,8 @@ export default function OffbrandHome() {
         if (!el) continue;
         el.style.opacity = "";
         el.style.transform = "";
+        el.style.visibility = "";
+        el.style.pointerEvents = "";
       }
     };
 
@@ -511,8 +514,11 @@ export default function OffbrandHome() {
         const yOrbGone = yOrbShrink + h * 1.45;
         const yInfoIn = Math.max(yOrbGone + 1, infoTop + h * 0.2);
         const yInfoPeak = Math.max(yInfoIn + 1, infoTop + infoH * 0.48);
-        const yClose = Math.max(yInfoPeak + h * 0.15, closeTop - h * 1.55);
-        const yCloseArrive = yClose + h * 1.35;
+        // The sites showcase sits between Infofluencer and the testimonials, so
+        // the stage closes against its own section and the orb waits for close.
+        const yInfoEnd = Math.max(yInfoPeak + h * 0.15, infoTop + infoH - h * 0.7);
+        const yClose = Math.max(yInfoEnd, closeTop - h * 1.05);
+        const yCloseArrive = yClose + h * 0.95;
         const yBrands = Math.max(yCloseArrive + 1, brandsTop - h * 0.65);
         const yBrandsArrive = Math.max(yBrands + 1, brandsTop - h * 0.2);
 
@@ -558,7 +564,7 @@ export default function OffbrandHome() {
           fade = 1;
           reveal = 1;
           orbVis = 0;
-          const span = Math.max(1, yClose - yOrbGone);
+          const span = Math.max(1, yInfoEnd - yOrbGone);
           const p = clamp01((sy - yOrbGone) / span);
           // 0–0.18 enter · 0.18–0.38 logo lifts · 0.34–0.58 gallery · hold · out
           if (p < 0.18) {
@@ -779,8 +785,13 @@ export default function OffbrandHome() {
           }
         }
 
-        el.style.opacity = String(opacity * hide);
+        const shown = opacity * hide;
+        el.style.opacity = String(shown);
         el.style.transform = `translate3d(${slideX}px, -50%, 0)`;
+        // The cards are stacked links: only the one on show may take the click
+        // or the keyboard focus.
+        el.style.visibility = shown > 0.01 ? "visible" : "hidden";
+        el.style.pointerEvents = shown > 0.5 ? "auto" : "none";
       });
 
       // Fade heading with the last service card, not after orb exit.
@@ -1023,28 +1034,33 @@ export default function OffbrandHome() {
           <article
             key={service.title}
             data-service-card
-            className="absolute inset-x-6 top-[52%] w-[calc(100%-3rem)] opacity-0 will-change-transform lg:inset-x-10 lg:w-[calc(100%-5rem)]"
+            className="invisible absolute inset-x-6 top-[52%] w-[calc(100%-3rem)] opacity-0 will-change-transform lg:inset-x-10 lg:w-[calc(100%-5rem)]"
           >
-            <div
-              data-card-visual
-              className="relative h-[min(56vh,32rem)] w-full overflow-hidden rounded-[1.75rem] bg-[#111]"
+            <Link
+              href={`/hizmetlerimiz/${service.slug}`}
+              className="group block rounded-[1.75rem] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e91825]"
             >
-              <Image
-                src={service.image}
-                alt={service.title}
-                fill
-                sizes="50vw"
-                className="origin-center object-cover will-change-transform"
-              />
-            </div>
-            <div data-card-caption className="mt-5 w-full text-left">
-              <h3 className="font-display text-[clamp(1.35rem,2.2vw,1.9rem)] font-bold tracking-[-0.04em] text-[#f4f1ea]">
-                {service.title}
-              </h3>
-              <p className="mt-2 w-full text-[15px] leading-7 text-white/50">
-                {service.line}
-              </p>
-            </div>
+              <div
+                data-card-visual
+                className="relative h-[min(56vh,32rem)] w-full overflow-hidden rounded-[1.75rem] bg-[#111]"
+              >
+                <Image
+                  src={service.image}
+                  alt={service.title}
+                  fill
+                  sizes="50vw"
+                  className="origin-center object-cover transition-transform duration-500 will-change-transform group-hover:scale-[1.03] motion-reduce:transition-none"
+                />
+              </div>
+              <div data-card-caption className="mt-5 w-full text-left">
+                <h3 className="font-display text-[clamp(1.35rem,2.2vw,1.9rem)] font-bold tracking-[-0.04em] text-[#f4f1ea] transition-colors group-hover:text-[#e91825]">
+                  {service.title}
+                </h3>
+                <p className="mt-2 w-full text-[15px] leading-7 text-white/50">
+                  {service.line}
+                </p>
+              </div>
+            </Link>
           </article>
         ))}
       </div>
@@ -1165,7 +1181,14 @@ export default function OffbrandHome() {
                     <span>{String(services.length).padStart(2, "0")}</span>
                   </div>
 
-                  <div className="relative mt-4 w-full shrink-0 overflow-hidden rounded-[1.5rem] bg-[#111]">
+                  {/* Same target as the title link below, so it stays out of the
+                      tab order and the accessibility tree. */}
+                  <Link
+                    href={`/hizmetlerimiz/${service.slug}`}
+                    aria-hidden
+                    tabIndex={-1}
+                    className="relative mt-4 block w-full shrink-0 overflow-hidden rounded-[1.5rem] bg-[#111]"
+                  >
                     <Image
                       src={service.imageMobile ?? service.image}
                       alt={service.title}
@@ -1175,7 +1198,7 @@ export default function OffbrandHome() {
                       className="h-auto w-full"
                       priority={i === 0}
                     />
-                  </div>
+                  </Link>
 
                   <Link
                     href={`/hizmetlerimiz/${service.slug}`}
@@ -1293,6 +1316,13 @@ export default function OffbrandHome() {
           </div>
         </div>
       </section>
+
+      {/* Opaque and above the orb, which regrows behind it for the quotes. */}
+      <BuiltSitesShowcase className="z-10 bg-[#141111]" />
+      {/* Eased falloff below the section, so its edge never slices the orb. */}
+      <div aria-hidden className="pointer-events-none relative z-10 h-0">
+        <div className="absolute inset-x-0 -top-px h-56 bg-[linear-gradient(to_bottom,#141111_0%,rgba(20,17,17,0.92)_18%,rgba(20,17,17,0.7)_38%,rgba(20,17,17,0.38)_60%,rgba(20,17,17,0.12)_82%,transparent_100%)] md:h-[min(60vh,26rem)]" />
+      </div>
 
       <section
         ref={closeRef}
