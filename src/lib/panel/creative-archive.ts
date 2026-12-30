@@ -52,7 +52,7 @@ export function isMetaMediaUrl(url: string): boolean {
   }
 }
 
-async function downloadWebp(urls: string[]): Promise<{ webp: Buffer } | { reason: string }> {
+export async function downloadWebp(urls: string[]): Promise<{ webp: Buffer } | { reason: string }> {
   let reason = "Meta görsel bağlantısı vermedi";
   for (const url of urls) {
     if (!isMetaMediaUrl(url)) {

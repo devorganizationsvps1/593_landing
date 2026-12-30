@@ -5,22 +5,29 @@
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import fontkit from "@pdf-lib/fontkit";
-import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import { rgb, type PDFDocument, type PDFFont, type PDFPage } from "pdf-lib";
 import { prisma } from "@/lib/db";
 import { addDaysYmd, istanbulYmd, subMonthsYmd, ymdToUtcDate } from "@/lib/date/tr";
 import { loadBrandBudgetPlan } from "@/lib/panel/brand-budget";
 import { getTenantBundle } from "@/lib/panel/data";
 import { sendEmail } from "@/lib/panel/notify";
 import { buildPresentation } from "@/lib/panel/presentation";
-import { loadTenantStatus, planInputFromBudget } from "@/lib/panel/tenant-status";
-import { derivedMetrics } from "@/lib/panel/mock-data";
+import { loadAdImages, loadGoogleTypes, loadReportSnapshot, unusedChannels } from "@/lib/panel/report/load";
+import { buildReportData } from "@/lib/panel/report/model";
+import { renderReport } from "@/lib/panel/report/pdf";
+import { loadTenantStatus } from "@/lib/panel/tenant-status";
 
 const FONT_PATH = path.join(process.cwd(), "src/assets/fonts/Geist-Regular.ttf");
+const BOLD_FONT_PATH = path.join(process.cwd(), "src/assets/fonts/Geist-Bold.ttf");
 let fontBytes: Promise<Buffer> | null = null;
 export function loadFont(): Promise<Buffer> {
   fontBytes ??= readFile(FONT_PATH);
   return fontBytes;
+}
+let boldBytes: Promise<Buffer> | null = null;
+function loadBoldFont(): Promise<Buffer> {
+  boldBytes ??= readFile(BOLD_FONT_PATH);
+  return boldBytes;
 }
 
 function money(v: number, currency: string): string {
@@ -145,85 +152,35 @@ export class Writer {
 export async function buildBrandReport(input: BrandReportInput): Promise<BrandReportBuilt> {
   const bundle = await getTenantBundle(input.slug, { from: input.from, to: input.to });
   if (!bundle) throw new Error(`Marka bulunamadı: ${input.slug}`);
-  const plan = await loadBrandBudgetPlan(input.slug, { from: input.from, to: input.to });
-  const status = await loadTenantStatus(bundle, plan);
+  const status = await loadTenantStatus(bundle, await loadBrandBudgetPlan(input.slug, { from: input.from, to: input.to }));
   const model = buildPresentation(bundle, `${ymdTr(input.from)} – ${ymdTr(input.to)}`, status);
   const cur = bundle.tenant.currency;
   const lead = model.tenantType !== "ecommerce";
   const resultLabel = lead ? "Lead" : "Satış";
-  const planInput = planInputFromBudget(plan);
-
-  const doc = await PDFDocument.create();
-  doc.registerFontkit(fontkit);
-  const font = await doc.embedFont(await loadFont(), { subset: true });
-  doc.setTitle(`${model.brand} — performans raporu ${input.from} – ${input.to}`);
-  doc.setCreator("593 E-Marketing Panel");
-  const w = new Writer(doc, font);
-
-  w.text("593 E-Marketing", 11, rgb(0.914, 0.094, 0.145));
-  w.gap(8);
-  w.text(`${model.brand} — Performans Raporu`, 20);
-  w.text(`${ymdTr(input.from)} – ${ymdTr(input.to)} · ${model.typeLabel}`, 10, rgb(0.45, 0.45, 0.5));
-  w.gap(4);
-
-  if (input.comment.trim()) {
-    w.heading("Ajans yorumu");
-    for (const para of input.comment.trim().split(/\n{2,}/)) w.text(para, 10.5, rgb(0.15, 0.15, 0.18));
-  }
-
-  // Özet bölümü PDF'te yok (müşteri isteği); cpl yalnızca e-posta metninde kullanılır.
   const cpl = model.totalConv > 0 ? model.totalSpend / model.totalConv : null;
 
-  if (planInput && planInput.planned != null && planInput.planned > 0) {
-    w.heading("Bütçe");
-    const spent = planInput.spent;
-    w.kv("Planlanan", money(planInput.planned, cur));
-    w.kv("Harcanan", money(spent, cur));
-    w.kv("Kalan", money(Math.max(0, planInput.planned - spent), cur));
-    w.gap(4);
-    w.bar("Harcanan / plan", `%${Math.round((spent / planInput.planned) * 100)}`, spent / planInput.planned);
-  }
-
-  w.heading("Kanallar");
-  const maxSpend = Math.max(model.meta.spend, model.google.spend, 1);
-  for (const ch of [model.meta, model.google]) {
-    if (ch.status === "unknown") {
-      w.text(`${ch.label}: veri alınamadı${ch.reasons.length ? ` — ${ch.reasons[0]}` : ""}`, 10, rgb(0.45, 0.45, 0.5));
-      continue;
-    }
-    const d = derivedMetrics({ campaign: ch.label, spend: ch.spend, impr: ch.impr, clicks: ch.clicks, conv: ch.conv, convValue: ch.convValue ?? 0 });
-    w.bar(`${ch.label} · harcama`, money(ch.spend, cur), ch.spend / maxSpend, ch.id === "meta" ? rgb(0.03, 0.4, 1) : rgb(0.89, 0.45, 0));
-    w.text(
-      `${resultLabel}: ${num(ch.conv, 1)} · ${lead ? "Lead" : "Satış"} maliyeti: ${ch.conv > 0 ? money(d.cpa, cur) : "—"} · Tıklama: ${num(ch.clicks)} · CTR: %${num(d.ctr, 2)}${ch.reach != null ? ` · Erişim: ${num(ch.reach)}` : ""}`,
-      9,
-      rgb(0.3, 0.3, 0.33),
-      0,
-    );
-    w.gap(4);
-  }
-
-  const campaigns = [...model.meta.campaigns, ...model.google.campaigns]
-    .filter((c) => c.spend > 0)
-    .sort((a, b) => b.spend - a.spend)
-    .slice(0, 8);
-  if (campaigns.length) {
-    w.heading("Kampanyalar (harcamaya göre)");
-    const top = campaigns[0]!.spend;
-    for (const c of campaigns) {
-      const d = derivedMetrics(c);
-      w.bar(c.campaign, `${money(c.spend, cur)} · ${num(c.conv, 1)} ${resultLabel.toLowerCase()}${c.conv > 0 ? ` · ${money(d.cpa, cur)}` : ""}`, c.spend / top);
-    }
-  }
-
-  if (model.healthReasons.length) {
-    w.heading("Dikkat");
-    for (const r of model.healthReasons) w.text(`• ${r}`, 10);
-  }
-
-  w.gap(16);
-  w.text(`Rapor ${ymdTr(istanbulYmd())} tarihinde panelden üretildi. Rakamlar Meta ve Google Ads API verisidir.`, 8, rgb(0.55, 0.55, 0.6));
-
-  const pdf = await doc.save();
+  // Uyarı ve bütçe planı rapora girmez (kullanıcı isteği); ikisi de panelde görünür.
+  const [snapshot, googleTypes] = await Promise.all([
+    loadReportSnapshot(bundle.tenant.slug, input.from, input.to),
+    loadGoogleTypes(bundle.tenant, input.from, input.to),
+  ]);
+  const data = buildReportData({
+    model,
+    from: input.from,
+    to: input.to,
+    metaCampaigns: bundle.metaCurrent.campaigns,
+    googleCampaigns: bundle.current.campaigns,
+    snapshot,
+    googleTypes,
+    comment: input.comment,
+    unusedChannels: unusedChannels(bundle.tenant),
+  });
+  const [regular, bold, images] = await Promise.all([
+    loadFont(),
+    loadBoldFont(),
+    loadAdImages(bundle.tenant.id, data.ads.map((a) => a.imageUrl)),
+  ]);
+  const pdf = await renderReport(data, { regular, bold }, images);
   const summaryText = [
     `${model.brand} — ${ymdTr(input.from)} – ${ymdTr(input.to)}`,
     `Toplam harcama: ${money(model.totalSpend, cur)}${pct(model.totalSpend, model.prev.spend)}`,
