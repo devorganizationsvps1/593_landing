@@ -109,6 +109,8 @@ type TenantOpt = {
   coverUrl?: string | null;
   /** Hiç içerik planlanmış mı — yoksa kenar çubuğunda gizlenir. */
   hasContent?: boolean;
+  /** Ajans takvimindeki marka sırası — marka panelinde aynı renk çıksın diye. */
+  colorIndex?: number;
 };
 type BrandMedia = ReturnType<typeof resolveBrandCover>;
 type StaffOpt = { id: string; label: string; teams: string[]; avatarUrl?: string | null };
@@ -258,7 +260,19 @@ const UNDO_LIMIT = 30;
 const UNDO_TOAST_MS = 7000;
 
 const INVALID_DATE_ERROR = "Geçerli bir paylaşım tarihi girin";
+/** Açık takvim, diğer paneldeki değişiklikleri bu aralıkla alır. */
+const LIVE_REFRESH_MS = 10_000;
 const NETWORK_ERROR = "Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.";
+
+/** Dönemin içerikleri; sunucu hata dönerse null. */
+async function fetchPosts(from: Date, to: Date, clientView: boolean): Promise<SerializedPost[] | null> {
+  const q = new URLSearchParams({ from: from.toISOString(), to: to.toISOString() });
+  const res = await fetch(`${clientView ? "/api/panel/client-calendar" : "/api/panel/content-posts"}?${q}`, {
+    cache: "no-store",
+  });
+  const j = (await res.json().catch(() => null)) as { posts?: SerializedPost[] } | null;
+  return res.ok && j?.posts ? j.posts : null;
+}
 
 /** Marka seçenek etiketi — pasif markalar işaretli ama seçilebilir. */
 function tenantLabel(t: TenantOpt): string {
@@ -441,6 +455,8 @@ export default function ContentCalendar({
   /** PublishPanel kendi kaydetme işlevini buraya bağlar — tek "Kaydet" ikisini de kaydeder. */
   const publishSave = useRef<(() => Promise<PublishState | null>) | null>(null);
   const [loading, setLoading] = useState(false);
+  /** Süren taşıma / geri alma sayısı — bu sırada canlı yenileme bekler. */
+  const [writes, setWrites] = useState(0);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropKey, setDropKey] = useState<string | null>(null);
   const [miniMonth, setMiniMonth] = useState<Date>(() => {
@@ -450,7 +466,7 @@ export default function ContentCalendar({
 
   const tenantColor = useMemo(() => {
     const m = new Map<string, string>();
-    tenants.forEach((t, i) => m.set(t.id, BRAND_PALETTE[i % BRAND_PALETTE.length]!));
+    tenants.forEach((t, i) => m.set(t.id, BRAND_PALETTE[(t.colorIndex ?? i) % BRAND_PALETTE.length]!));
     return m;
   }, [tenants]);
   const colorOf = useCallback(
@@ -489,11 +505,9 @@ export default function ContentCalendar({
     setLoading(true);
     setError(null);
     try {
-      const q = new URLSearchParams({ from: from.toISOString(), to: to.toISOString() });
-      const res = await fetch(`${clientView ? "/api/panel/client-calendar" : "/api/panel/content-posts"}?${q}`);
-      const j = (await res.json().catch(() => null)) as { posts?: SerializedPost[] } | null;
+      const next = await fetchPosts(from, to, clientView);
       if (seq !== loadSeq.current) return;
-      if (res.ok && j?.posts) setPosts(j.posts);
+      if (next) setPosts(next);
       else setError("İçerikler yüklenemedi");
     } catch {
       if (seq === loadSeq.current) setError(NETWORK_ERROR);
@@ -524,6 +538,47 @@ export default function ContentCalendar({
     },
     [load],
   );
+
+  /* ── canlı yenileme: ajans ve marka takvimi birbirini sayfa yenilemeden izler ── */
+  const openPostId = draft?.id ?? null;
+  // Düzenleme, sürükleme veya kayıt sürerken gelen veri yapılan işi ezmesin.
+  const livePaused = canEdit && (draft !== null || dragId !== null || pending || loading || writes > 0);
+  const { from: liveFrom, to: liveTo } = range;
+  useEffect(() => {
+    if (livePaused) return;
+    let stopped = false;
+    let busy = false;
+    async function refresh() {
+      if (busy || document.hidden) return;
+      busy = true;
+      const seq = loadSeq.current;
+      try {
+        const next = await fetchPosts(liveFrom, liveTo, clientView);
+        if (stopped || seq !== loadSeq.current || !next) return;
+        setPosts((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+        // Salt okunur açık detay da güncel kalsın; içerik silindi/taşındıysa kapanır.
+        if (!canEdit && openPostId) {
+          const fresh = next.find((p) => p.id === openPostId);
+          if (fresh) openDraft(draftFromPost(fresh));
+          else setDraft(null);
+        }
+      } catch {
+        // Geçici ağ hatası: ekrandaki veri kalır, sonraki turda yeniden denenir.
+      } finally {
+        busy = false;
+      }
+    }
+    const onVisible = () => void refresh();
+    const id = window.setInterval(onVisible, LIVE_REFRESH_MS);
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      stopped = true;
+      window.clearInterval(id);
+      window.removeEventListener("focus", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [livePaused, liveFrom, liveTo, clientView, canEdit, openPostId, openDraft]);
 
   const step = useCallback(
     (dir: -1 | 1) => {
@@ -671,6 +726,7 @@ export default function ContentCalendar({
     }
     undoingRef.current = true;
     setUndoing(true);
+    setWrites((n) => n + 1);
     setError(null);
     try {
       const ok = await entry.run();
@@ -688,6 +744,7 @@ export default function ContentCalendar({
     } finally {
       undoingRef.current = false;
       setUndoing(false);
+      setWrites((n) => n - 1);
     }
   }, [router]);
 
@@ -890,6 +947,7 @@ export default function ContentCalendar({
     const prevIso = post.scheduledAt;
     const nextIso = next.toISOString();
     if (prevIso === nextIso) return;
+    setWrites((n) => n + 1);
     setPosts((prev) => prev.map((p) => (p.id === postId ? { ...p, scheduledAt: nextIso } : p)));
     const rollback = (message: string) => {
       setPosts((prev) => prev.map((p) => (p.id === postId ? { ...p, scheduledAt: prevIso } : p)));
@@ -916,6 +974,8 @@ export default function ContentCalendar({
       });
     } catch {
       rollback(NETWORK_ERROR);
+    } finally {
+      setWrites((n) => n - 1);
     }
   }
 
@@ -1474,7 +1534,6 @@ export default function ContentCalendar({
                     placeholder="Örn. Hafta sonu kampanya görseli"
                   />
                 </label>
-                {clientView ? null : (
                 <label className="text-xs text-zinc-600">
                   Marka
                   <FilterListbox
@@ -1492,8 +1551,7 @@ export default function ContentCalendar({
                     }))}
                   />
                 </label>
-                )}
-                <label className={`text-xs text-zinc-600 ${clientView ? "sm:col-span-2" : ""}`}>
+                <label className="text-xs text-zinc-600">
                   Paylaşım tarihi ve saati
                   <DatePicker
                     mode="datetime"
@@ -1636,7 +1694,6 @@ export default function ContentCalendar({
                     placeholder="Paylaşım metni / hashtag'ler"
                   />
                 </label>
-                {clientView ? null : (
                 <label className="text-xs text-zinc-600 sm:col-span-2">
                   Tasarım dosyası bağlantıları (Drive vb., her satıra bir URL)
                   <textarea
@@ -1647,7 +1704,6 @@ export default function ContentCalendar({
                     placeholder="https://drive.google.com/…"
                   />
                 </label>
-                )}
               </div>
 
               {current?.mediaUrls.length ? (

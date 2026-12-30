@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
@@ -21,6 +22,9 @@ function currentMonth(): string {
   return istanbulDayKey(new Date()).slice(0, 7);
 }
 
+/** Marka renkleri bu sıradan gelir; iki panelde aynı renk için tek tanım. */
+const TENANT_ORDER = [{ visible: "desc" }, { name: "asc" }, { id: "asc" }] satisfies Prisma.TenantOrderByWithRelationInput[];
+
 /**
  * Sosyal medya içerik takvimi. Ajans portalında tüm markalar (düzenlenebilir),
  * marka panelinde aynı takvim yalnızca o markanın içerikleriyle (salt okunur).
@@ -43,17 +47,27 @@ export default async function ContentCalendarPage({
     if (!tenant) notFound();
     const month = sp.month && /^\d{4}-(0[1-9]|1[0-2])$/.test(sp.month) ? sp.month : currentMonth();
     const { from, to } = monthBounds(month);
-    const [posts, row] = await Promise.all([
+    const [posts, row, order] = await Promise.all([
       listClientContentPosts({ tenantId: tenant.id, from, to }),
       prisma.tenant.findUnique({ where: { id: tenant.id }, select: { coverUrl: true } }),
+      // Yalnızca sıra için; diğer markaların bilgisi istemciye gitmez.
+      prisma.tenant.findMany({ select: { id: true }, orderBy: TENANT_ORDER }),
     ]);
+    const colorIndex = Math.max(0, order.findIndex((t) => t.id === tenant.id));
     // Ajans takvimiyle aynı görünüm ve detaylar; tek marka, salt okunur.
     return (
       <ContentCalendar
         month={month}
         initialPosts={posts}
         tenants={[
-          { id: tenant.id, name: tenant.name, slug: tenant.slug, coverUrl: row?.coverUrl ?? null, hasContent: true },
+          {
+            id: tenant.id,
+            name: tenant.name,
+            slug: tenant.slug,
+            coverUrl: row?.coverUrl ?? null,
+            hasContent: true,
+            colorIndex,
+          },
         ]}
         staff={[]}
         initialTenantId={null}
@@ -91,7 +105,7 @@ export default async function ContentCalendarPage({
     // Pasif (gizli) markalar da listelenir — içerik planı görünürlükten bağımsız.
     prisma.tenant.findMany({
       select: { id: true, name: true, slug: true, visible: true, coverUrl: true },
-      orderBy: [{ visible: "desc" }, { name: "asc" }],
+      orderBy: TENANT_ORDER,
     }),
     prisma.user.findMany({
       where: { role: { in: ["admin", "team"] } },

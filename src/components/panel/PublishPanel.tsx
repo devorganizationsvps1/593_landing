@@ -222,6 +222,27 @@ export default function PublishPanel({
     return () => clearInterval(t);
   }, [inFlight, load]);
 
+  // Marka panelinde açık detay, ajansın medya ve paylaşım değişikliklerini izler.
+  useEffect(() => {
+    if (!clientView || inFlight) return;
+    let cancelled = false;
+    const t = setInterval(() => {
+      if (document.hidden) return;
+      fetchState(postId, true)
+        .then((st) => {
+          if (cancelled) return;
+          apply(st, true);
+          setError(null);
+        })
+        // Geçici hata: ekrandaki durum kalır, sonraki turda yeniden denenir.
+        .catch(() => {});
+    }, 10_000);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+    };
+  }, [clientView, inFlight, postId, apply]);
+
   function patchDraft(p: SocialPlatformKey, patch: Partial<TargetDraft>) {
     setDrafts((d) => (d ? { ...d, [p]: { ...d[p], ...patch } } : d));
     setDirty(true);
