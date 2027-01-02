@@ -24,7 +24,8 @@ export type AuditEntity =
   | "meta_write"
   | "server"
   | "social_account"
-  | "panel_campaign";
+  | "panel_campaign"
+  | "geo";
 
 type AuditSession = {
   user: { id?: string | null; email?: string | null };

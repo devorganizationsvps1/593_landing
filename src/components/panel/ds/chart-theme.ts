@@ -64,3 +64,13 @@ export function deltaPct(current: number, previous: number): number | null {
 /** Sonuç türleri — Meta/Google renklerinden ayrı; CVD doğrulamalı (ΔE 22,9). */
 export const LEAD_COLOR = "#047857";
 export const SALE_COLOR = "#9333EA";
+
+/** Kategorik dilim renkleri. Burada durur: "use client" dosyasından alınan sabit sunucuda boş gelir. */
+export const CATEGORICAL = [
+  "var(--cat-1, var(--panel-meta))",
+  "var(--cat-2, var(--panel-google))",
+  "var(--panel-ga4)",
+  "var(--cat-4, #7C3AED)",
+  "#DB2777",
+] as const;
+export const OTHER_COLOR = "#A8A29E";

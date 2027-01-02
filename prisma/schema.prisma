@@ -277,6 +277,8 @@ model Tenant {
   panelNotices          PanelNotice[]
   socialAccounts        SocialAccount[]
   panelCampaigns        PanelCampaign[]
+  geoQuestions      GeoQuestion[]
+  geoActions        GeoAction[]
 
   @@index([ownerId])
   @@index([metaAccountId])
@@ -1960,4 +1962,56 @@ model HostingAccount {
   /// Takip edilmeyen projeler (ajansın kendi siteleri vb.).
   hidden    Boolean  @default(false)
   updatedAt DateTime @updatedAt
+}
+
+/// GEO görünürlük ölçümü: markanın sabit soru seti.
+model GeoQuestion {
+  id        String   @id @default(cuid())
+  tenantId  String
+  text      String
+  /// false → yeni ölçümde sorulmaz, geçmiş sonuçları durur.
+  active    Boolean  @default(true)
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  checks GeoCheck[]
+
+  @@unique([tenantId, text])
+}
+
+/// Bir sorunun bir platformdaki aylık sonucu (elle girilir).
+model GeoCheck {
+  id          String   @id @default(cuid())
+  questionId  String
+  /// Ayın ilk günü.
+  month       DateTime @db.Date
+  /// chatgpt | gemini | perplexity | google_ai | claude | copilot
+  platform    String
+  /// Soru kaç kez soruldu.
+  runs        Int
+  /// Kaç cevapta marka adı geçti.
+  mentions    Int      @default(0)
+  /// Kaç cevapta markanın sitesine bağlantı verildi.
+  citations   Int      @default(0)
+  competitors String[] @default([])
+  authorEmail String?
+  updatedAt   DateTime @updatedAt
+
+  question GeoQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([questionId, month, platform])
+}
+
+/// GEO için yapılan iş; görünürlük grafiğinde işaretlenir.
+model GeoAction {
+  id        String   @id @default(cuid())
+  tenantId  String
+  date      DateTime @db.Date
+  title     String
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, date])
 }

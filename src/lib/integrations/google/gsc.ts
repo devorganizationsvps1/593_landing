@@ -14,6 +14,11 @@ export async function fetchSearchConsoleQuery(opts: {
   to: string;
   dimensions?: string[];
   rowLimit?: number;
+  /**
+   * generativeAi → yalnız AI Overviews ve AI Mode. Sorgu kırılımı ve konum gelmez;
+   * veri 18 Mayıs 2026'da başlar.
+   */
+  scope?: "generativeAi";
 }): Promise<GscRow[]> {
   const accessToken = await getGoogleAccessToken();
   const site = encodeURIComponent(opts.siteUrl);
@@ -31,6 +36,7 @@ export async function fetchSearchConsoleQuery(opts: {
         endDate: opts.to,
         dimensions: opts.dimensions ?? ["query"],
         rowLimit: opts.rowLimit ?? 25,
+        ...(opts.scope ? { type: "web", scope: opts.scope } : {}),
       }),
     },
   );

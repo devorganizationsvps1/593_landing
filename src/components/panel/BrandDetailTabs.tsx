@@ -15,6 +15,7 @@ import {
   Link2,
   Megaphone,
   Settings,
+  Sparkles,
   Wallet,
   type LucideIcon,
 } from "lucide-react";
@@ -27,6 +28,7 @@ export type BrandDetailTabId =
   | "butce"
   | "uyarilar"
   | "icerik"
+  | "geo"
   | "baglanti"
   | "ayarlar";
 
@@ -44,6 +46,7 @@ const ICONS: Record<BrandDetailTabId, LucideIcon> = {
   butce: Wallet,
   uyarilar: Bell,
   icerik: Images,
+  geo: Sparkles,
   baglanti: Layers,
   ayarlar: Settings,
 };

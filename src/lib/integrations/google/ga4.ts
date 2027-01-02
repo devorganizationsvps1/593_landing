@@ -1,9 +1,13 @@
 import { getGoogleAccessToken } from "@/lib/integrations/tokens";
 import {
   aggregateAiPlatforms,
+  buildAiMonths,
   GA4_AI_SOURCE_REGEX,
+  mergeLandings,
+  type AiMonthRow,
   type AiTrafficSummary,
 } from "@/lib/panel/ai-search";
+import type { AiVisitRows } from "@/lib/panel/ai-visits";
 
 export type Ga4OverviewMetrics = {
   totalUsers: number;
@@ -50,6 +54,7 @@ async function runReport(opts: {
   dimensions?: { name: string }[];
   metrics: { name: string }[];
   dimensionFilter?: Record<string, unknown>;
+  orderBys?: Record<string, unknown>[];
   limit?: number;
   offset?: number;
 }): Promise<
@@ -71,6 +76,7 @@ async function runReport(opts: {
         dimensions: opts.dimensions,
         metrics: opts.metrics,
         ...(opts.dimensionFilter ? { dimensionFilter: opts.dimensionFilter } : {}),
+        ...(opts.orderBys ? { orderBys: opts.orderBys } : {}),
         limit: opts.limit ?? 50,
         ...(opts.offset ? { offset: opts.offset } : {}),
       }),
@@ -343,6 +349,17 @@ export async function fetchGa4Overview(opts: {
   }));
 }
 
+const AI_SOURCE_FILTER = {
+  filter: {
+    fieldName: "sessionSource",
+    stringFilter: {
+      matchType: "PARTIAL_REGEXP",
+      value: GA4_AI_SOURCE_REGEX,
+      caseSensitive: false,
+    },
+  },
+};
+
 /**
  * GA4 üzerinden üretken yapay zeka kaynaklı (ChatGPT, Perplexity, Gemini, Claude vb.)
  * oturum, kullanıcı, dönüşüm ve iniş sayfası kırılımını çeker.
@@ -355,91 +372,179 @@ export async function fetchGa4AiTraffic(opts: {
   const accessToken = await getGoogleAccessToken();
   const property = propertyPath(opts.propertyId);
 
-  const aiFilter = {
-    filter: {
-      fieldName: "sessionSource",
-      stringFilter: {
-        matchType: "PARTIAL_REGEXP",
-        value: GA4_AI_SOURCE_REGEX,
-        caseSensitive: false,
-      },
-    },
-  };
+  const metrics = [{ name: "sessions" }, { name: "totalUsers" }, { name: "keyEvents" }];
+  const base = { property, accessToken, from: opts.from, to: opts.to };
 
-  const [sourceRows, landingRows, dailyRows] = await Promise.all([
+  const [sourceRows, landingRows, siteRows] = await Promise.all([
     runReport({
-      property,
-      accessToken,
-      from: opts.from,
-      to: opts.to,
+      ...base,
       dimensions: [{ name: "sessionSource" }],
-      metrics: [
-        { name: "sessions" },
-        { name: "totalUsers" },
-        { name: "keyEvents" },
-      ],
-      dimensionFilter: aiFilter,
+      metrics,
+      dimensionFilter: AI_SOURCE_FILTER,
       limit: 100,
     }),
+    // Geniş limit: önceki dönemde eksik kalan sayfa yanlışlıkla "Yeni" görünmesin.
     runReport({
-      property,
-      accessToken,
-      from: opts.from,
-      to: opts.to,
+      ...base,
       dimensions: [{ name: "landingPagePlusQueryString" }],
-      metrics: [
-        { name: "sessions" },
-        { name: "totalUsers" },
-        { name: "keyEvents" },
-      ],
-      dimensionFilter: aiFilter,
-      limit: 15,
+      metrics,
+      dimensionFilter: AI_SOURCE_FILTER,
+      limit: 5000,
     }),
-    runReport({
-      property,
-      accessToken,
-      from: opts.from,
-      to: opts.to,
-      dimensions: [{ name: "date" }],
-      metrics: [{ name: "sessions" }, { name: "totalUsers" }],
-      dimensionFilter: aiFilter,
-      limit: 500,
-    }),
+    runReport({ ...base, dimensions: [], metrics: [{ name: "sessions" }], limit: 1 }),
   ]);
 
+  const counts = (row: (typeof sourceRows)[number]) => ({
+    sessions: Number(row.metricValues?.[0]?.value ?? 0),
+    users: Number(row.metricValues?.[1]?.value ?? 0),
+    conversions: Number(row.metricValues?.[2]?.value ?? 0),
+  });
+
   const platforms = aggregateAiPlatforms(
-    sourceRows.map((row) => ({
-      source: row.dimensionValues?.[0]?.value ?? "",
-      sessions: Number(row.metricValues?.[0]?.value ?? 0),
-      users: Number(row.metricValues?.[1]?.value ?? 0),
-      conversions: Number(row.metricValues?.[2]?.value ?? 0),
-    })),
+    sourceRows.map((row) => ({ source: row.dimensionValues?.[0]?.value ?? "", ...counts(row) })),
   );
-
-  const landings = landingRows
-    .map((row) => ({
-      path: row.dimensionValues?.[0]?.value || "/",
-      sessions: Number(row.metricValues?.[0]?.value ?? 0),
-      users: Number(row.metricValues?.[1]?.value ?? 0),
-      conversions: Number(row.metricValues?.[2]?.value ?? 0),
-    }))
-    .filter((r) => r.sessions > 0)
-    .sort((a, b) => b.sessions - a.sessions);
-
-  const daily = dailyRows
-    .map((row) => ({
-      date: ga4Ymd(row.dimensionValues?.[0]?.value),
-      sessions: Number(row.metricValues?.[0]?.value ?? 0),
-      users: Number(row.metricValues?.[1]?.value ?? 0),
-    }))
-    .sort((a, b) => a.date.localeCompare(b.date));
 
   return {
     totalSessions: platforms.reduce((s, p) => s + p.sessions, 0),
     totalUsers: platforms.reduce((s, p) => s + p.users, 0),
     totalConversions: platforms.reduce((s, p) => s + p.conversions, 0),
     platforms,
-    landings,
-    daily,
+    landings: mergeLandings(
+      landingRows.map((row) => ({ path: row.dimensionValues?.[0]?.value || "/", ...counts(row) })),
+    ),
+    siteSessions: Number(siteRows[0]?.metricValues?.[0]?.value ?? 0),
+  };
+}
+
+/** Son aylar: platform bazında yapay zeka oturumları ve aynı ayın tüm oturumları. */
+export async function fetchGa4AiMonths(opts: {
+  propertyId: string;
+  /** YYYY-MM, eskiden yeniye. */
+  months: string[];
+  to: string;
+}): Promise<AiMonthRow[]> {
+  const accessToken = await getGoogleAccessToken();
+  const base = {
+    property: propertyPath(opts.propertyId),
+    accessToken,
+    from: `${opts.months[0]}-01`,
+    to: opts.to,
+    metrics: [{ name: "sessions" }],
+  };
+  const [aiRows, siteRows] = await Promise.all([
+    runReport({
+      ...base,
+      dimensions: [{ name: "yearMonth" }, { name: "sessionSource" }],
+      dimensionFilter: AI_SOURCE_FILTER,
+      limit: 2000,
+    }),
+    runReport({ ...base, dimensions: [{ name: "yearMonth" }], limit: 50 }),
+  ]);
+  const month = (v = "") => `${v.slice(0, 4)}-${v.slice(4, 6)}`;
+  return buildAiMonths(
+    opts.months,
+    aiRows.map((r) => ({
+      month: month(r.dimensionValues?.[0]?.value),
+      source: r.dimensionValues?.[1]?.value ?? "",
+      sessions: Number(r.metricValues?.[0]?.value ?? 0),
+    })),
+    siteRows.map((r) => ({
+      month: month(r.dimensionValues?.[0]?.value),
+      sessions: Number(r.metricValues?.[0]?.value ?? 0),
+    })),
+  );
+}
+
+/** Yapay zekadan gelen ziyaretler: kaynak → iniş sayfası → gezilen sayfa, işlemler ve tek tek girişler. */
+export async function fetchGa4AiVisits(opts: {
+  propertyId: string;
+  from: string;
+  to: string;
+}): Promise<AiVisitRows> {
+  const accessToken = await getGoogleAccessToken();
+  const base = { property: propertyPath(opts.propertyId), accessToken, from: opts.from, to: opts.to };
+  const dims = (...names: string[]) => names.map((name) => ({ name }));
+  const desc = (metricName: string) => [{ metric: { metricName }, desc: true }];
+
+  const [routes, flows, events, visits] = await Promise.all([
+    runReport({
+      ...base,
+      dimensions: dims("sessionSource", "landingPagePlusQueryString"),
+      metrics: dims("sessions", "engagedSessions", "averageSessionDuration", "keyEvents"),
+      dimensionFilter: AI_SOURCE_FILTER,
+      orderBys: desc("sessions"),
+      limit: 5000,
+    }),
+    runReport({
+      ...base,
+      dimensions: dims("sessionSource", "landingPagePlusQueryString", "pagePath"),
+      metrics: dims("screenPageViews"),
+      dimensionFilter: AI_SOURCE_FILTER,
+      orderBys: desc("screenPageViews"),
+      limit: 10000,
+    }),
+    runReport({
+      ...base,
+      dimensions: dims("sessionSource", "eventName", "pagePath", "linkUrl"),
+      metrics: dims("eventCount", "keyEvents"),
+      dimensionFilter: AI_SOURCE_FILTER,
+      orderBys: desc("eventCount"),
+      limit: 10000,
+    }),
+    // session_start: her ziyaret yalnız başladığı dakikada bir kez sayılır.
+    runReport({
+      ...base,
+      dimensions: dims(
+        "dateHourMinute",
+        "sessionSource",
+        "landingPagePlusQueryString",
+        "city",
+        "deviceCategory",
+        "newVsReturning",
+      ),
+      metrics: dims("sessions"),
+      dimensionFilter: {
+        andGroup: {
+          expressions: [
+            AI_SOURCE_FILTER,
+            { filter: { fieldName: "eventName", stringFilter: { matchType: "EXACT", value: "session_start" } } },
+          ],
+        },
+      },
+      orderBys: [{ dimension: { dimensionName: "dateHourMinute" }, desc: true }],
+      limit: 200,
+    }),
+  ]);
+
+  type Row = (typeof routes)[number];
+  const d = (r: Row, i: number) => r.dimensionValues?.[i]?.value ?? "";
+  const m = (r: Row, i: number) => Number(r.metricValues?.[i]?.value ?? 0);
+  return {
+    routes: routes.map((r) => ({
+      source: d(r, 0),
+      landing: d(r, 1),
+      sessions: m(r, 0),
+      engaged: m(r, 1),
+      avgSeconds: m(r, 2),
+      conversions: m(r, 3),
+    })),
+    flows: flows.map((r) => ({ source: d(r, 0), landing: d(r, 1), page: d(r, 2), views: m(r, 0) })),
+    events: events.map((r) => ({
+      source: d(r, 0),
+      event: d(r, 1),
+      page: d(r, 2),
+      link: d(r, 3),
+      count: m(r, 0),
+      conversions: m(r, 1),
+    })),
+    visits: visits.map((r) => ({
+      at: d(r, 0),
+      source: d(r, 1),
+      landing: d(r, 2),
+      city: d(r, 3),
+      device: d(r, 4),
+      visitor: d(r, 5),
+      sessions: m(r, 0),
+    })),
   };
 }

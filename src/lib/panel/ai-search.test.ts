@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   aggregateAiPlatforms,
+  aiDeltaPct,
+  buildAiMonths,
   extractAiCandidateQueries,
   matchAiPlatform,
+  mergeLandings,
+  monthsBack,
 } from "./ai-search";
 
 describe("matchAiPlatform", () => {
@@ -71,6 +75,43 @@ describe("extractAiCandidateQueries", () => {
       ["yazlık ince pamuklu şal modelleri", "Uzun kuyruk"],
       ["ipek şal nasıl bağlanır", "Soru"],
       ["en iyi ipek şal", "Soru"],
+    ]);
+  });
+});
+
+describe("GEO gelişimi", () => {
+  it("küçük tabanda yüzde vermez", () => {
+    expect(aiDeltaPct(6, 2)).toBeNull();
+    expect(aiDeltaPct(30, 20)).toBe(50);
+  });
+
+  it("izleme parametresi farklı aynı sayfayı birleştirir", () => {
+    const row = { sessions: 2, users: 1, conversions: 0 };
+    expect(
+      mergeLandings([
+        { path: "/a?utm_source=chatgpt.com", ...row },
+        { path: "/a", ...row },
+        { path: "/a?id=5&gclid=x", ...row },
+      ]).map((r) => [r.path, r.sessions]),
+    ).toEqual([["/a", 4], ["/a?id=5", 2]]);
+  });
+
+  it("yıl geçişinde ayları doğru dizer", () => {
+    expect(monthsBack("2027-01", 3)).toEqual(["2026-11", "2026-12", "2027-01"]);
+  });
+
+  it("ölçümden önceki ayları atar, sonraki boş ayı sıfır bırakır", () => {
+    const rows = buildAiMonths(
+      ["2026-10", "2026-11", "2026-12"],
+      [
+        { month: "2026-12", source: "chatgpt.com", sessions: 3 },
+        { month: "2026-12", source: "chat.openai.com", sessions: 2 },
+      ],
+      [{ month: "2026-11", sessions: 50 }, { month: "2026-12", sessions: 100 }],
+    );
+    expect(rows).toEqual([
+      { month: "2026-11", siteSessions: 50, platforms: {} },
+      { month: "2026-12", siteSessions: 100, platforms: { chatgpt: 5 } },
     ]);
   });
 });

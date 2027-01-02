@@ -62,7 +62,7 @@ export function backupFileName(b: { id: string; createdAt: string }): string {
 /* ───────────── Anlık görüntü ───────────── */
 
 export async function buildSnapshot(trigger: BackupTrigger) {
-  const [users, teams, tenants, board, notes, meetings, contentPosts, suggestions, staffNotes] =
+  const [users, teams, tenants, board, notes, meetings, contentPosts, suggestions, staffNotes, geoQuestions, geoActions] =
     await Promise.all([
       prisma.user.findMany({
         select: { id: true, email: true, name: true, role: true },
@@ -107,6 +107,9 @@ export async function buildSnapshot(trigger: BackupTrigger) {
       prisma.contentPost.findMany({ orderBy: { scheduledAt: "asc" } }),
       prisma.suggestion.findMany({ orderBy: { createdAt: "asc" } }),
       prisma.staffNote.findMany({ orderBy: { createdAt: "asc" } }),
+      // Elle girilen GEO ölçümleri başka kaynaktan geri alınamaz.
+      prisma.geoQuestion.findMany({ orderBy: { createdAt: "asc" }, include: { checks: true } }),
+      prisma.geoAction.findMany({ orderBy: { date: "asc" } }),
     ]);
 
   const cards = board?.columns.reduce((n, c) => n + c.cards.length, 0) ?? 0;
@@ -134,6 +137,8 @@ export async function buildSnapshot(trigger: BackupTrigger) {
     contentPosts,
     suggestions,
     staffNotes,
+    geoQuestions,
+    geoActions,
   };
   return { snapshot, counts };
 }

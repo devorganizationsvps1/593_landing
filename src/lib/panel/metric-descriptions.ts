@@ -155,6 +155,30 @@ export const METRIC_DESCRIPTIONS = {
     description:
       "Üretken yapay zeka kaynaklı oturumlarda gerçekleşen anahtar etkinlik sayısı (GA4).",
   },
+  aiEngaged: {
+    title: "İlgilenen ziyaret",
+    description: "10 saniyeden uzun süren, dönüşüm getiren veya en az 2 sayfa görüntülenen ziyaretlerin oranı (GA4).",
+  },
+  aiShare: {
+    title: "Trafik payı",
+    description: "Yapay zeka kaynaklı oturumların, aynı dönemdeki tüm site oturumlarına oranı (GA4).",
+  },
+  genAiImpressions: {
+    title: "Google yapay zeka gösterimi",
+    description: "Site bağlantısının AI Overviews ve AI Mode içinde kaç kez gösterildiği (Search Console, son 28 gün).",
+  },
+  geoVisibility: {
+    title: "Görünürlük oranı",
+    description: "Takip edilen sorulara alınan yapay zeka cevaplarının yüzde kaçında marka adının geçtiği.",
+  },
+  geoCitation: {
+    title: "Kaynak gösterilme",
+    description: "Alınan cevapların yüzde kaçında markanın web sitesine bağlantı verildiği.",
+  },
+  geoCells: {
+    title: "Göründüğünüz sonuç",
+    description: "Her soru, her platformda ayrı bir sonuçtur. Markanın en az bir cevapta geçtiği sonuçların sayısı.",
+  },
   aiCandidateQueries: {
     title: "AI adayı sorgu",
     description:

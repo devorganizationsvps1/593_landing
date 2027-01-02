@@ -25,16 +25,9 @@ import {
 } from "recharts";
 import { ChartNoAxesColumn, Layers, type LucideIcon } from "lucide-react";
 import { DeltaBadge } from "./KPICard";
-import { compactNumber, currencySymbol } from "./chart-theme";
+import { CATEGORICAL, compactNumber, currencySymbol, OTHER_COLOR } from "./chart-theme";
 
-export const CATEGORICAL = [
-  "var(--cat-1, var(--panel-meta))",
-  "var(--cat-2, var(--panel-google))",
-  "var(--panel-ga4)",
-  "var(--cat-4, #7C3AED)",
-  "#DB2777",
-] as const;
-export const OTHER_COLOR = "#A8A29E";
+export { CATEGORICAL, OTHER_COLOR };
 
 export function categoricalColor(i: number): string {
   return i < CATEGORICAL.length ? CATEGORICAL[i]! : OTHER_COLOR;

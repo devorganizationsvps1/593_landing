@@ -1,11 +1,10 @@
 import { ChartLine } from "lucide-react";
 import { headers } from "next/headers";
+import { Suspense } from "react";
 import { EmptyState } from "@/components/panel/ds/EmptyState";
 import { MetricsCard, PageSection, BrandPage, PanelCard } from "@/components/panel/brand/BrandUi";
 import ExpandableTable from "@/components/panel/brand/ExpandableTable";
 import { GscTrendChart } from "@/components/panel/charts";
-import { DataTable } from "@/components/panel/ds";
-import { ShareChart } from "@/components/panel/ds/viz";
 import { resolvePanelTenant } from "@/lib/panel/data";
 import { formatNumber, formatRate } from "@/lib/panel/format";
 import { resolvePanelDateRange } from "@/lib/panel/period";
@@ -13,12 +12,12 @@ import {
   fetchSearchConsoleQuery,
   type GscRow,
 } from "@/lib/integrations/google/gsc";
-import { fetchGa4AiTraffic } from "@/lib/integrations/google/ga4";
-import {
-  buildMockAiTraffic,
-  extractAiCandidateQueries,
-  type AiTrafficSummary,
-} from "@/lib/panel/ai-search";
+import GeoSection from "@/components/panel/brand/GeoSection";
+import { getIstanbulTodayYmd } from "@/lib/date/now";
+import { extractAiCandidateQueries } from "@/lib/panel/ai-search";
+import { loadAiGrowth } from "@/lib/panel/geo-growth";
+import { loadGeoState } from "@/lib/panel/geo-store";
+import { buildGeoVisibility } from "@/lib/panel/geo-visibility";
 import { deltaPct } from "@/components/panel/ds/chart-theme";
 import { gscPreviousRange, gscTotals, risingQueries } from "@/lib/panel/gsc-compare";
 import { useMockPanelData as isMockPanelData } from "@/lib/integrations/tokens";
@@ -177,32 +176,27 @@ export default async function SearchConsolePage({
     }
   }
 
-  async function loadAi(): Promise<{
-    aiTraffic: AiTrafficSummary | null;
-    aiMode: "mock" | "live" | "no_ga4" | "error";
-  }> {
-    if (!ga4PropertyId) {
-      return { aiTraffic: null, aiMode: "no_ga4" };
-    }
-    if (isMock) {
-      return { aiTraffic: buildMockAiTraffic(), aiMode: "mock" };
-    }
-    try {
-      const data = await fetchGa4AiTraffic({
-        propertyId: ga4PropertyId,
-        from: fromYmd,
-        to: toYmd,
-      });
-      return { aiTraffic: data, aiMode: "live" };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      console.error("[ga4-ai]", slug, msg);
-      return { aiTraffic: null, aiMode: "error" };
-    }
-  }
+  const today = await getIstanbulTodayYmd();
+  // Beklenmeden başlatılır; GA4 yavaşsa SEO bölümü onu beklemez. İkisi de hata fırlatmaz.
+  const growth = loadAiGrowth({
+    slug,
+    propertyId: ga4PropertyId,
+    from: fromYmd,
+    to: toYmd,
+    today,
+    compare: compareOn,
+    mock: isMock,
+  });
+  const visibility = tenant
+    ? loadGeoState(tenant.id)
+        .then((state) => buildGeoVisibility(state, tenant.name))
+        .catch((err) => {
+          console.error("[geo görünürlük]", slug, err instanceof Error ? err.message : err);
+          return null;
+        })
+    : Promise.resolve(null);
 
-  const [{ queryRows, dailyRows, prevQueries = [], prevDaily = [], mode }, { aiTraffic, aiMode }] =
-    await Promise.all([loadGsc(), loadAi()]);
+  const { queryRows, dailyRows, prevQueries = [], prevDaily = [], mode } = await loadGsc();
 
   const ready = mode === "live" || mode === "mock";
   const totalClicks = queryRows.reduce((s, r) => s + r.clicks, 0);
@@ -316,129 +310,48 @@ export default async function SearchConsolePage({
         </PageSection>
       )}
 
-      {/* Üretken Yapay Zeka Aramaları (GEO) */}
-      <PageSection
-        title="Yapay zeka aramaları (GEO)"
-        note="ChatGPT, Perplexity, Gemini, Claude ve diğer yapay zeka kaynaklarından gelen ziyaretler."
+      <Suspense
+        fallback={
+          <div role="status" className="rounded-2xl border border-panel-border bg-panel-surface p-5 text-sm text-panel-fg-secondary shadow-panel">
+            Yapay zeka verileri yükleniyor…
+          </div>
+        }
       >
-        <MetricsCard
-          main={[
-            {
-              label: "Yapay zeka oturumu",
-              metricKey: "aiSessions",
-              value: aiTraffic ? formatNumber(aiTraffic.totalSessions) : null,
-              hint: aiTraffic
-                ? `${aiTraffic.platforms.length} aktif platform`
-                : aiMode === "no_ga4"
-                  ? "GA4 bağlantısı bekleniyor"
-                  : "Veri alınamadı",
-            },
-            { label: "Kullanıcı", metricKey: "aiUsers", value: aiTraffic ? formatNumber(aiTraffic.totalUsers) : null },
-            {
-              label: "Dönüşüm",
-              metricKey: "aiConversions",
-              value: aiTraffic ? formatNumber(aiTraffic.totalConversions) : null,
-            },
-            {
-              label: "AI Overview adayı sorgu",
-              metricKey: "aiCandidateQueries",
-              value: formatNumber(aiCandidateQueries.length),
-              hint: "Soru ve uzun kuyruk sorgular",
-            },
-          ]}
-        />
+        <GeoSection growth={growth} visibility={visibility} />
+      </Suspense>
 
-        {aiMode === "no_ga4" ? (
-          <EmptyState
-            title="Yapay zeka trafiği için GA4 bağlantısı gerekli"
-            description="ChatGPT, Perplexity, Gemini ve Claude gibi üretken yapay zeka kaynaklarından gelen oturumları görmek için markanın GA4 mülkünü bağlayın."
+      {aiCandidateQueries.length > 0 ? (
+        <PageSection
+          title="AI Overview adayı sorgular"
+          note="Google aramalarınızdaki soru biçimli ve uzun sorgular. AI Overview'da göründüğünüz anlamına gelmez."
+        >
+          <ExpandableTable
+            headers={[
+              "Sorgu",
+              "Tip",
+              { key: "clicks", label: "Tıklama", metricKey: "gscClicks" },
+              { key: "impr", label: "Gösterim", metricKey: "gscImpressions" },
+              { key: "ctr", label: "CTR", metricKey: "gscCtr" },
+              { key: "pos", label: "Konum", metricKey: "gscPosition" },
+            ]}
+            numericCols={[2, 3, 4, 5]}
+            rows={aiCandidateQueries.map((q) => (
+              <tr key={q.query}>
+                <td className="font-medium text-panel-fg">{q.query}</td>
+                <td>
+                  <span className="inline-flex rounded-full bg-violet-500/10 px-2 py-0.5 text-xs font-medium text-violet-700">
+                    {q.kind}
+                  </span>
+                </td>
+                <td className="num">{formatNumber(q.clicks)}</td>
+                <td className="num">{formatNumber(q.impressions)}</td>
+                <td className="num">{formatRate(q.ctr * 100)}</td>
+                <td className="num">{formatNumber(q.position, 1)}</td>
+              </tr>
+            ))}
           />
-        ) : aiMode === "error" ? (
-          <EmptyState
-            title="Yapay zeka trafiği alınamadı"
-            description="GA4 bağlantısından üretken yapay zeka oturumları çekilirken bir hata oluştu."
-          />
-        ) : aiTraffic && aiTraffic.platforms.length > 0 ? (
-          <div className="grid gap-4 lg:grid-cols-2">
-            <ShareChart
-              title="Platformlara göre oturum"
-              data={aiTraffic.platforms.map((p) => ({ name: p.label, value: p.sessions }))}
-              maxSlices={aiTraffic.platforms.length}
-            />
-            <DataTable
-              headers={["Platform", "Oturum", "Kullanıcı", "Dönüşüm"]}
-              numericCols={[1, 2, 3]}
-            >
-              {aiTraffic.platforms.map((p) => (
-                <tr key={p.id}>
-                  <td className="font-medium text-panel-fg">{p.label}</td>
-                  <td className="num">{formatNumber(p.sessions)}</td>
-                  <td className="num">{formatNumber(p.users)}</td>
-                  <td className="num">{formatNumber(p.conversions)}</td>
-                </tr>
-              ))}
-            </DataTable>
-          </div>
-        ) : (
-          <EmptyState
-            title="Bu dönemde yapay zeka kaynaklı oturum yok"
-            description="Seçilen tarih aralığında ChatGPT, Perplexity, Gemini veya Claude gibi kaynaklardan kaydedilen oturum bulunamadı."
-          />
-        )}
-
-        {aiTraffic && aiTraffic.landings.length > 0 ? (
-          <div className="space-y-2 pt-2">
-            <h3 className="text-base font-bold tracking-tight text-panel-fg">
-              Yapay zekadan en çok ziyaret edilen sayfalar
-            </h3>
-            <ExpandableTable
-              headers={["İniş sayfası", "Oturum", "Kullanıcı", "Dönüşüm"]}
-              numericCols={[1, 2, 3]}
-              rows={aiTraffic.landings.map((l) => (
-                <tr key={l.path}>
-                  <td className="font-medium text-panel-fg">{l.path}</td>
-                  <td className="num">{formatNumber(l.sessions)}</td>
-                  <td className="num">{formatNumber(l.users)}</td>
-                  <td className="num">{formatNumber(l.conversions)}</td>
-                </tr>
-              ))}
-            />
-          </div>
-        ) : null}
-
-        {aiCandidateQueries.length > 0 ? (
-          <div className="space-y-2 pt-2">
-            <h3 className="text-base font-bold tracking-tight text-panel-fg">
-              AI Overview adayı sorgular (soru &amp; uzun kuyruk)
-            </h3>
-            <ExpandableTable
-              headers={[
-                "Sorgu",
-                "Tip",
-                { key: "clicks", label: "Tıklama", metricKey: "gscClicks" },
-                { key: "impr", label: "Gösterim", metricKey: "gscImpressions" },
-                { key: "ctr", label: "CTR", metricKey: "gscCtr" },
-                { key: "pos", label: "Konum", metricKey: "gscPosition" },
-              ]}
-              numericCols={[2, 3, 4, 5]}
-              rows={aiCandidateQueries.map((q) => (
-                <tr key={q.query}>
-                  <td className="font-medium text-panel-fg">{q.query}</td>
-                  <td>
-                    <span className="inline-flex rounded-full bg-violet-500/10 px-2 py-0.5 text-xs font-medium text-violet-700">
-                      {q.kind}
-                    </span>
-                  </td>
-                  <td className="num">{formatNumber(q.clicks)}</td>
-                  <td className="num">{formatNumber(q.impressions)}</td>
-                  <td className="num">{formatRate(q.ctr * 100)}</td>
-                  <td className="num">{formatNumber(q.position, 1)}</td>
-                </tr>
-              ))}
-            />
-          </div>
-        ) : null}
-      </PageSection>
+        </PageSection>
+      ) : null}
     </BrandPage>
   );
 }

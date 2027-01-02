@@ -9,6 +9,7 @@ import BrandIntegrationToggles from "@/components/panel/BrandIntegrationToggles"
 import BrandOwnerSelect from "@/components/panel/BrandOwnerSelect";
 import BrandBudgetPlanner from "@/components/panel/BrandBudgetPlanner";
 import BrandMeetingsList from "@/components/panel/BrandMeetingsList";
+import BrandGeoPanel from "@/components/panel/BrandGeoPanel";
 import BrandNotes from "@/components/panel/BrandNotes";
 import BrandReportPanel from "@/components/panel/BrandReportPanel";
 import BrandDetailHeaderActions from "@/components/panel/BrandDetailHeaderActions";
@@ -51,6 +52,7 @@ import { resolveAdsCustomerId } from "@/lib/panel/google-ads-customer-map";
 import { resolveMetaAccountId } from "@/lib/panel/meta-ad-account-map";
 import { listAuditLogs, listStaffOptions } from "@/lib/panel/audit-query";
 import { meetingInclude, serializeMeeting } from "@/lib/panel/meetings";
+import { loadGeoState } from "@/lib/panel/geo-store";
 import { listBrandNotes, type SerializedNote } from "@/lib/panel/brand-notes";
 import { listBrandReports, type SerializedReport } from "@/lib/panel/brand-report";
 import { SETUP_CHECK_LABEL, expectedSetupChecks, loadSetupChecks, type SetupCheckRow } from "@/lib/panel/setup-checks";
@@ -272,6 +274,7 @@ export default async function BrandDetailPage({ params, searchParams }: Props) {
   });
 
   const today = await getIstanbulTodayYmd();
+  const geoState = existsInDb ? await loadGeoState(bundle.tenant.id) : null;
   const [platformBy, hourlyBy, self] = await Promise.all([
     loadPlatformCampaigns([bundle.tenant.id]),
     loadTodaySpend([bundle.tenant.id], today),
@@ -465,6 +468,7 @@ export default async function BrandDetailPage({ params, searchParams }: Props) {
             badge: openAlerts.length || null,
           },
           { id: "icerik", label: "İçerik" },
+          ...(geoState ? [{ id: "geo" as const, label: "GEO" }] : []),
           { id: "baglanti", label: "UTM & Entegrasyon" },
           { id: "ayarlar", label: "Ayarlar" },
         ]}
@@ -735,6 +739,15 @@ export default async function BrandDetailPage({ params, searchParams }: Props) {
               Not / rapor / toplantı için markanın DB’de olması gerekir.
             </p>
           ),
+          geo: geoState ? (
+            <BrandGeoPanel
+              tenantSlug={tenantSlug}
+              brandName={bundle.tenant.name}
+              initialState={geoState}
+              today={today}
+              canEdit={can(session.user.role, "brands.edit")}
+            />
+          ) : null,
           baglanti: (
             <div className="space-y-5">
               <section className="space-y-4 rounded-panel-md border border-panel-border bg-panel-surface p-4 shadow-panel sm:p-5">
